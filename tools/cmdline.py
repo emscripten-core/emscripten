@@ -36,6 +36,15 @@ CLANG_FLAGS_WITH_ARGS = {
   '-current_version', '-I', '-L', '-include-pch', '-u',
   '-undefined', '-target', '-Xlinker', '-Xclang', '-z',
 }
+# Compiler flags that also affect linking and therefore need to be passed
+# through to `emld` by `emcc` (and filtered out by `emld` before invoking `wasm-ld`).
+COMPILE_AND_LINK_FLAGS = {
+  '-fexceptions', '-fno-exceptions', '-fwasm-exceptions', '-fignore-exceptions',
+  '-pthread', '-fopenmp', '-fopenmp=libomp', '-ffast-math', '-frtti', '-fno-rtti',
+  '-v', '-w', '-fno-lto', '--save-temps',
+  '-mextended-const', '-mno-extended-const',
+  '-nostdlib', '-nostdlibxx', '-nodefaultlibs', '-nolibc', '-nostartfiles',
+}
 
 
 logger = logging.getLogger('args')
@@ -115,6 +124,7 @@ class EmccOptions:
   use_preload_cache = False
   use_preload_plugins = False
   valid_abspaths: list[str] = []
+  consumed_args: list[str] = []
 
 
 # Global/singleton EmccOptions
@@ -239,6 +249,7 @@ def parse_args(newargs):  # ruff: ignore[complex-structure, too-many-branches, t
     def check_flag(value):
       # Check for and consume a flag
       if arg == value:
+        options.consumed_args.append(arg)
         newargs[i] = ''
         return True
       return False
@@ -261,6 +272,7 @@ def parse_args(newargs):  # ruff: ignore[complex-structure, too-many-branches, t
     def consume_arg():
       nonlocal arg_value
       assert arg_value is not None
+      options.consumed_args.append(arg + '=' + arg_value)
       rtn = arg_value
       arg_value = None
       return rtn
@@ -288,6 +300,7 @@ def parse_args(newargs):  # ruff: ignore[complex-structure, too-many-branches, t
         newargs[i + 1] = ''
       newargs[i] = ''
       options.s_args.append(s_arg)
+      options.consumed_args.append(s_arg)
     elif arg.startswith('-O'):
       # Let -O default to -O2, which is what gcc does.
       opt_level = arg.removeprefix('-O') or '2'
@@ -335,6 +348,8 @@ def parse_args(newargs):  # ruff: ignore[complex-structure, too-many-branches, t
       options.js_transform = consume_arg()
     elif check_arg('--reproduce'):
       options.reproduce = consume_arg()
+    elif check_arg('--js-library'):
+      settings.JS_LIBRARIES.append(consume_arg())
     elif check_arg('--pre-js'):
       options.pre_js.append(consume_arg_file())
     elif check_arg('--post-js'):

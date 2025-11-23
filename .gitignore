@@ -45,6 +45,7 @@ em++
 emcc
 em-config
 emar
+emld
 embuilder
 emcmake
 emconfigure
@@ -69,6 +70,7 @@ em++.exe
 emcc.exe
 em-config.exe
 emar.exe
+emld.exe
 embuilder.exe
 emcmake.exe
 emconfigure.exe

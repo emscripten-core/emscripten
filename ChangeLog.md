@@ -32,6 +32,10 @@ See docs/process.md for more on how version tagging works.
   the `val` constructor, and objects returned by value from bound functions and
   getters, are now moved instead of copied, so move-only types can be used.
   (#28636)
+- Added new `emld` tool as a linker entry point. `emld` acts as a drop-in
+  replacement for `ld` or `wasm-ld`, performing the wasm link and Emscripten
+  post-link steps. `emcc` now uses `clang -fuse-ld=emld` under the hood to drive
+  the linking phase. (#15703)
 
 7.0.5 - 12/11/26
 ----------------
