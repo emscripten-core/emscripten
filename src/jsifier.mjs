@@ -486,7 +486,7 @@ function handleI64Signatures(sym, snippet) {
       // An 'auto' body may return a Promise even without ASYNCIFY (on a
       // pthread's behalf, which awaits it), which must not be cast but
       // resolve to the cast value.
-      const maybePromise = !isAsync && sym.isAutoBody();
+      const maybePromise = !isAsync && sym.asyncVariantKind != 'fd' && sym.isAutoBody();
       const convert = (v) =>
         maybePromise
           ? `(${v} instanceof Promise ? ${v}.then((v) => ${makeReturn64('v')}) : ${makeReturn64(v)})`
@@ -532,7 +532,7 @@ ${body};
 // whose last parameter is named `sync` receives there whether it must complete
 // synchronously on this call, as a returned Promise could not be waited for.
 // That is never the case for a function suspending under ASYNCIFY/JSPI or
-// whose caller receives a promise of the result, nor on behalf of a
+// whose caller receives a promise or fd of the result, nor on behalf of a
 // sync-proxied pthread caller, which awaits it; otherwise it is.
 function handleSyncArg(sym, snippet, sig) {
   const sync =
@@ -778,6 +778,25 @@ function(${args}) {
             : '';
         return `function(${args}${args ? ', ' : ''}callback_, arg_) {\n  var r = Promise.resolve(${body}).then((v) => v ?? 0);\n  ${bare}callbackFromPromise(r, callback_, arg_);\n}\n`;
       });
+    } else if (sym.asyncVariantKind == 'fd') {
+      // The result of the 'auto' body as a pollable fd (see $fdFromPromise);
+      // from a pthread, emscripten_proxy_fd_with_ctx of the main-thread body,
+      // whose bare result is what settles the fd
+      // (PThread.currentProxiedOperationCallerThread set). A void body's
+      // undefined result is NULL; a synchronous result stays synchronous.
+      if (WASMFS) {
+        error(
+          `JS library error: '${sym.name}' (an 'fd' async variant) is not supported with WASMFS`,
+        );
+      }
+      snippet = modifyJSFunction(snippet, (args, body, async_, oneliner) => {
+        if (!oneliner) body = `(${async_}() => {\n${body}\n})()`;
+        const bare =
+          PTHREADS && sym.proxy == 'sync'
+            ? 'if (PThread.currentProxiedOperationCallerThread) return r;\n  '
+            : '';
+        return `function(${args}) {\n  var r = ${body};\n  r = r instanceof Promise ? r.then((v) => v ?? 0) : r ?? 0;\n  ${bare}return fdFromPromise(r);\n}\n`;
+      });
     } else if (sym.isAsync() && sym.async == 'auto') {
       snippet = handleAsyncFunction(sym, snippet);
     }
@@ -810,12 +829,13 @@ function(${args}) {
             let modeArg = `, ${proxyMode}`;
             if (sym.asyncVariantKind) {
               // The body returns a value or a Promise; a pthread caller gets an
-              // em_promise_t of the main-thread result, or its callback called
-              // with it.
-              proxyFunc =
-                sym.asyncVariantKind == 'promise'
-                  ? 'proxyToMainThreadPromise'
-                  : 'proxyToMainThreadCallback';
+              // em_promise_t or fd of the main-thread result, or its callback
+              // called with it.
+              proxyFunc = {
+                promise: 'proxyToMainThreadPromise',
+                callback: 'proxyToMainThreadCallback',
+                fd: 'proxyToMainThreadFd',
+              }[sym.asyncVariantKind];
               modeArg = '';
             }
             return `
