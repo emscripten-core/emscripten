@@ -1,10 +1,10 @@
 {
-  "a.out.js": 23308,
-  "a.out.js.gz": 8470,
+  "a.out.js": 23328,
+  "a.out.js.gz": 8472,
   "a.out.nodebug.wasm": 14321,
   "a.out.nodebug.wasm.gz": 7123,
-  "total": 37629,
-  "total_gz": 15593,
+  "total": 37649,
+  "total_gz": 15595,
   "sent": [
     "fd_write"
   ],
