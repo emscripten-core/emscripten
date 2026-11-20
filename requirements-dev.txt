@@ -28,3 +28,6 @@ websockify==0.13.0
 
 # Needed by tests in test_other.py
 meson==1.12.1
+
+# Needed for TOML settings parsing on Python < 3.11
+tomli==2.3.0; python_version < '3.11'

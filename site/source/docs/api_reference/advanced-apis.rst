@@ -89,5 +89,4 @@ There are also a small number of additional :ref:`flag modes <fs-read-and-write-
 - ``xa``
 - ``xa+``
 
-.. _settings.js: https://github.com/emscripten-core/emscripten/blob/main/src/settings.js
 .. _preamble.js: https://github.com/emscripten-core/emscripten/blob/main/src/preamble.js
