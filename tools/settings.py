@@ -5,12 +5,11 @@
 
 import copy
 import difflib
-import re
 from typing import Any
 
-from . import diagnostics, utils
+from . import diagnostics, settings_generated, utils
 from .settings_metadata import INTERNAL_SETTINGS, LEGACY_SETTINGS
-from .utils import exit_with_error, path_from_root
+from .utils import exit_with_error
 
 user_settings: dict[str, str] = {}
 
@@ -37,29 +36,15 @@ class SettingsManager:
     self.internal_settings.clear()
     self.allowed_settings.clear()
 
-    # Load the JS defaults into python.
-    def read_js_settings(filename, attrs):
-      settings = utils.read_file(filename)
-      # Use a bunch of regexs to convert the file from JS to python
-      # TODO(sbc): This is kind hacky and we should probably convert
-      # this file in format that python can read directly (since we
-      # no longer read this file from JS at all).
-      settings = re.sub(r'^(\s*)//', r'\1#', settings, flags=re.MULTILINE)
-      settings = re.sub(r'var ([\w\d]+)', r'attrs["\1"]', settings)
-      settings = re.sub(r'=\s+false\s*;', '= False', settings)
-      settings = re.sub(r'=\s+true\s*;', '= True', settings)
-      exec(settings, {'attrs': attrs})
-
-    internal_attrs = {}
-    read_js_settings(path_from_root('src/settings.js'), self.attrs)
-    read_js_settings(path_from_root('src/settings_internal.js'), internal_attrs)
+    self.attrs.update(copy.deepcopy(settings_generated.PUBLIC_DEFAULTS))
+    internal_attrs = copy.deepcopy(settings_generated.INTERNAL_DEFAULTS)
     self.attrs.update(internal_attrs)
     self.infer_types()
 
     strict_override = utils.get_env_bool('EMCC_STRICT')
 
-    # Special handling for LEGACY_SETTINGS.  See src/setting.js for more
-    # details
+    # Special handling for LEGACY_SETTINGS.  See tools/settings.py and
+    # src/settings.toml for more details.
     for legacy in LEGACY_SETTINGS:
       if len(legacy) == 2:
         name, new_name = legacy
