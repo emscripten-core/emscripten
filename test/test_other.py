@@ -16701,7 +16701,7 @@ console.log('OK');'''
       | set(EXPERIMENTAL_SETTINGS)
     )
     for name in setting_names:
-      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings_metadata.py does not exist in settings.js or settings_internal.js")
+      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings_metadata.py does not exist in settings.toml or settings_internal.toml")
 
   def test_cross_origin_storage(self):
     self.run_process([EMCC, test_file('hello_world.c'), '-sCROSS_ORIGIN_STORAGE', '-o', 'hello.js'])
