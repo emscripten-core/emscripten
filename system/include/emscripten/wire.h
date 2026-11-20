@@ -23,6 +23,8 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 #define EMSCRIPTEN_ALWAYS_INLINE __attribute__((always_inline))
 #define EMBIND_VISIBILITY_DEFAULT __attribute__((visibility("default")))
@@ -271,6 +273,102 @@ struct WithPolicies<std::tuple<Policies...>> : WithPolicies<Policies...> {};
 
 // BindingType<T>
 
+template<typename ClassType>
+void raw_destructor(ClassType* ptr) {
+    delete ptr;
+}
+
+template<typename T, typename = void>
+struct is_complete_type : std::false_type {};
+
+template<typename T>
+struct is_complete_type<T, std::void_t<decltype(sizeof(T))>> : std::true_type {};
+
+template<typename T, typename = void>
+struct is_deletable : std::false_type {};
+
+template<typename T>
+struct is_deletable<T, std::void_t<decltype(delete std::declval<std::remove_cv_t<T>*>())>>
+    : std::true_type {};
+
+template<typename T>
+struct can_own_wire_ptr
+    : std::conjunction<is_complete_type<T>,
+                       is_deletable<T>,
+                       std::negation<std::is_abstract<T>>> {};
+
+template<typename T>
+EMBIND_VISIBILITY_DEFAULT inline bool is_owned_wire_type = false;
+
+template<typename T>
+EMSCRIPTEN_ALWAYS_INLINE void markOwnedWireType() {
+    using C = typename Canonicalized<T>::type;
+    is_owned_wire_type<C> = true;
+}
+
+template<typename T>
+EMSCRIPTEN_ALWAYS_INLINE bool mayHaveOwnedWirePtr() {
+    using C = typename Canonicalized<T>::type;
+    return is_owned_wire_type<C>;
+}
+
+// Wraps a pointer passed from JS to C++ via GenericBindingType. When JS
+// allocates a temporary heap object (value_object, value_array, or smart_ptr
+// null / BY_EMVAL upcast), JS tags bit 0 (`ptr + 1`) so C++ destroys it here
+// after the call completes instead of maintaining a JS destructor stack.
+template<typename ActualT>
+struct WireRef {
+    uintptr_t raw;
+
+    EMSCRIPTEN_ALWAYS_INLINE explicit WireRef(ActualT* p)
+        : raw(reinterpret_cast<uintptr_t>(p)) {}
+
+    WireRef(const WireRef&) = delete;
+    WireRef& operator=(const WireRef&) = delete;
+
+    EMSCRIPTEN_ALWAYS_INLINE bool isOwned() const {
+        return mayHaveOwnedWirePtr<ActualT>() && (raw & 1);
+    }
+
+    EMSCRIPTEN_ALWAYS_INLINE ActualT& get() const {
+        if (!mayHaveOwnedWirePtr<ActualT>()) {
+            return *reinterpret_cast<ActualT*>(raw);
+        }
+        return *reinterpret_cast<ActualT*>(raw & ~uintptr_t(1));
+    }
+
+    EMSCRIPTEN_ALWAYS_INLINE operator ActualT&() const {
+        return get();
+    }
+
+    EMSCRIPTEN_ALWAYS_INLINE ~WireRef() {
+        if (isOwned()) {
+            raw_destructor(reinterpret_cast<std::remove_cv_t<ActualT>*>(raw - 1));
+        }
+    }
+};
+
+template<typename T>
+struct is_wire_ref : std::false_type {};
+
+template<typename ActualT>
+struct is_wire_ref<WireRef<ActualT>> : std::true_type {};
+
+template<typename ActualT>
+EMSCRIPTEN_ALWAYS_INLINE ActualT& unwrapWire(WireRef<ActualT>&& ref) {
+    return ref.get();
+}
+
+template<typename ActualT>
+EMSCRIPTEN_ALWAYS_INLINE ActualT& unwrapWire(const WireRef<ActualT>& ref) {
+    return ref.get();
+}
+
+template<typename V>
+EMSCRIPTEN_ALWAYS_INLINE V&& unwrapWire(V&& v) {
+    return std::forward<V>(v);
+}
+
 // The second typename is an unused stub so it's possible to
 // specialize groups of classes via SFINAE.
 template<typename T, typename = void>
@@ -361,7 +459,18 @@ template<typename T>
 struct BindingType<T&&> {
     typedef typename BindingType<T>::WireType WireType;
     static T fromWireType(WireType wt) {
-        return BindingType<T>::fromWireType(wt);
+        auto&& ref = BindingType<T>::fromWireType(wt);
+        using RefType = std::remove_cv_t<std::remove_reference_t<decltype(ref)>>;
+        if constexpr (is_wire_ref<RefType>::value) {
+            if constexpr (std::is_move_constructible_v<T>) {
+                if (ref.isOwned()) {
+                    return std::move(ref.get());
+                }
+            }
+            return ref.get();
+        } else {
+            return std::forward<decltype(ref)>(ref);
+        }
     }
 };
 
@@ -410,8 +519,12 @@ struct GenericBindingType {
         return &v;
     }
 
-    static ActualT& fromWireType(WireType p) {
-        return *p;
+    static EMSCRIPTEN_ALWAYS_INLINE decltype(auto) fromWireType(WireType p) {
+        if constexpr (!can_own_wire_ptr<ActualT>::value) {
+            return *p;
+        } else {
+            return WireRef<ActualT>(p);
+        }
     }
 };
 
