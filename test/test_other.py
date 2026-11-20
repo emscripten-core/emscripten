@@ -3689,6 +3689,23 @@ More info: https://emscripten.org
       self.require_wasm64()
     self.do_runf('embind/test_embind_trivial_value_stack.cpp', 'done\n', cflags=['-lembind', *extra_args])
 
+  @also_with_wasm64
+  def test_embind_wire_ownership(self):
+    self.do_runf('embind/test_embind_wire_ownership.cpp', 'ok\n', cflags=[
+      '-lembind', '-O2', '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
+      '-sEXPORTED_RUNTIME_METHODS=count_emval_handles',
+    ])
+
+  @also_with_wasm64
+  def test_embind_wire_ownership_dylink(self):
+    self.emcc('embind/test_embind_wire_ownership_dylink_side.cpp', [
+      '-o', 'libside_pt.wasm', '-sSIDE_MODULE=2', '-O2', '-fvisibility=hidden',
+    ])
+    self.do_runf('embind/test_embind_wire_ownership_dylink_main.cpp', 'ok\n', cflags=[
+      'libside_pt.wasm', '-sMAIN_MODULE=2', '-fvisibility=hidden',
+      '-lembind', '-O2', '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
+    ])
+
   @requires_node_25
   def test_embind_resource_management(self):
     self.node_args.append('--js-explicit-resource-management')

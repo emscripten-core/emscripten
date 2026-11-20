@@ -353,7 +353,7 @@ struct Invoker {
         typename internal::BindingType<Args>::WireType... args
     ) {
         return internal::BindingType<ReturnType>::toWireType(
-            fn(internal::BindingType<Args>::fromWireType(args)...),
+            fn(internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...),
             ReturnPolicy{}
         );
     }
@@ -366,7 +366,7 @@ struct Invoker<ReturnPolicy, void, Args...> {
         typename internal::BindingType<Args>::WireType... args
     ) {
         return fn(
-            internal::BindingType<Args>::fromWireType(args)...
+            internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...
         );
     }
 };
@@ -379,7 +379,7 @@ struct FunctorInvoker {
     ) {
         return internal::BindingType<ReturnType>::toWireType(
             function(
-                internal::BindingType<Args>::fromWireType(args)...)
+                internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...)
             , ReturnPolicy{}
         );
     }
@@ -392,7 +392,7 @@ struct FunctorInvoker<ReturnPolicy, FunctorType, void, Args...> {
         typename internal::BindingType<Args>::WireType... args
     ) {
         function(
-            internal::BindingType<Args>::fromWireType(args)...);
+            internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...);
     }
 };
 
@@ -477,13 +477,8 @@ ClassType* raw_constructor(
     typename internal::BindingType<Args>::WireType... args
 ) {
     return new ClassType(
-        internal::BindingType<Args>::fromWireType(args)...
+        internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...
     );
-}
-
-template<typename ClassType>
-void raw_destructor(ClassType* ptr) {
-    delete ptr;
 }
 
 // Argument temporaries of trivial value types are placed on the wasm stack.
@@ -506,8 +501,8 @@ struct FunctionInvoker {
     ) {
         return internal::BindingType<ReturnType>::toWireType(
             (*function)(
-                internal::BindingType<ThisType>::fromWireType(wireThis),
-                internal::BindingType<Args>::fromWireType(args)...),
+                internal::unwrapWire(internal::BindingType<ThisType>::fromWireType(wireThis)),
+                internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...),
             ReturnPolicy{}
         );
     }
@@ -521,8 +516,8 @@ struct FunctionInvoker<ReturnPolicy, FunctionPointerType, void, ThisType, Args..
         typename internal::BindingType<Args>::WireType... args
     ) {
         (*function)(
-            internal::BindingType<ThisType>::fromWireType(wireThis),
-            internal::BindingType<Args>::fromWireType(args)...);
+            internal::unwrapWire(internal::BindingType<ThisType>::fromWireType(wireThis)),
+            internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...);
     }
 };
 
@@ -539,7 +534,7 @@ struct MethodInvoker {
     ) {
         return internal::BindingType<ReturnType>::toWireType(
             (internal::BindingType<ThisType>::fromWireType(wireThis)->*method)(
-                internal::BindingType<Args>::fromWireType(args)...
+                internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...
             )
             ,
             ReturnPolicy{}
@@ -558,7 +553,7 @@ struct MethodInvoker<ReturnPolicy, MemberPointer, void, ThisType, Args...> {
         typename internal::BindingType<Args>::WireType... args
     ) {
         return (internal::BindingType<ThisType>::fromWireType(wireThis)->*method)(
-            internal::BindingType<Args>::fromWireType(args)...
+            internal::unwrapWire(internal::BindingType<Args>::fromWireType(args))...
         );
     }
 };
@@ -583,7 +578,7 @@ struct MemberAccess {
         ClassType& ptr,
         WireType value
     ) {
-        ptr.*field = MemberBinding::fromWireType(value);
+        ptr.*field = unwrapWire(MemberBinding::fromWireType(value));
     }
 };
 
@@ -597,7 +592,7 @@ struct GlobalAccess {
     }
 
     static void set(FieldType* context, WireType value) {
-        *context = MemberBinding::fromWireType(value);
+        *context = unwrapWire(MemberBinding::fromWireType(value));
     }
 };
 
@@ -709,7 +704,7 @@ struct SetterPolicy<SetterReturnType (SetterThisType::*)(SetterArgumentType)> {
 
     template<typename ClassType>
     static void set(const Context& context, ClassType& ptr, WireType wt) {
-        (ptr.*context)(Binding::fromWireType(wt));
+        (ptr.*context)(unwrapWire(Binding::fromWireType(wt)));
     }
 
     static void* getContext(Context context) {
@@ -733,7 +728,7 @@ struct SetterPolicy<SetterReturnType (*)(SetterThisType&, SetterArgumentType)> {
 
     template<typename ClassType>
     static void set(const Context& context, ClassType& ptr, WireType wt) {
-        context(ptr, Binding::fromWireType(wt));
+        context(ptr, unwrapWire(Binding::fromWireType(wt)));
     }
 
     static void* getContext(Context context) {
@@ -751,7 +746,7 @@ struct SetterPolicy<std::function<SetterReturnType(SetterThisType&, SetterArgume
 
     template<typename ClassType>
     static void set(const Context& context, ClassType& ptr, WireType wt) {
-        context(ptr, Binding::fromWireType(wt));
+        context(ptr, unwrapWire(Binding::fromWireType(wt)));
     }
 
     static void* getContext(const Context& context) {
@@ -769,7 +764,7 @@ struct SetterPolicy<FunctionTag<Setter, SetterArgumentType>> {
 
     template<typename ClassType>
     static void set(const Context& context, ClassType& ptr, WireType wt) {
-        context(ptr, Binding::fromWireType(wt));
+        context(ptr, unwrapWire(Binding::fromWireType(wt)));
     }
 
     static void* getContext(const Context& context) {
@@ -793,7 +788,7 @@ typename BindingType<ElementType>::WireType get_by_index(int index, ClassType& p
 
 template<typename ClassType, typename ElementType>
 void set_by_index(int index, ClassType& ptr, typename BindingType<ElementType>::WireType wt) {
-    ptr[index] = BindingType<ElementType>::fromWireType(wt);
+    ptr[index] = unwrapWire(BindingType<ElementType>::fromWireType(wt));
 }
 
 } // end namespace internal
@@ -813,6 +808,8 @@ public:
 
     value_array(const char* name) {
         using namespace internal;
+
+        markOwnedWireType<ClassType>();
 
         auto constructor = &raw_constructor<ClassType>;
         auto destructor = &raw_destructor<ClassType>;
@@ -909,6 +906,8 @@ public:
 
     value_object(const char* name) {
         using namespace internal;
+
+        markOwnedWireType<ClassType>();
 
         auto ctor = &raw_constructor<ClassType>;
         auto dtor = &raw_destructor<ClassType>;
@@ -1529,6 +1528,8 @@ public:
     template<typename PointerType>
     EMSCRIPTEN_ALWAYS_INLINE const class_& smart_ptr(const char* name) const {
         using namespace internal;
+
+        markOwnedWireType<PointerType>();
 
         typedef smart_ptr_trait<PointerType> PointerTrait;
         typedef typename PointerTrait::element_type PointeeType;

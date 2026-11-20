@@ -47,6 +47,10 @@ var LibraryEmbindShared = {
       }
     }
 
+#if ASSERTIONS
+    assert(!registeredInstance.usesDestructor, `Type '${name}' sets obsolete 'usesDestructor'; destroy wire temporaries in C++ BindingType::fromWireType instead`);
+#endif
+
     registeredTypes[typeID] = registeredInstance;
     delete typeDependencies[typeID];
 
@@ -137,24 +141,13 @@ var LibraryEmbindShared = {
     return impl;
   },
 
-  $usesDestructorStack(argTypes) {
-    // Skip return value at index 0 - it's not deleted here.
-    for (var i = 1; i < argTypes.length; ++i) {
-      if (argTypes[i]?.usesDestructor) {
-        return true;
-      }
-    }
-    return false;
-  },
-
   // Trivially constructible/destructible value types (argStackAlloc) place
   // their argument temporaries on the wasm stack when the invoker brackets
-  // the call in stackSave/stackRestore, skipping the per-call heap temp and
-  // destructor bookkeeping entirely.
+  // the call in stackSave/stackRestore, avoiding per-call heap allocations.
   $argsUseStackAlloc(argTypes) {
-    // Skip return value at index 0 - only arguments stack-allocate.
-    for (var i = 1; i < argTypes.length; ++i) {
-      if (argTypes[i] !== null && argTypes[i].argStackAlloc) {
+    // Skip return value (index 0) and class `this` (index 1).
+    for (var i = 2; i < argTypes.length; ++i) {
+      if (argTypes[i].argStackAlloc) {
         return true;
       }
     }

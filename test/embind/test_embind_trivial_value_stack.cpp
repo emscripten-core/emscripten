@@ -19,6 +19,8 @@
 #include <emscripten/bind.h>
 #include <emscripten/emscripten.h>
 #include <emscripten/heap.h>
+#include <emscripten/stack.h>
+#include <emscripten/val.h>
 
 int allocCount = 0;
 int freeCount = 0;
@@ -186,6 +188,44 @@ int main() {
   });
   printf("aligned allocs: %d frees: %d\n", allocCount, freeCount);
   assert(allocCount == 20 && freeCount == 20);
+
+  // Returning trivial value types through emval defers cleanup past the JS call
+  // so C++ fromWireType can destroy the ptr+1 tagged heap temporary rather than
+  // stack-allocating on a JS stackSave/stackRestore frame.
+  EM_ASM({
+    globalThis['makeId'] = (i) => ({ index: i, world: 2, generation: 3 });
+    globalThis['makeVec3'] = (i) => ([i, i + 1, i + 2]);
+    globalThis['makeTracked'] = (i) => ({ value: i });
+  });
+  // Warm emval invokers first.
+  emscripten::val::global().call<Id>("makeId", 0);
+  emscripten::val::global().call<Vec3>("makeVec3", 0);
+  emscripten::val::global().call<Tracked>("makeTracked", 0);
+  emscripten::val::global("makeId")(0).as<Id>();
+  emscripten::val::global("makeVec3")(0).as<Vec3>();
+  emscripten::val::global("makeTracked")(0).as<Tracked>();
+
+  allocCount = 0;
+  freeCount = 0;
+  uintptr_t spBefore = emscripten_stack_get_current();
+  for (int i = 0; i < 10; i++) {
+    Id id = emscripten::val::global().call<Id>("makeId", i);
+    assert(id.index == i && id.world == 2 && id.generation == 3);
+    Vec3 v = emscripten::val::global().call<Vec3>("makeVec3", i);
+    assert(v[0] == (float)i && v[1] == (float)(i + 1) && v[2] == (float)(i + 2));
+    Tracked t = emscripten::val::global().call<Tracked>("makeTracked", i);
+    assert(t.value == i);
+
+    Id id2 = emscripten::val::global("makeId")(i).as<Id>();
+    assert(id2.index == i && id2.world == 2 && id2.generation == 3);
+    Vec3 v2 = emscripten::val::global("makeVec3")(i).as<Vec3>();
+    assert(v2[0] == (float)i && v2[1] == (float)(i + 1) && v2[2] == (float)(i + 2));
+    Tracked t2 = emscripten::val::global("makeTracked")(i).as<Tracked>();
+    assert(t2.value == i);
+  }
+  assert(emscripten_stack_get_current() == spBefore);
+  assert(allocCount == 60 && freeCount == 60);
+  assert(Tracked::liveCount == 0);
 
   printf("done\n");
   return 0;
