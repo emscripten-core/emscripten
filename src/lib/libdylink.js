@@ -120,11 +120,23 @@ var LibraryDylink = {
   $resolveGlobalSymbol__internal: true,
   $resolveGlobalSymbol: (symName, direct = false) => {
     var sym;
+#if EMULATE_FUNCTION_POINTER_CASTS || !WASM_BIGINT
+    if (direct) {
+      var baseName = symName;
 #if !WASM_BIGINT
-    // First look for the orig$ symbol which is the symbol without i64
-    // legalization performed.
-    if (direct && ('orig$' + symName in wasmImports)) {
-      symName = 'orig$' + symName;
+      // Look for the orig$ symbol which is the symbol without i64
+      // legalization performed.
+      if ('orig$' + baseName in wasmImports) {
+        symName = 'orig$' + baseName;
+      }
+#endif
+#if EMULATE_FUNCTION_POINTER_CASTS
+      // When populating table slots (GOT.func), prefer the fpcast$ thunk
+      // export which has the fixed (i64 x 16) -> i64 indirect call ABI.
+      if ('fpcast$' + baseName in wasmImports) {
+        symName = 'fpcast$' + baseName;
+      }
+#endif
     }
 #endif
     if (isSymbolDefined(symName)) {
@@ -292,12 +304,22 @@ var LibraryDylink = {
     dbg(`updateGOT: adding ${Object.keys(exports).length} symbols`);
 #endif
     for (var symName in exports) {
+      var exportName = symName;
+#if EMULATE_FUNCTION_POINTER_CASTS
+      if (symName.startsWith('fpcast$')) {
+        symName = symName.slice(7); // 'fpcast$'.length
+      } else if (('fpcast$' + symName.replace(/^orig\$/, '')) in exports) {
+        // Prefer the fpcast$ thunk for function exports; skip raw/orig$ entries
+        // so we don't allocate extra table slots for unwrapped exports.
+        continue;
+      }
+#endif
       if (isInternalSym(symName)) {
         continue;
       }
 
       var shouldReplace = replace;
-      var value = exports[symName];
+      var value = exports[exportName];
 #if !WASM_BIGINT
       if (symName.startsWith('orig$')) {
         symName = symName.slice(5); // 'orig$'.length
@@ -1400,6 +1422,12 @@ var LibraryDylink = {
     var origSym = 'orig$' + symbol;
     if (lib.exports[origSym]) {
       exportName = origSym;
+    }
+#endif
+#if EMULATE_FUNCTION_POINTER_CASTS
+    var fpcastSym = 'fpcast$' + symbol;
+    if (lib.exports[fpcastSym]) {
+      exportName = fpcastSym;
     }
 #endif
     var result = lib.exports[exportName];
