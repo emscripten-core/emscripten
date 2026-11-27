@@ -34,6 +34,12 @@ addToLibrary({
                     '$setStackLimits',
 #endif
   ],
+  // Lets code that enters this module's wasm or suspends it without going
+  // through its exports, imports or table, such as another JSPI runtime,
+  // take part in the same tracking.
+  $Asyncify__postset: `
+    Module['jspiWrapEntry'] = (func, isAsync) => isAsync ? Asyncify.makeAsyncFunction(func) : Asyncify.trackEntry(func, false);
+    Module['jspiWrapImport'] = (func) => new WebAssembly.Suspending(Asyncify.trackResume(func));`,
 #endif
 
   $Asyncify: {
@@ -484,10 +490,10 @@ addToLibrary({
       wrapper.orig = func;
       return wrapper;
     },
-    // Asyncify.canSuspend is whether a suspending import called now would
-    // suspend. Only the value seen by running wasm matters: every JS->wasm
-    // entry sets it for its duration, and every resume sets it before the
-    // activation continues.
+    // canSuspend is whether a suspending import called now would suspend.
+    // Only the value seen by running wasm matters: every JS->wasm entry sets
+    // it for its duration, and every resume sets it before the activation
+    // continues.
     //
     // A suspended activation's frames stay on the C stack, so anything that
     // later frees them out of order corrupts it. An activation entered with
