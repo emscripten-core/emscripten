@@ -11,7 +11,8 @@ EM_JS_DEPS(deps, "$UTF8ToString,$UTF16ToString,$UTF32ToString");
 
 EM_JS(int, to_string_works, (const char* str8, const char16_t* str16, const char32_t* str32), {
   var expected = 'hello from the audio test';
-  return UTF8ToString(str8) == expected && UTF16ToString(str16) == expected && UTF32ToString(str32) == expected;
+  // In wasm64 the pointers are BigInts, so convert them to Numbers.
+  return UTF8ToString(Number(str8)) == expected && UTF16ToString(Number(str16)) == expected && UTF32ToString(Number(str32)) == expected;
 });
 
 EMSCRIPTEN_WEBAUDIO_T context;
