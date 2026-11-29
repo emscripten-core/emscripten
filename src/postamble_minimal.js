@@ -348,3 +348,7 @@ null;
 #if MODULARIZE
 await instantiatePromise;
 #endif
+
+#if AUDIO_WORKLET && ASSERTIONS
+#include "audio_worklet_evaluated.js"
+#endif
