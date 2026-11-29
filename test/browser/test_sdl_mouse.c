@@ -108,7 +108,7 @@ void simulate_events() {
   emscripten_set_main_loop(one, 0, 0);
 }
 
-static int frame_count;
+int frame_count = 0;
 
 void wait_five_frames(void) {
   // Yield to the event loop for a few frames to let the browser relayout
