@@ -15,3 +15,9 @@ class posixtest_browser(BrowserCore):
 
   This class get populated dynamically below.
   """
+
+
+# Import test_posixtest here to match Windows pickling vs Unix fork
+# behavior. Forking shares the posix test classes across python children,
+# but Windows pickling doesn't, so needs a manual import.
+import test_posixtest  # ruff: ignore[unused-import]
