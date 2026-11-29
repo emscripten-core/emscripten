@@ -3743,7 +3743,7 @@ Module["preRun"] = () => {
   def test_pthread_64bit_cxx11_atomics(self, opt):
     self.btest_exit('pthread/test_pthread_64bit_cxx11_atomics.cpp', cflags=opt)
 
-  # Test c++ std::thread::hardware_concurrency()
+  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test c++ std::thread::hardware_concurrency() API.
   def test_pthread_hardware_concurrency(self):
     self.btest_exit('pthread/test_pthread_hardware_concurrency.cpp', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency'])
 
