@@ -115,12 +115,37 @@ var NodeSockFSLibrary = {
       var proto = nodeSockHelpers.getDgram().Socket.prototype;
       return nodeSockHelpers.dgramSync ??= !!(proto.bindSync && proto.connectSync);
     },
-    udpReuse(o) {
-      // SO_REUSEPORT is only implemented on some platforms. On Windows and macOS, passing it would fail.
-      // libuv's REUSEADDR sets SO_REUSEPORT on BSD/macOS.
-      var reusePort = !!o.reusePort && !['darwin', 'win32'].includes(process.platform);
-      var reuseAddr = !!o.reuseAddr || (!!o.reusePort && !reusePort);
-      return { reuseAddr, reusePort };
+    // Run bind(reuseAddr, reusePort), which binds with the given libuv reuse
+    // flags and throws an FS.ErrnoError on failure, with the flags from the
+    // cached SO_REUSEADDR and SO_REUSEPORT options. libuv implements reusePort
+    // only on some platforms, and fails the bind with ENOTSUP elsewhere (e.g.
+    // Windows and macOS). There, retry with reuseAddr instead: libuv's
+    // REUSEADDR sets SO_REUSEPORT on BSD/macOS, and SO_REUSEADDR on Windows,
+    // so UDP sockets can still share a port. (A TCP bind always sets
+    // SO_REUSEADDR, so there the retry just drops reusePort.)
+    bindReuse(o, bind) {
+      try {
+        return bind(!!o.reuseAddr, !!o.reusePort);
+      } catch (e) {
+        if (!o.reusePort || e.errno !== EOPNOTSUPP /* == ENOTSUP */) throw e;
+        return bind(true, false);
+      }
+    },
+    // Run op(socket) on the public dgram socket, binding it explicitly or
+    // implicitly (connectSync), with bindReuse's ENOTSUP retry. The reuse
+    // flags of a dgram socket are fixed at creation, so the retry replaces the
+    // (still unbound) socket with one created with the retried flags. A bound
+    // socket (a re-connect) is never replaced; its bind is already done.
+    dgramBind(sock, op) {
+      return nodeSockHelpers.bindReuse(sock.opts ?? {}, (reuseAddr, reusePort) => {
+        if (!sock.udpBound && reusePort !== sock.udpReusePort) {
+          try { sock.udp.close(); } catch (e) {}
+          sock.udp = null;
+          nodeSockHelpers.ensureUdpHandle(sock, reuseAddr, reusePort);
+        }
+        try { return op(sock.udp); }
+        catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }
+      });
     },
     // Queue a received datagram and signal readiness. Shared by both backends.
     udpDeliver(sock, address, port, data) {
@@ -167,12 +192,14 @@ var NodeSockFSLibrary = {
         // The constructor binds synchronously and throws a bind conflict
         // (EADDRINUSE etc.) right here; address() on the bound handle is safe.
         // ipv6Only/reusePort are bind-time options, applied here from the cache.
-        try {
-          var bh = new (nodeSockHelpers.getNet().BoundSocket)({
-            host: addr, port, ipv6Only: o.ipv6Only, reusePort: o.reusePort,
-          });
-        }
-        catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }
+        var bh = nodeSockHelpers.bindReuse(o, (reuseAddr, reusePort) => {
+          try {
+            return new (nodeSockHelpers.getNet().BoundSocket)({
+              host: addr, port, ipv6Only: o.ipv6Only, reusePort,
+            });
+          }
+          catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }
+        });
         var n = bh.address();
         sock.bound = bh;
         sock.saddr = n.address;
@@ -278,17 +305,18 @@ var NodeSockFSLibrary = {
     // private udp_wrap handle, which is the only older-node way to get a
     // synchronous bind() + getsockname(). Either way recv wiring funnels through
     // udpDeliver, so bind/send/recv/poll/close stay backend-agnostic.
-    ensureUdpHandle(sock) {
+    ensureUdpHandle(sock, reuseAddr, reusePort) {
       if (sock.udp) return sock.udp;
       if (nodeSockHelpers.useDgram()) {
         var o = sock.opts ?? {};
         var v6 = sock.family === AF_INET6;
-        // The bind-time flags are constructor options here, applied by bindSync.
-        var reuse = nodeSockHelpers.udpReuse(o);
+        // The bind-time flags are constructor options here, applied by bindSync
+        // (see dgramBind, which passes the reuse flags for its retry).
+        sock.udpReusePort = reusePort ?? !!o.reusePort;
         var socket = nodeSockHelpers.getDgram().createSocket({
           type: v6 ? 'udp6' : 'udp4',
-          reuseAddr: reuse.reuseAddr,
-          reusePort: reuse.reusePort,
+          reuseAddr: reuseAddr ?? !!o.reuseAddr,
+          reusePort: sock.udpReusePort,
           ipv6Only: v6 && !!o.ipv6Only,
         });
         socket.on('message', (msg, rinfo) => {
@@ -327,7 +355,8 @@ var NodeSockFSLibrary = {
       if (!sock.udp || sock.udpBound) return;
       if (sock.udpPublic) {
         if (sock.sport === undefined) {
-          var a = sock.udp.bindSync({ address: sock.family === AF_INET6 ? '::' : '0.0.0.0', port: 0 });
+          var address = sock.family === AF_INET6 ? '::' : '0.0.0.0';
+          var a = nodeSockHelpers.dgramBind(sock, (s) => s.bindSync({ address, port: 0 }));
           sock.saddr = a.address;
           sock.sport = a.port;
         }
@@ -622,24 +651,24 @@ var NodeSockFSLibrary = {
       if (sock.type === SOCK_DGRAM) {
         var udp = nodeSockHelpers.ensureUdpHandle(sock);
         if (sock.udpPublic) {
-          var a;
           // bindSync throws synchronously (e.g. EADDRINUSE) and returns the
           // bound address, including the OS-assigned port for port 0.
-          try { a = udp.bindSync({ address: addr, port }); }
-          catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }
+          var a = nodeSockHelpers.dgramBind(sock, (s) => s.bindSync({ address: addr, port }));
           sock.saddr = a.address;
           sock.sport = a.port;
         } else {
           var o = sock.opts ?? {};
           var uc = nodeSockHelpers.udpWrap.constants;
-          var reuse = nodeSockHelpers.udpReuse(o);
-          var flags = (reuse.reuseAddr ? uc.UV_UDP_REUSEADDR : 0) | (reuse.reusePort ? uc.UV_UDP_REUSEPORT : 0);
-          var ucode = addr.includes(':')
-            ? udp.bind6(addr, port, flags | (o.ipv6Only ? uc.UV_UDP_IPV6ONLY : 0))
-            : udp.bind(addr, port, flags);
-          if (ucode) throw new FS.ErrnoError(nodeSockHelpers.codeToErrno(ucode));
+          // A failed bind leaves the handle unbound, so the retry reuses it.
+          nodeSockHelpers.bindReuse(o, (reuseAddr, reusePort) => {
+            var flags = (reuseAddr ? uc.UV_UDP_REUSEADDR : 0) | (reusePort ? uc.UV_UDP_REUSEPORT : 0);
+            var ucode = addr.includes(':')
+              ? udp.bind6(addr, port, flags | (o.ipv6Only ? uc.UV_UDP_IPV6ONLY : 0))
+              : udp.bind(addr, port, flags);
+            if (ucode) throw new FS.ErrnoError(nodeSockHelpers.codeToErrno(ucode));
+          });
           var uname = {};
-          ucode = udp.getsockname(uname);
+          var ucode = udp.getsockname(uname);
           if (ucode) throw new FS.ErrnoError(nodeSockHelpers.codeToErrno(ucode));
           sock.saddr = uname.address;
           sock.sport = uname.port;
@@ -689,10 +718,10 @@ var NodeSockFSLibrary = {
           // binds first if needed and throws synchronously; a re-connect just
           // replaces the peer.
           if (sock.udpConnected) udp.disconnect();
-          try { udp.connectSync(port, addr); }
-          catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }
+          // dgramBind for the implicit bind, which may replace the socket.
+          nodeSockHelpers.dgramBind(sock, (s) => s.connectSync(port, addr));
           sock.udpConnected = true;
-          var a = udp.address();
+          var a = sock.udp.address();
           sock.saddr = a.address;
           sock.sport = a.port;
           var wasBound = sock.udpBound;
