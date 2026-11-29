@@ -1434,7 +1434,7 @@ class libc(MuslInternalLibrary,
           'system.c',
         ])
 
-    if settings.MAIN_MODULE:
+    if settings.MAIN_MODULE or settings.SIDE_MODULE:
       libc_files += files_in_path(path='system/lib/libc', filenames=['dynlink.c'])
 
     libc_files += glob_in_path('system/lib/libc/compat', '*.c')

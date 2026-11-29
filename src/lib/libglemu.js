@@ -3508,7 +3508,7 @@ var LibraryGLEmulation = {
 
   glLoadMatrixf: (matrix) => {
 #if GL_DEBUG
-    if (GL.debug) dbg('glLoadMatrixf receiving: ' + HEAPF32.subarray(matrix >> 2, (matrix >> 2) + 16));
+    if (GL.debug) dbg('glLoadMatrixf receiving: ' + {{{ makeHEAPView('F32', 'matrix', 'matrix+' + (16*4)) }}});
 #endif
     GLImmediate.matricesModified = true;
     GLImmediate.matrixVersion[GLImmediate.currentMatrix] = (GLImmediate.matrixVersion[GLImmediate.currentMatrix] + 1)|0;
