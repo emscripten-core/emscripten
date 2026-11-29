@@ -42,8 +42,6 @@ void *thread_main(void *arg) {
 #endif
 
 #if defined(__EMSCRIPTEN_WASM_WORKERS__)
-#define NUM_WORKERS 2
-
 // Number of workers that have finished printing.
 _Atomic int workers_done = 0;
 
@@ -55,7 +53,7 @@ void worker_func() {
 // Poll until both workers have finished printing, instead of terminating them
 // after a fixed delay, which raced with slow Worker startup on loaded machines.
 void wait_for_workers(void* userData) {
-  if (workers_done < NUM_WORKERS) {
+  if (workers_done < 2) {
     emscripten_set_timeout(wait_for_workers, 10, 0);
     return;
   }
@@ -67,10 +65,11 @@ void wait_for_workers(void* userData) {
 int main() {
   printf("in main\n");
 #ifdef __EMSCRIPTEN_WASM_WORKERS__
-  for (int i = 0; i < NUM_WORKERS; ++i) {
-    emscripten_wasm_worker_t worker = emscripten_malloc_wasm_worker(/*stack size: */ 4096);
-    emscripten_wasm_worker_post_function_v(worker, worker_func);
-  }
+  emscripten_wasm_worker_t worker[2];
+  worker[0] = emscripten_malloc_wasm_worker(/*stack size: */ 4096);
+  worker[1] = emscripten_malloc_wasm_worker(/*stack size: */ 4096);
+  emscripten_wasm_worker_post_function_v(worker[0], worker_func);
+  emscripten_wasm_worker_post_function_v(worker[1], worker_func);
 
   wait_for_workers(0);
 #else
