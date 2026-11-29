@@ -46,8 +46,7 @@ void *thread_main(void *arg) {
 #endif
 
 #if defined(__EMSCRIPTEN_WASM_WORKERS__)
-// Poll until both workers have finished printing, instead of terminating them
-// after a fixed delay, which raced with slow Worker startup on loaded machines.
+// Poll until both workers have finished printing.
 void wait_for_workers(void* userData) {
   if (workers_done < 2) {
     emscripten_set_timeout(wait_for_workers, 10, 0);
