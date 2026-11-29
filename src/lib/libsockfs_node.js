@@ -117,9 +117,10 @@ var NodeSockFSLibrary = {
     },
     udpReuse(o) {
       // SO_REUSEPORT is only implemented on some platforms. On Windows and macOS, passing it would fail.
-      nodeSockHelpers.udpReusePortOk ??= ['linux', 'android', 'freebsd', 'sunos', 'aix'].includes(process.platform);
-      var reusePort = !!o.reusePort && nodeSockHelpers.udpReusePortOk;
-      return { reuseAddr: !!o.reuseAddr || (!!o.reusePort && !reusePort), reusePort };
+      // libuv's REUSEADDR sets SO_REUSEPORT on BSD/macOS.
+      var reusePort = !!o.reusePort && !['darwin', 'win32'].includes(process.platform);
+      var reuseAddr = !!o.reuseAddr || (!!o.reusePort && !reusePort);
+      return { reuseAddr, reusePort };
     },
     // Queue a received datagram and signal readiness. Shared by both backends.
     udpDeliver(sock, address, port, data) {
