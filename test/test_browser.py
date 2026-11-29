@@ -5568,10 +5568,22 @@ Module["preRun"] = () => {
   def test_audio_worklet_worker(self):
     self.btest_exit('webaudio/audioworklet_worker.c', cflags=['-sAUDIO_WORKLET', '-sWASM_WORKERS'])
 
-  # Tests that an audioworklet starts up in a -sTEXTDECODER=2 build when using
-  # UTF16ToString().
-  def test_audio_worklet_textdecoder(self):
-    self.btest_exit('webaudio/audioworklet_textdecoder.c', cflags=['-sAUDIO_WORKLET', '-sWASM_WORKERS', '-sTEXTDECODER=2', '-Wno-js-compiler'])
+  # Tests that an audioworklet starts up in all -sTEXTDECODER modes when using
+  # UTF8ToString(), UTF16ToString() and UTF32ToString(), and that they also work
+  # in the audioworklet, except with -sTEXTDECODER=2 which requires TextDecoder,
+  # which the audioworklet does not have.
+  # (-sTEXTDECODER=0 is no longer supported.)
+  @parameterized({
+    '1': (1,),
+    '2': (2,),
+  })
+  def test_audio_worklet_textdecoder(self, textdecoder):
+    cflags = ['-sAUDIO_WORKLET', '-sWASM_WORKERS', f'-sTEXTDECODER={textdecoder}']
+    if textdecoder == 2:
+      cflags += ['-Wno-js-compiler']
+    else:
+      cflags += ['-DDECODE_IN_WORKLET=1']
+    self.btest_exit('webaudio/audioworklet_textdecoder.c', cflags=cflags)
 
   # Tests that posting functions between the main thread and the audioworklet thread works
   @parameterized({
