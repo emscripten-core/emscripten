@@ -10,7 +10,12 @@
 #include <emscripten/console.h>
 #include <assert.h>
 
+#include <algorithm>
 #include <thread>
+
+// Cap the number of threads so that machines with a very large number of cores
+// do not spawn hundreds of Workers.
+#define MAX_THREADS 32u
 
 struct Test {
   int threadId;
@@ -22,7 +27,7 @@ void *ThreadMain(void *arg) {
 }
 
 void RunTest(int test) {
-  int NUM_THREADS = std::thread::hardware_concurrency();
+  int NUM_THREADS = std::min(std::thread::hardware_concurrency(), MAX_THREADS);
   assert(NUM_THREADS > 0);
 
   emscripten_outf("Main: Test %d starting, with num cores: %d", test, NUM_THREADS);
