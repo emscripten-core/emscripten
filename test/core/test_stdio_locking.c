@@ -26,12 +26,16 @@ char *char_repeat(int n, char c) {
   return dest;
 }
 
+// Number of threads that have finished printing.
+_Atomic int workers_done = 0;
+
 void thread_func() {
   char *msg = char_repeat(100, 'a');
   for (int i = 0; i < 10; ++i) {
     printf("%s\n", msg);
   }
   free(msg);
+  workers_done++;
 }
 
 #if defined(__EMSCRIPTEN_PTHREADS__)
@@ -42,14 +46,6 @@ void *thread_main(void *arg) {
 #endif
 
 #if defined(__EMSCRIPTEN_WASM_WORKERS__)
-// Number of workers that have finished printing.
-_Atomic int workers_done = 0;
-
-void worker_func() {
-  thread_func();
-  workers_done++;
-}
-
 // Poll until both workers have finished printing, instead of terminating them
 // after a fixed delay, which raced with slow Worker startup on loaded machines.
 void wait_for_workers(void* userData) {
@@ -68,8 +64,8 @@ int main() {
   emscripten_wasm_worker_t worker[2];
   worker[0] = emscripten_malloc_wasm_worker(/*stack size: */ 4096);
   worker[1] = emscripten_malloc_wasm_worker(/*stack size: */ 4096);
-  emscripten_wasm_worker_post_function_v(worker[0], worker_func);
-  emscripten_wasm_worker_post_function_v(worker[1], worker_func);
+  emscripten_wasm_worker_post_function_v(worker[0], thread_func);
+  emscripten_wasm_worker_post_function_v(worker[1], thread_func);
 
   wait_for_workers(0);
 #else
