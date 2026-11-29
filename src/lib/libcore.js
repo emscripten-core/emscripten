@@ -1449,7 +1449,10 @@ addToLibrary({
     // Audio Worklets enabled, do a dynamic check for its presence.
     if (globalThis.performance?.now) {
 #if PTHREADS
-      const {timeOrigin} = performance;
+    // AudioWorkletGlobalScope does not have performance.timeOrigin(
+    // (https://github.com/WebAudio/web-audio-api/issues/2715), so reset it to
+    // zero if not present, to avoid NaNs.
+      const timeOrigin = performance.timeOrigin || 0;
       _emscripten_get_now = () => timeOrigin + performance.now();
 #else
       _emscripten_get_now = () => performance.now();

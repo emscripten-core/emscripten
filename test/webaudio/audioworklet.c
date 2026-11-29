@@ -59,6 +59,9 @@ bool ProcessAudio(int numInputs,
 #endif
   }
 
+  // Audio Worklets should receive time.
+  assert(emscripten_get_now() > 0);
+
 #ifdef TEST_AND_EXIT
   // Only running in the test harness, see main_thread_tls_access()
   assert(testTlsVariable == lastTlsVariableValueInAudioThread);
