@@ -17,7 +17,6 @@
 #include <emscripten/eventloop.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,13 +64,15 @@ void print_addrs(struct addrinfo* res) {
 // The host resolver may list an address more than once (e.g. duplicate
 // /etc/hosts entries for localhost), just like a native getaddrinfo() would,
 // so only require that the address is present.
-void expect_v4(struct addrinfo* res, const char* addr) {
-  if (count_v4(res, addr) < 1) {
-    printf("%s not found in the resolved addresses:\n", addr);
-    print_addrs(res);
-    assert(false);
-  }
-}
+// (A macro rather than a function, so that a failing assert reports the line of
+// the check.)
+#define EXPECT_V4(res, addr) do {                                \
+    if (count_v4(res, addr) < 1) {                               \
+      printf("%s not found in the resolved addresses:\n", addr); \
+      print_addrs(res);                                          \
+    }                                                            \
+    assert(count_v4(res, addr) >= 1);                            \
+  } while (0)
 
 int ticked = 0;
 void tick(void* arg) { ticked = 1; }
@@ -115,7 +116,7 @@ int main(void) {
 #ifndef __EMSCRIPTEN_PTHREADS__
   assert(ticked);
 #endif
-  expect_v4(res, "127.0.0.1");
+  EXPECT_V4(res, "127.0.0.1");
   for (struct addrinfo* ai = res; ai; ai = ai->ai_next) {
     assert(ai->ai_family == AF_INET);
   }
@@ -123,7 +124,7 @@ int main(void) {
 
   // AF_UNSPEC returns every address the resolver has, each in its own family.
   res = lookup("localhost", AF_UNSPEC, 0);
-  expect_v4(res, "127.0.0.1");
+  EXPECT_V4(res, "127.0.0.1");
   for (struct addrinfo* ai = res; ai; ai = ai->ai_next) {
     if (ai->ai_family == AF_INET6) {
       struct sockaddr_in6* sin6 = (struct sockaddr_in6*)ai->ai_addr;
@@ -157,8 +158,8 @@ int main(void) {
     for (char** a = h->h_addr_list; *a; a++) {
       printf("  %s\n", inet_ntoa(*(struct in_addr*)*a));
     }
-    assert(false);
   }
+  assert(found >= 1);
   assert(!gethostbyname("nonexistent.invalid"));
   assert(h_errno == HOST_NOT_FOUND || h_errno == TRY_AGAIN);
 
