@@ -5577,7 +5577,7 @@ Module["preRun"] = () => {
     '1': (1,),
     '2': (2,),
   })
-  def test_audio_worklet_textdecoder(self, textdecoder):
+  def test_audio_worklet_text_decoder(self, textdecoder):
     cflags = ['-sAUDIO_WORKLET', '-sWASM_WORKERS', f'-sTEXTDECODER={textdecoder}']
     if textdecoder == 2:
       cflags += ['-Wno-js-compiler']
