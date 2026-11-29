@@ -268,6 +268,10 @@ var LibraryWebAudio = {
     // '_wsc' is short for 'wasm call', trying to use an identifier name that
     // will never conflict with user code. This is used to call both the 3-param
     // call (handle, true, userData) and the variable argument post functions.
+#if ASSERTIONS
+    // An error reported by the Audio Worklet scope (see audio_worklet.js).
+    if (data['_err']) abort(data['_err']);
+#endif
     var wasmCall = data['_wsc'];
     wasmCall && getWasmTableEntry(wasmCall)(...data.args);
   },

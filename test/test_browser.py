@@ -3743,7 +3743,7 @@ Module["preRun"] = () => {
   def test_pthread_64bit_cxx11_atomics(self, opt):
     self.btest_exit('pthread/test_pthread_64bit_cxx11_atomics.cpp', cflags=opt)
 
-  # Test c++ std::thread::hardware_concurrency()
+  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test c++ std::thread::hardware_concurrency() API.
   def test_pthread_hardware_concurrency(self):
     # Cap the pool at 32 Workers, since preloading one Worker per core on a machine
     # with e.g. 256 cores can hang if browser doesn't allow that many parallel Workers.
@@ -5569,6 +5569,25 @@ Module["preRun"] = () => {
   # Note: doesn't need audio hardware (and has no AW code that tests 2GB or wasm64)
   def test_audio_worklet_worker(self):
     self.btest_exit('webaudio/audioworklet_worker.c', cflags=['-sAUDIO_WORKLET', '-sWASM_WORKERS'])
+
+  # Tests that an audioworklet starts up in all -sTEXTDECODER modes when using
+  # UTF8ToString(), UTF16ToString() and UTF32ToString(), and that they also work
+  # in the audioworklet, except with -sTEXTDECODER=2 which requires TextDecoder,
+  # which the audioworklet does not have.
+  # (-sTEXTDECODER=0 is no longer supported.)
+  @parameterized({
+    '1': (1,),
+    '2': (2,),
+  })
+  def test_audio_worklet_text_decoder(self, textdecoder):
+    cflags = ['-sAUDIO_WORKLET', '-sWASM_WORKERS', f'-sTEXTDECODER={textdecoder}']
+    if textdecoder == 2:
+      # Mute the warning about "If you need string marshalling in Audio Worklets, build with -sTEXTDECODER=1."
+      # for the purposes of this test.
+      cflags += ['-Wno-js-compiler']
+    else:
+      cflags += ['-DDECODE_IN_WORKLET=1']
+    self.btest_exit('webaudio/audioworklet_textdecoder.c', cflags=cflags)
 
   # Tests that posting functions between the main thread and the audioworklet thread works
   @parameterized({
