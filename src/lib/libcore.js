@@ -1443,7 +1443,7 @@ addToLibrary({
 #else
 #if AUDIO_WORKLET // https://github.com/WebAudio/web-audio-api/issues/2413
   emscripten_get_now: `;
-    // AudioWorkletGlobalScope does not have performance.now()
+    // AudioWorkletGlobalScope on old browsers might not have performance.now()
     // (https://github.com/WebAudio/web-audio-api/issues/2527), so if building
     // with
     // Audio Worklets enabled, do a dynamic check for its presence.

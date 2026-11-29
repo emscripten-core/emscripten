@@ -57,11 +57,6 @@ bool ProcessAudio(int numInputs,
     emscripten_outf("worklet thread pthread_self: %p\n", pthread_self());
     assert(pthread_self());
 #endif
-    // CLOCK_MONOTONIC is not available inside an AudioWorklet (where
-    // performance.now() is not supported).
-    struct timespec ts;
-    assert(clock_getres(CLOCK_MONOTONIC, &ts) == -1);
-    assert(errno == ENOSYS);
   }
 
 #ifdef TEST_AND_EXIT
