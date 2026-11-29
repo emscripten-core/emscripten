@@ -1445,14 +1445,13 @@ addToLibrary({
   emscripten_get_now: `;
     // AudioWorkletGlobalScope on old browsers might not have performance.now()
     // (https://github.com/WebAudio/web-audio-api/issues/2527), so if building
-    // with
-    // Audio Worklets enabled, do a dynamic check for its presence.
+    // with Audio Worklets enabled, do a dynamic check for its presence.
     if (globalThis.performance?.now) {
 #if PTHREADS
       // AudioWorkletGlobalScope does not have performance.timeOrigin
-      // (https://github.com/WebAudio/web-audio-api/issues/2715), so reset it to
+      // (https://github.com/WebAudio/web-audio-api/issues/2715), so just use
       // zero if not present, to avoid NaNs.
-      const timeOrigin = performance.timeOrigin || 0;
+      const timeOrigin = performance.timeOrigin ?? 0;
       _emscripten_get_now = () => timeOrigin + performance.now();
 #else
       _emscripten_get_now = () => performance.now();
