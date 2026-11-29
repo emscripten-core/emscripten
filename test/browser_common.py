@@ -683,7 +683,10 @@ def get_cascaded_window_rect(index):
   left, top, right, bottom = (0, 40, 1920, 1000)
   width, height = (800, 600)
   step = 20
-  return (left + index * step, top + index * step, width, height)
+  # Wrap around so that the windows of many parallel workers stay on screen.
+  x = left + (index * step) % (right - left - width)
+  y = top + (index * step) % (bottom - top - height)
+  return (x, y, width, height)
 
 
 def move_browser_window(pid, x, y):
