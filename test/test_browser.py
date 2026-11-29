@@ -5580,6 +5580,8 @@ Module["preRun"] = () => {
   def test_audio_worklet_text_decoder(self, textdecoder):
     cflags = ['-sAUDIO_WORKLET', '-sWASM_WORKERS', f'-sTEXTDECODER={textdecoder}']
     if textdecoder == 2:
+      # Mute the warning about "If you need string marshalling in Audio Worklets, build with -sTEXTDECODER=1."
+      # for the purposes of this test.
       cflags += ['-Wno-js-compiler']
     else:
       cflags += ['-DDECODE_IN_WORKLET=1']
