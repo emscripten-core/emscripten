@@ -17,6 +17,7 @@
 #include <emscripten/eventloop.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,29 @@ int count_v4(struct addrinfo* res, const char* addr) {
     if (sin->sin_addr.s_addr == inet_addr(addr)) n++;
   }
   return n;
+}
+
+void print_addrs(struct addrinfo* res) {
+  for (struct addrinfo* ai = res; ai; ai = ai->ai_next) {
+    char buf[INET6_ADDRSTRLEN] = "?";
+    if (ai->ai_family == AF_INET) {
+      inet_ntop(AF_INET, &((struct sockaddr_in*)ai->ai_addr)->sin_addr, buf, sizeof(buf));
+    } else if (ai->ai_family == AF_INET6) {
+      inet_ntop(AF_INET6, &((struct sockaddr_in6*)ai->ai_addr)->sin6_addr, buf, sizeof(buf));
+    }
+    printf("  family %d: %s\n", ai->ai_family, buf);
+  }
+}
+
+// The host resolver may list an address more than once (e.g. duplicate
+// /etc/hosts entries for localhost), just like a native getaddrinfo() would,
+// so only require that the address is present.
+void expect_v4(struct addrinfo* res, const char* addr) {
+  if (count_v4(res, addr) < 1) {
+    printf("%s not found in the resolved addresses:\n", addr);
+    print_addrs(res);
+    assert(false);
+  }
 }
 
 int ticked = 0;
@@ -91,7 +115,7 @@ int main(void) {
 #ifndef __EMSCRIPTEN_PTHREADS__
   assert(ticked);
 #endif
-  assert(count_v4(res, "127.0.0.1") == 1);
+  expect_v4(res, "127.0.0.1");
   for (struct addrinfo* ai = res; ai; ai = ai->ai_next) {
     assert(ai->ai_family == AF_INET);
   }
@@ -99,7 +123,7 @@ int main(void) {
 
   // AF_UNSPEC returns every address the resolver has, each in its own family.
   res = lookup("localhost", AF_UNSPEC, 0);
-  assert(count_v4(res, "127.0.0.1") == 1);
+  expect_v4(res, "127.0.0.1");
   for (struct addrinfo* ai = res; ai; ai = ai->ai_next) {
     if (ai->ai_family == AF_INET6) {
       struct sockaddr_in6* sin6 = (struct sockaddr_in6*)ai->ai_addr;
@@ -128,7 +152,13 @@ int main(void) {
     if (((struct in_addr*)*a)->s_addr == inet_addr("127.0.0.1"))
       found++;
   }
-  assert(found == 1);
+  if (found < 1) {
+    printf("127.0.0.1 not found in gethostbyname(localhost):\n");
+    for (char** a = h->h_addr_list; *a; a++) {
+      printf("  %s\n", inet_ntoa(*(struct in_addr*)*a));
+    }
+    assert(false);
+  }
   assert(!gethostbyname("nonexistent.invalid"));
   assert(h_errno == HOST_NOT_FOUND || h_errno == TRY_AGAIN);
 
