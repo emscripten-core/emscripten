@@ -284,8 +284,7 @@ def lld_flags_for_executable(external_symbols):
 
   if not settings.SIDE_MODULE:
     cmd.append(f'--table-base={settings.TABLE_BASE}')
-    if not settings.STACK_FIRST:
-      cmd.append(f'--global-base={settings.GLOBAL_BASE}')
+    cmd.append(f'--global-base={settings.GLOBAL_BASE}')
 
   if feature_matrix.caniuse(feature_matrix.Feature.EXTENDED_CONST):
     cmd.append('--extra-features=extended-const')
