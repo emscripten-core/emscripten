@@ -217,8 +217,8 @@ var LibraryHtml5WebGL = {
   // an integer pointer as a token value to represent the GL context activation from another thread. (when this function is called, the main browser thread
   // has already accepted the GL context activation for our pthread, so that side is good)
 #if GL_SUPPORT_EXPLICIT_SWAP_CONTROL
-  _emscripten_proxied_gl_context_activated_from_main_browser_thread__deps: ['$registerPreMainLoop'],
-  _emscripten_proxied_gl_context_activated_from_main_browser_thread__postjs: `
+  _emscripten_proxied_gl_context_activated_from_main_browser_thread__deps: ['emscripten_webgl_commit_frame'],
+  _emscripten_proxied_gl_context_activated_from_main_browser_thread__postset: `
     // If the current GL context is a proxied regular WebGL context, and was
     // initialized with implicit swap mode on the main thread, and we are on the
     // parent thread, perform the swap on behalf of the user.
