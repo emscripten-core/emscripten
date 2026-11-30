@@ -708,17 +708,36 @@ extraLibraryFuncs.push('jsfunc');
   # Tests using the #warning directive in JS library files
   def test_jslib_warnings(self):
     copy_asset('warning_in_js_libraries.js')
-    proc = self.run_process([EMCC, test_file('hello_world.c'), '--js-library', 'warning_in_js_libraries.js'], stdout=PIPE, stderr=PIPE)
-    self.assertNotContained('This warning should not be present!', proc.stderr)
-    self.assertContained('warning: warning_in_js_libraries.js:5: #warning This is a warning string!', proc.stderr)
-    self.assertContained('warning: warning_in_js_libraries.js:7: #warning This is a second warning string!', proc.stderr)
-    self.assertContained('emcc: warning: warnings in JS library compilation [-Wjs-compiler]', proc.stderr)
+    cmd = [EMCC, test_file('hello_world.c'), '--js-library', 'warning_in_js_libraries.js']
+    first = 'emcc: warning: warning_in_js_libraries.js:5: #warning This is a warning string! [-Wjs-compiler]\n'
+    second = 'emcc: warning: warning_in_js_libraries.js:7: #warning This is a second warning string! [-Wjs-compiler]\n'
 
-    err = self.expect_fail([EMCC, test_file('hello_world.c'), '--js-library', 'warning_in_js_libraries.js', '-Werror'])
+    # Each warning is reported exactly once, both on the first build and on
+    # later builds that can reuse cached results.
+    for _ in range(2):
+      err = self.run_process(cmd, stdout=PIPE, stderr=PIPE).stderr
+      self.assertNotContained('This warning should not be present!', err)
+      self.assertEqual(err.count(first), 1)
+      self.assertEqual(err.count(second), 1)
+      self.assertNotContained('warnings in JS library compilation', err)
+
+    # The warnings can be disabled.
+    err = self.run_process(cmd + ['-Wno-js-compiler'], stdout=PIPE, stderr=PIPE).stderr
+    self.assertNotContained('warning:', err)
+
+    # The warnings are still reported when no JS output is generated.
+    err = self.run_process(cmd + ['-o', 'out.wasm'], stdout=PIPE, stderr=PIPE).stderr
+    self.assertEqual(err.count(first), 1)
+    self.assertEqual(err.count(second), 1)
+
+    err = self.expect_fail(cmd + ['-Werror'])
     self.assertNotContained('This warning should not be present!', err)
-    self.assertContained('warning: warning_in_js_libraries.js:5: #warning This is a warning string!', err)
-    self.assertContained('warning: warning_in_js_libraries.js:7: #warning This is a second warning string!', err)
+    self.assertEqual(err.count(first), 1)
+    self.assertEqual(err.count(second), 1)
     self.assertContained('emcc: error: warnings in JS library compilation [-Wjs-compiler] [-Werror]', err)
+
+    # Disabling the warnings takes precedence over -Werror.
+    self.run_process(cmd + ['-Werror', '-Wno-js-compiler'])
 
   # Tests using the #error directive in JS library files
   def test_jslib_errors(self):
