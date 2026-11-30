@@ -115,7 +115,6 @@ from decorators import (
 )
 
 from tools import building, cache, config, response_file, shared, utils, webassembly
-from tools.building import get_building_env
 from tools.link import binary_encode
 from tools.system_libs import DETERMINISTIC_PREFIX
 from tools.utils import (
@@ -262,11 +261,6 @@ def requires_tool(tool, env_name=None):
 def requires_ninja(func):
   assert callable(func)
   return requires_tool('ninja')(func)
-
-
-def requires_scons(func):
-  assert callable(func)
-  return requires_tool('scons')(func)
 
 
 def requires_rust(func):
@@ -3414,85 +3408,6 @@ More info: https://emscripten.org
       self.verify_custom_sec_existence(wasm_file, 'name', expect_names)
 
       self.clear()
-
-  @requires_scons
-  @with_env_modify({'EMSCRIPTEN_ROOT': path_from_root()})
-  def test_scons(self):
-    # this test copies the site_scons directory alongside the test
-    copytree(test_file('scons/simple'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-    proc = self.run_process(['scons'], stderr=PIPE)
-    self.assertContained('emscripten: warning: SCons integration is deprecated', proc.stderr)
-    output = self.run_js('scons_integration.js', assert_returncode=5)
-    self.assertContained('If you see this - the world is all right!', output)
-
-  @requires_scons
-  @with_env_modify({
-    'EMSCRIPTEN_ROOT': path_from_root(),
-    'EMSCONS_PKG_CONFIG_LIBDIR': '/pkg/config/libdir',
-    'EMSCONS_PKG_CONFIG_PATH': '/pkg/config/path',
-  })
-  def test_scons_env(self):
-    # this test copies the site_scons directory alongside the test
-    copytree(test_file('scons/env'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-
-    expected_to_propagate = json.dumps({
-      'CC': path_from_root('emcc'),
-      'CXX': path_from_root('em++'),
-      'AR': path_from_root('emar'),
-      'RANLIB': path_from_root('emranlib'),
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': '/pkg/config/libdir',
-        'PKG_CONFIG_PATH': '/pkg/config/path',
-      },
-    })
-
-    self.run_process(['scons', '--expected-env', expected_to_propagate])
-
-  @requires_scons
-  def test_scons_env_no_emscons(self):
-    copytree(test_file('scons/env'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-
-    expected_to_propagate = json.dumps({
-      'CC': 'emcc',
-      'CXX': 'em++',
-      'AR': 'emar',
-      'RANLIB': 'emranlib',
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': None,
-        'PKG_CONFIG_PATH': None,
-      },
-    })
-
-    self.run_process(['scons', '--expected-env', expected_to_propagate])
-
-  @requires_scons
-  def test_emscons(self):
-    copytree(test_file('scons/simple'), '.')
-    proc = self.run_process([path_from_root('emscons'), 'scons'], stderr=PIPE)
-    self.assertContained('emscons: warning: emscons is deprecated', proc.stderr)
-    output = self.run_js('scons_integration.js', assert_returncode=5)
-    self.assertContained('If you see this - the world is all right!', output)
-
-  @requires_scons
-  def test_emscons_env(self):
-    copytree(test_file('scons/env'), '.')
-
-    building_env = get_building_env()
-    expected_to_propagate = json.dumps({
-      'CC': path_from_root('emcc'),
-      'CXX': path_from_root('em++'),
-      'AR': path_from_root('emar'),
-      'RANLIB': path_from_root('emranlib'),
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': building_env['PKG_CONFIG_LIBDIR'],
-        'PKG_CONFIG_PATH': building_env['PKG_CONFIG_PATH'],
-      },
-    })
-
-    self.run_process([path_from_root('emscons'), 'scons', '--expected-env', expected_to_propagate])
 
   @crossplatform
   @requires_tool('meson')

@@ -20,6 +20,10 @@ See docs/process.md for more on how version tagging works.
 
 7.0.2 (in development)
 ----------------------
+- Removed built-in SCons support (`emscons` and `tools/scons`), which was
+  deprecated in 6.0.11 (#27848). Projects using SCons with Emscripten can
+  configure `CC`, `CXX`, `AR`, and `RANLIB` directly to use `emcc`, `em++`,
+  `emar`, and `emranlib`. (See #27835)
 - The WebGL extensions `EXT_render_snorm`, `EXT_texture_mirror_clamp_to_edge`,
   `OES_sample_variables`, `OES_shader_multisample_interpolation`,
   `WEBGL_compressed_texture_pvrtc`, `WEBGL_render_shared_exponent` and
