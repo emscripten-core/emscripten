@@ -647,9 +647,9 @@ For example, if you add a function that takes an integer and does not return
 anything, the signature is ``'vi'``.
 
 When ``'j'`` is used there are several ways in which the parameter value will
-be passed to JavaScript. By default, the value will either be passed as a
-single BigInt or a pair of JavaScript numbers (double) depending on whether
-the ``WASM_BIGINT`` settings is enabled. In addition, if you only require 53
+be passed to JavaScript. By default, the value will be passed as a single
+BigInt (or as a pair of JavaScript numbers (double) when BigInt integration is
+not available, i.e. when building with ``-sWASM=0``). In addition, if you only require 53
 bits of precision you can add the ``__i53abi`` decorator, which will ignore
 the upper bits and the value will be received as a single JavaScript number
 (double).  It cannot be used with ``addFunction``.  Here is an example of a
@@ -666,9 +666,9 @@ a 53 bit (double) and returns an integer error code:
   _set_file_size__sig: 'iij',    // Function signature
   _set_file_size: function(handle, size) { ... return error; }
     
-Using ``-sWASM_BIGINT`` when linking is an alternative method of handling
-64-bit types in libraries.  ```Number()``` may be needed on the JavaScript
-side to convert it to a usable value.  See `settings reference <https://emscripten.org/docs/tools_reference/settings_reference.html?highlight=environment#wasm-bigint>`_.
+Without the ``__i53abi`` decorator, 64-bit values are received as BigInt
+(see the :ref:`WASM_BIGINT setting <wasm_bigint>`), and ```Number()``` may be
+needed on the JavaScript side to convert it to a usable value.
 
 
 .. _interacting-with-code-access-memory:

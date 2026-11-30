@@ -1180,7 +1180,8 @@ Out of the box, *embind* provides converters for many standard C++ types:
 
 \*BigInt when MEMORY64 is used, Number otherwise.
 
-\*\*Requires BigInt support to be enabled with the `-sWASM_BIGINT` flag.
+\*\*Requires BigInt support, which is enabled by default (it is not available
+with ``-sWASM=0``).
 
 For convenience, *embind* provides factory functions to register
 ``std::vector<T, class Allocator=std::allocator<T>>`` (:cpp:func:`register_vector`), ``std::map<K, V, class Compare=std::less<K>, class Allocator=std::allocator<std::pair<const K, V>>>``

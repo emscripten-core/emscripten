@@ -59,10 +59,10 @@ those modes Emscripten focuses on faster iteration times. (Note that it is ok
 to link with those flags even if the source files were compiled with a different
 optimization level.)
 
-To also skip non-optimization work at link time, link with ``-sWASM_BIGINT``.
-Enabling BigInt support removes the need for Emscripten to "legalize" the Wasm
-to handle ``i64`` values on the JS/Wasm boundary (as with BigInts ``i64`` values
-are legal, and require no extra processing).
+Note that JS BigInt integration is enabled by default, which removes the need
+for Emscripten to "legalize" the Wasm to handle ``i64`` values on the JS/Wasm
+boundary (as with BigInts ``i64`` values are legal, and require no extra
+processing).
 
 Some link flags add additional work at the link stage that can slow things down.
 For example ``-g`` enables DWARF support, flags like ``-sSAFE_HEAP`` will require
@@ -70,10 +70,9 @@ JS post-processing, and flags like ``-sASYNCIFY`` will require Wasm
 post-processing. To ensure your flags allow the fastest possible link, in which
 the Wasm is not modified after ``wasm-ld``, build with
 ``-sERROR_ON_WASM_CHANGES_AFTER_LINK``. With that option you will get an error
-during link if Emscripten must perform changes to the Wasm. For example, if you
-didn't pass ``-sWASM_BIGINT`` then it will tell you that legalization forces
-it to change the Wasm. You will also get an error if you build with ``-O2`` or
-above, as the Binaryen optimizer would normally be run.
+during link if Emscripten must perform changes to the Wasm. For example, you
+will get an error if you build with ``-O2`` or above, as the Binaryen optimizer
+would normally be run.
 
 
 Advanced compiler settings

@@ -655,11 +655,11 @@ On Linux and Mac macOS, you can just do ``NODE_JS = ['/path/to/node',
 How do I pass int64_t and uint64_t values from js into Wasm functions?
 ======================================================================
 
-If you build using the `-sWASM_BIGINT` flag, then `int64_t` and `uint64_t` will
-be represented as `bigint` values in JS. Without the `-sWASM_BIGINT` flag, the
-values will be represented as `number` in JS which can't represent int64s, so
-what happens is that in exported functions (that you can call from JS) we
-"legalize" the types, by turning an i64 argument into two i32s (low and high
+By default, `int64_t` and `uint64_t` are represented as `bigint` values in JS.
+When targeting JavaScript instead of Wasm (`-sWASM=0`), BigInt integration is
+not available, and the values will be represented as `number` in JS which can't
+represent int64s, so what happens is that in exported functions (that you can
+call from JS) we "legalize" the types, by turning an i64 argument into two i32s (low and high
 bits), and an i64 return value becomes an i32, and you can access the high bits
 by calling a helper function called getTempRet0.
 
