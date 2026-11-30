@@ -72,6 +72,11 @@ time a blocking socket returns ``EAGAIN``. Applications should use non-blocking
 sockets together with ``poll()`` or ``epoll``, which can wait when called from
 a pthread, or when using :ref:`ASYNCIFY`.
 
+On a Windows host, ``AF_UNIX`` sockets are implemented with named pipes: the
+absolute form of the socket path is used as a name under ``\\?\pipe\``. No file
+is created at the path, so the name is held only while a socket is bound to it,
+and there is no stale socket file to ``unlink()`` afterwards.
+
 Full POSIX Sockets over WebSocket Proxy Server
 ==============================================
 
