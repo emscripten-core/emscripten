@@ -1210,8 +1210,8 @@ var EXPORT_NAME = 'Module';
 //
 // When this flag is set, the following features (linker flags) are unavailable:
 //
-//  - MAIN_MODULE/SIDE_MODULE: dynamic linking would need to eval() the EM_ASM
-//    and EM_JS code of side modules.
+//  - SIDE_MODULE: the EM_ASM and EM_JS code of side modules would need to be
+//    eval()'d when they are loaded at runtime.
 //
 // Additionally, the following Emscripten runtime functions are unavailable when
 // DYNAMIC_EXECUTION=0 is set, and an attempt to call them will throw an exception:
