@@ -198,7 +198,7 @@ Defines
 .. c:macro:: EM_ASM_PTR(code, ...)
 
   Similar to :c:macro:`EM_ASM_INT` but for a pointer-sized return values.
-  When building with ``-sMEMORY64`` this results in i64 return value, otherwise
+  When building for wasm64 (``-m64``) this results in i64 return value, otherwise
   it results in an i32 return value.
 
   Strings can be returned back to C from JavaScript, but one needs to be careful

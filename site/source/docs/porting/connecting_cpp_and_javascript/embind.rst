@@ -1178,7 +1178,7 @@ Out of the box, *embind* provides converters for many standard C++ types:
 | ``emscripten::val`` | anything                                                           |
 +---------------------+--------------------------------------------------------------------+
 
-\*BigInt when MEMORY64 is used, Number otherwise.
+\*BigInt when building for wasm64 (``-m64``), Number otherwise.
 
 \*\*Requires BigInt support, which is enabled by default (it is not available
 with ``-sWASM=0``).
