@@ -101,7 +101,7 @@ struct pthread {
 	// are dequeued and their shutdown handlers are executed. This allows
 	// other threads waiting for their messages to be processed to be
 	// notified that their messages will not be processed after all.
-	em_task_queue* mailbox;
+	em_task_queue mailbox;
 	// To ensure that no other thread is concurrently enqueueing a message
 	// when this thread shuts down, maintain an atomic refcount. Enqueueing
 	// threads atomically increment the count from a nonzero number to

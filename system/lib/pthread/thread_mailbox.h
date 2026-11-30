@@ -9,6 +9,7 @@
 
 #include <em_task_queue.h>
 #include <pthread.h>
+#include <stdbool.h>
 
 // Try to increment the refcount of the mailbox, ensuring it will stay open
 // until the refcount is decremented again. Returns 1 on success or 0 if the
@@ -25,8 +26,10 @@ void emscripten_thread_mailbox_unref(pthread_t thread);
 // handler will be called instead.
 void emscripten_thread_mailbox_send(pthread_t thread, task t);
 
-// Initialize the mailbox on a pthread struct. Called during `pthread_create`.
-void _emscripten_thread_mailbox_init(pthread_t thread);
+// Initialize the mailbox on a pthread struct. Called during `pthread_create`
+// and main thread initialization. Returns true on success and false on
+// allocation failure.
+bool _emscripten_thread_mailbox_init(pthread_t thread);
 
 void _emscripten_thread_mailbox_await(pthread_t thread);
 
