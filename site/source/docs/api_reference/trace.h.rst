@@ -26,11 +26,8 @@ Compiler Interaction
 --------------------
 
 When using the tracing API, you should pass ``--tracing`` to ``emcc`` at each
-compile and link stage. This
-will automatically include the
-`src/lib/libtrace.js <https://github.com/emscripten-core/emscripten/blob/main/src/lib/libtrace.js>`_
-library file as well as
-set the preprocessor flag ``__EMSCRIPTEN_TRACING__``. If you are invoking
+compile and link stage. This will automatically include `libtrace.js`_, as well
+as set the preprocessor flag ``__EMSCRIPTEN_TRACING__``. If you are invoking
 ``clang`` directly to build your C / C++ code, then you will want to pass
 ``-D__EMSCRIPTEN_TRACING__`` when building code. When the preprocessor
 flag ``__EMSCRIPTEN_TRACING__`` is not defined, the tracing API implementation
@@ -584,3 +581,4 @@ Functions
 .. _emscripten-trace-collector: https://github.com/waywardmonkeys/emscripten-trace-collector
 .. _README.rst: https://github.com/waywardmonkeys/emscripten-trace-collector/blob/master/README.rst
 .. _Google Web Tracing Framework: http://google.github.io/tracing-framework/
+.. _libtrace.js: https://github.com/emscripten-core/emscripten/blob/main/src/lib/libtrace.js

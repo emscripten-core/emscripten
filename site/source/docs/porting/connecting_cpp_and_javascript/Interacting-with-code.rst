@@ -391,9 +391,7 @@ As a simple example, consider the case where you have some C code like this:
       }
 
 Then you can implement ``my_js`` in JavaScript by simply adding the
-implementation to
-`libcore.js <https://github.com/emscripten-core/emscripten/blob/main/src/lib/libcore.js>`_
-(or your own file). Like our other
+implementation to `libcore.js`_ (or your own file). Like our other
 examples of calling JavaScript from C, the example below just creates
 a dialog box using a simple ``alert()`` function.
 
@@ -845,6 +843,7 @@ or compile the same binding code to both Node.js native addon and WebAssembly,
 you can give it a try. See `Emnapi documentation`_ for more details.
 
 .. _core JS library: https://github.com/emscripten-core/emscripten/blob/main/src/lib/
+.. _libcore.js: https://github.com/emscripten-core/emscripten/blob/main/src/lib/libcore.js
 .. _test_jslib: https://github.com/emscripten-core/emscripten/blob/4.0.9/test/test_core.py#L6261
 .. _tools/system_libs.py: https://github.com/emscripten-core/emscripten/blob/main/tools/system_libs.py
 .. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
