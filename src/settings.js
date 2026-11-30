@@ -1210,7 +1210,8 @@ var EXPORT_NAME = 'Module';
 //
 // When this flag is set, the following features (linker flags) are unavailable:
 //
-//  - RELOCATABLE: the function loadDynamicLibrary would need to eval().
+//  - MAIN_MODULE/SIDE_MODULE: dynamic linking would need to eval() the EM_ASM
+//    and EM_JS code of side modules.
 //
 // Additionally, the following Emscripten runtime functions are unavailable when
 // DYNAMIC_EXECUTION=0 is set, and an attempt to call them will throw an exception:
@@ -1893,8 +1894,7 @@ var PURE_WASI = false;
 // depend on being able to define the memory in JavaScript:
 //
 // - -pthread
-// - RELOCATABLE
-// - ASYNCIFY_LAZY_LOAD_CODE
+// - -sWASM_WORKERS
 // - WASM2JS (WASM=0)
 var IMPORTED_MEMORY = false;
 
