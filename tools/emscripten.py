@@ -155,6 +155,12 @@ def update_settings_glue(wasm_file, metadata, base_metadata):
     settings.WASM_EXPORTS = base_metadata.all_exports
   else:
     settings.WASM_EXPORTS = metadata.all_exports
+  if metadata.empty_ctors and not settings.EVAL_CTORS:
+    # There are no static constructors to run, so there is no point in calling
+    # `__wasm_call_ctors` from JS.  Unless the user asked for it to be exported,
+    # act as if it was not exported at all.
+    if asmjs_mangle(building.WASM_CALL_CTORS) not in building.user_requested_exports:
+      settings.WASM_EXPORTS.remove(building.WASM_CALL_CTORS)
   settings.RODATA_START = metadata.rodata_start
   settings.RODATA_END = metadata.rodata_end
   settings.HAVE_EM_ASM = bool(settings.MAIN_MODULE or len(metadata.em_asm_consts) != 0)
@@ -511,6 +517,9 @@ def emscript(in_wasm, out_wasm, outfile_js, js_syms, finalize=True, base_metadat
   else:
     function_exports = metadata.function_exports
     other_exports = metadata.other_exports
+
+  if building.WASM_CALL_CTORS not in settings.WASM_EXPORTS:
+    function_exports.pop(building.WASM_CALL_CTORS, None)
 
   other_exports = [e for e in other_exports if not shared.is_internal_global(e[0].name)]
 

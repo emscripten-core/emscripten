@@ -8647,6 +8647,39 @@ int main() {
     ''')
     self.do_runf('src.cpp', 'constructing A!\nconstructing B!\n', cflags=args)
 
+  @also_with_minimal_runtime
+  def test_empty_ctors(self):
+    # The linker generates the `__wasm_call_ctors` function even for a program
+    # that has no static constructors.  The JS code should not call such an
+    # empty function.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O1'])
+    self.assertNotContained('__wasm_call_ctors', read_file('hello_world.js'))
+
+    # In builds that run metadce the function is then removed from the wasm
+    # file as well.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O3', '--profiling-funcs'])
+    self.assertNotIn('$__wasm_call_ctors', self.parse_wasm('hello_world.wasm')[2])
+
+    # The function is kept if it was explicitly exported.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O3', '--profiling-funcs', '-sEXPORTED_FUNCTIONS=_main,___wasm_call_ctors'])
+    self.assertIn('$__wasm_call_ctors', self.parse_wasm('hello_world.wasm')[2])
+
+    # Static constructors still get called.
+    create_file('ctor.c', r'''
+      #include <stdio.h>
+
+      __attribute__((constructor)) void ctor() {
+        puts("ctor");
+      }
+
+      int main() {
+        puts("main");
+        return 0;
+      }
+    ''')
+    self.do_runf('ctor.c', 'ctor\nmain\n', cflags=['-O1'])
+    self.assertContained('__wasm_call_ctors', read_file('ctor.js'))
+
   # test debug info and debuggability of JS output
   @crossplatform
   def test_binaryen_debug(self):

@@ -1,20 +1,18 @@
 {
-  "a.out.js": 279,
-  "a.out.js.gz": 226,
-  "a.out.nodebug.wasm": 75,
-  "a.out.nodebug.wasm.gz": 87,
-  "total": 354,
-  "total_gz": 313,
+  "a.out.js": 258,
+  "a.out.js.gz": 215,
+  "a.out.nodebug.wasm": 64,
+  "a.out.nodebug.wasm.gz": 80,
+  "total": 322,
+  "total_gz": 295,
   "sent": [],
   "imports": [],
   "exports": [
     "a (memory)",
-    "b (__wasm_call_ctors)",
-    "c (add)",
-    "d (global_val)"
+    "b (add)",
+    "c (global_val)"
   ],
   "funcs": [
-    "$__wasm_call_ctors",
     "$add"
   ]
 }
