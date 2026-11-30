@@ -1434,7 +1434,7 @@ class libc(MuslInternalLibrary,
           'system.c',
         ])
 
-    if settings.MAIN_MODULE:
+    if settings.MAIN_MODULE or settings.SIDE_MODULE:
       libc_files += files_in_path(path='system/lib/libc', filenames=['dynlink.c'])
 
     libc_files += glob_in_path('system/lib/libc/compat', '*.c')
@@ -1916,8 +1916,8 @@ class libmimalloc(MTLibrary):
     '-DMI_LIBC_MUSL',
     # enable use of `__builtin_thread_pointer()`
     '-DMI_USE_BUILTIN_THREAD_POINTER',
-    # always use the page map when free-ing a pointer, as we don't support
-    # large OS aligned allocations well
+    # always use the page map in `mi_free()`, as we don't support large
+    # aligned allocations well (needed for aligned page metadata)
     '-DMI_FREE_USE_PAGEMAP=1',
     # to reduce code size, disable environ customization, profiling and
     # nonessential stats

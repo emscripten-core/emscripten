@@ -340,3 +340,7 @@ wasmExports = {{{ awaitIf(MODULARIZE && WASM_ASYNC_COMPILATION) }}}createWasm();
 #endif
 
 #endif // MODULARIZE != instance
+
+#if AUDIO_WORKLET && ASSERTIONS
+#include "audio_worklet_evaluated.js"
+#endif

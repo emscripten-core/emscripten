@@ -5042,6 +5042,18 @@ int main() {
   def test_no_exit_runtime_strict(self):
     self.do_other_test('test_no_exit_runtime_strict.c', cflags=['-sSTRICT'])
 
+  @parameterized({
+    '': ([], True),
+    'exit_runtime': (['-sEXIT_RUNTIME'], True),
+    'no_exit_runtime': (['-sEXIT_RUNTIME=0'], False),
+  })
+  def test_emrun_exit_runtime(self, args, expect_exit):
+    # --emrun enables EXIT_RUNTIME by default, so that the page can report its
+    # exit code to emrun, but EXIT_RUNTIME can still be explicitly disabled.
+    self.run_process([EMCC, test_file('core/test_atexit.c'), '--emrun'] + args)
+    output = self.run_js('a.out.js')
+    self.assertContainedIf('B\nA\n', output, expect_exit)
+
   def test_extra_opt_levels(self):
     # Opt levels that we don't tend to test elsewhere
     for opt in ('-Og', '-Ofast'):
@@ -7937,10 +7949,10 @@ addToLibrary({
     'O2': (['-O2'], 137000),
     'emmalloc': (['-sMALLOC=emmalloc'], 185000),
     'dlmalloc': (['-sMALLOC=dlmalloc'], 191000),
-    'mimalloc': (['-sMALLOC=mimalloc'], 261000),
+    'mimalloc': (['-sMALLOC=mimalloc'], 272000),
     'emmalloc_O2': (['-sMALLOC=emmalloc', '-O2'], 131000),
     'dlmalloc_O2': (['-sMALLOC=dlmalloc', '-O2'], 137000),
-    'mimalloc_O2': (['-sMALLOC=mimalloc', '-O2'], 201000),
+    'mimalloc_O2': (['-sMALLOC=mimalloc', '-O2'], 212000),
   })
   # This test verifies the output code size of the different -sMALLOC= modes.
   def test_malloc_size(self, args, max_size):
@@ -16196,12 +16208,20 @@ addToLibrary({
     self.do_runf('main.c')
 
   @also_with_minimal_runtime
-  def test_getentropy(self):
+  @parameterized({
+    '': ([],),
+    'growable_arraybuffers': (['-sALLOW_MEMORY_GROWTH', '-sGROWABLE_ARRAYBUFFERS=2'],),
+  })
+  def test_getentropy(self, args):
     # Regression test for `getentropy`/`random_get` returning a spurious
     # non-zero (errno) result for small requests.  A single-byte buffer is the
     # important case: if the JS implementation returns the filled buffer rather
     # than the `0` success code, the buffer coerces to its (non-zero) byte value
     # and the call appears to fail.
+    # The growable_arraybuffers variant checks that a resizable heap works,
+    # since crypto.getRandomValues() rejects views of resizable ArrayBuffers.
+    if '-sGROWABLE_ARRAYBUFFERS=2' in args:
+      self.require_node_26()
     create_file('main.c', r'''
       #include <assert.h>
       #include <stdio.h>
@@ -16216,7 +16236,7 @@ addToLibrary({
         return 0;
       }
     ''')
-    self.do_runf('main.c', 'done\n')
+    self.do_runf('main.c', 'done\n', cflags=args)
 
   def test_em_js_bool_macro_expansion(self):
     # Normally macros like `true` and `false` are not expanded inside

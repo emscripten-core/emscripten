@@ -74,7 +74,7 @@ from decorators import (
 from tools import building, ports, shared, utils
 from tools.feature_matrix import Feature
 from tools.link import binary_encode
-from tools.utils import MACOS, WINDOWS, delete_dir, write_binary, write_file
+from tools.utils import LINUX, MACOS, WINDOWS, delete_dir, write_binary, write_file
 
 
 def make_test_chunked_synchronous_xhr_server(support_byte_ranges, data, port):
@@ -164,6 +164,8 @@ def is_swiftshader(_):
 no_swiftshader = skip_if_simple('not compatible with swiftshader', is_swiftshader)
 
 no_chrome = skip_if('no_chrome', lambda _: is_chrome(), 'chrome is not supported')
+
+no_chrome_linux = skip_if('no_chrome_linux', lambda _: is_chrome() and LINUX, 'chrome on linux is not supported')
 
 no_firefox = skip_if('no_firefox', lambda _: is_firefox(), 'firefox is not supported')
 
@@ -3741,9 +3743,11 @@ Module["preRun"] = () => {
   def test_pthread_64bit_cxx11_atomics(self, opt):
     self.btest_exit('pthread/test_pthread_64bit_cxx11_atomics.cpp', cflags=opt)
 
-  # Test c++ std::thread::hardware_concurrency()
+  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test c++ std::thread::hardware_concurrency() API.
   def test_pthread_hardware_concurrency(self):
-    self.btest_exit('pthread/test_pthread_hardware_concurrency.cpp', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency'])
+    # Cap the pool at 32 Workers, since preloading one Worker per core on a machine
+    # with e.g. 256 cores can hang if browser doesn't allow that many parallel Workers.
+    self.btest_exit('pthread/test_pthread_hardware_concurrency.cpp', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=Math.min(navigator.hardwareConcurrency,32)'])
 
   # Test that we error if not ALLOW_BLOCKING_ON_MAIN_THREAD
   def test_pthread_main_thread_blocking_wait(self):
@@ -4284,6 +4288,7 @@ Module["preRun"] = () => {
   # If testing on Mac, you also need --use-cmd-decoder=passthrough to get this extension.
   # Also there is a known bug with Mac Intel baseInstance which can fail producing the expected image result.
   @requires_webgl2
+  @no_chrome_linux('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://issues.chromium.org/issues/427956856')
   @no_firefox('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://bugzil.la/1677238')
   @no_safari('WEBGL_draw_instanced_base_vertex_base_instance is only available with the WebGL Draft Extensions feature flag, which is off by default, https://webkit.org/b/219140')
   @parameterized({
@@ -5564,6 +5569,25 @@ Module["preRun"] = () => {
   # Note: doesn't need audio hardware (and has no AW code that tests 2GB or wasm64)
   def test_audio_worklet_worker(self):
     self.btest_exit('webaudio/audioworklet_worker.c', cflags=['-sAUDIO_WORKLET', '-sWASM_WORKERS'])
+
+  # Tests that an audioworklet starts up in all -sTEXTDECODER modes when using
+  # UTF8ToString(), UTF16ToString() and UTF32ToString(), and that they also work
+  # in the audioworklet, except with -sTEXTDECODER=2 which requires TextDecoder,
+  # which the audioworklet does not have.
+  # (-sTEXTDECODER=0 is no longer supported.)
+  @parameterized({
+    '1': (1,),
+    '2': (2,),
+  })
+  def test_audio_worklet_text_decoder(self, textdecoder):
+    cflags = ['-sAUDIO_WORKLET', '-sWASM_WORKERS', f'-sTEXTDECODER={textdecoder}']
+    if textdecoder == 2:
+      # Mute the warning about "If you need string marshalling in Audio Worklets, build with -sTEXTDECODER=1."
+      # for the purposes of this test.
+      cflags += ['-Wno-js-compiler']
+    else:
+      cflags += ['-DDECODE_IN_WORKLET=1']
+    self.btest_exit('webaudio/audioworklet_textdecoder.c', cflags=cflags)
 
   # Tests that posting functions between the main thread and the audioworklet thread works
   @parameterized({
