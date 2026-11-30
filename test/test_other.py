@@ -16196,12 +16196,20 @@ addToLibrary({
     self.do_runf('main.c')
 
   @also_with_minimal_runtime
-  def test_getentropy(self):
+  @parameterized({
+    '': ([],),
+    'growable_arraybuffers': (['-sALLOW_MEMORY_GROWTH', '-sGROWABLE_ARRAYBUFFERS=2'],),
+  })
+  def test_getentropy(self, args):
     # Regression test for `getentropy`/`random_get` returning a spurious
     # non-zero (errno) result for small requests.  A single-byte buffer is the
     # important case: if the JS implementation returns the filled buffer rather
     # than the `0` success code, the buffer coerces to its (non-zero) byte value
     # and the call appears to fail.
+    # The growable_arraybuffers variant checks that a resizable heap works,
+    # since crypto.getRandomValues() rejects views of resizable ArrayBuffers.
+    if '-sGROWABLE_ARRAYBUFFERS=2' in args:
+      self.require_node_26()
     create_file('main.c', r'''
       #include <assert.h>
       #include <stdio.h>
@@ -16216,7 +16224,7 @@ addToLibrary({
         return 0;
       }
     ''')
-    self.do_runf('main.c', 'done\n')
+    self.do_runf('main.c', 'done\n', cflags=args)
 
   def test_em_js_bool_macro_expansion(self):
     # Normally macros like `true` and `false` are not expanded inside
