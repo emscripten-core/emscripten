@@ -1,10 +1,10 @@
 {
-  "a.out.js": 3785,
-  "a.out.js.gz": 1937,
-  "a.out.nodebug.wasm": 1188,
-  "a.out.nodebug.wasm.gz": 732,
-  "total": 4973,
-  "total_gz": 2669,
+  "a.out.js": 3779,
+  "a.out.js.gz": 1929,
+  "a.out.nodebug.wasm": 1177,
+  "a.out.nodebug.wasm.gz": 729,
+  "total": 4956,
+  "total_gz": 2658,
   "sent": [
     "a (fd_write)"
   ],
@@ -13,8 +13,7 @@
   ],
   "exports": [
     "b (memory)",
-    "c (__wasm_call_ctors)",
-    "d (main)"
+    "c (main)"
   ],
   "funcs": [
     "$__emscripten_stdout_close",
@@ -22,7 +21,6 @@
     "$__stdio_write",
     "$__towrite",
     "$__wasi_syscall_ret",
-    "$__wasm_call_ctors",
     "$main"
   ]
 }

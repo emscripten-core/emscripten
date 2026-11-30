@@ -116,8 +116,6 @@ function preRun() {}
 
 function initRuntime() {
   runtimeInitialized = true;
-  // No ATINITS hooks
-  wasmExports["c"]();
 }
 
 function postRun() {}
@@ -384,7 +382,7 @@ var handleException = e => {
 var _main, memory, __indirect_function_table, wasmMemory;
 
 function assignWasmExports(wasmExports) {
-  _main = Module["_main"] = wasmExports["d"];
+  _main = Module["_main"] = wasmExports["c"];
   memory = wasmMemory = wasmExports["b"];
   __indirect_function_table = wasmExports["__indirect_function_table"];
 }
