@@ -311,12 +311,19 @@ or to build it beforehand in a separate native build directory.
 Other features and limitations
 ==============================
 
-- **Whole archive linking**: With CMake 3.24 and newer,
+The Emscripten toolchain file adds support for the following CMake features,
+which CMake does not provide for the Emscripten platform on its own:
+
+- **Whole archive linking**: With CMake 3.24 and newer, the toolchain file
+  defines the ``WHOLE_ARCHIVE`` link feature, so
   ``target_link_libraries(app $<LINK_LIBRARY:WHOLE_ARCHIVE,mylib>)`` links all
-  object files from a static library.
+  object files from a static library (using ``-Wl,--whole-archive``).
 - **Shared libraries**: ``add_library(... SHARED ...)`` builds side modules for
   :ref:`Dynamic-Linking`. CMake versions 4.2.0 to 4.2.5 and 4.3.0 to 4.3.2 do not
   support shared libraries with Emscripten (see
-  `CMake issue 27240 <https://gitlab.kitware.com/cmake/cmake/-/work_items/27240>`_).
-- **C++ modules**: ``import std`` is supported with CMake 3.30 and newer when
-  ``CMAKE_CXX_MODULE_STD`` is enabled.
+  `CMake issue 27240 <https://gitlab.kitware.com/cmake/cmake/-/work_items/27240>`_);
+  with these versions the toolchain file disables shared library support and
+  prints a warning.
+- **C++ modules**: With CMake 3.30 and newer, the toolchain file points CMake
+  to the ``libc++`` standard library modules in the Emscripten sysroot, so
+  ``import std`` works when ``CMAKE_CXX_MODULE_STD`` is enabled.
