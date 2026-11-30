@@ -1207,10 +1207,9 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
      not settings.ENVIRONMENT_MAY_BE_SHELL:
     default_setting('TEXTDECODER', 2)
 
-  # If set to 1, we will run the autodebugger (the automatic debugging tool, see
-  # tools/autodebugger).  Note that this will disable inclusion of libraries. This
-  # is useful because including dlmalloc makes it hard to compare native and js
-  # builds
+  # If set, we will run the autodebugger (the automatic debugging tool, which
+  # instruments the wasm using binaryen passes; see src/lib/libautodebug.js for
+  # the logging functions that the instrumented code calls).
   if os.environ.get('EMCC_AUTODEBUG'):
     settings.AUTODEBUG = 1
 
