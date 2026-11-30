@@ -9474,10 +9474,14 @@ int main(int argc, char** argv) {
     self.assertContained('   <?foo?>   ', html)
 
   def test_single_file_instantiate_failure(self):
-    self.run_process([EMCC, test_file('hello_world.c'), '-sSINGLE_FILE', '-sASSERTIONS=1', '-o', 'out.js'])
+    # Use base64 encoding here: with SINGLE_FILE_BINARY_ENCODE the checksum
+    # assertion rejects the invalid binary before instantiation is attempted.
+    self.run_process([EMCC, test_file('hello_world.c'), '-sSINGLE_FILE', '-sSINGLE_FILE_BINARY_ENCODE=0', '-sASSERTIONS=1', '-o', 'out.js'])
     code = read_file('out.js')
-    # Stub out binaryDecode so that it returns an invalid wasm binary.
-    code = code.replace('function binaryDecode(bin, expectedLength) {', 'function binaryDecode(bin, expectedLength) { return new Uint8Array([0]);')
+    # Stub out base64Decode so that it returns an invalid wasm binary.
+    stub = 'var base64Decode = (b64) => {'
+    self.assertContained(stub, code)
+    code = code.replace(stub, stub + ' return new Uint8Array([0]);')
     write_file('out_bad.js', code)
     out = self.run_js('out_bad.js', assert_returncode=1)
     self.assertContained('Aborted(CompileError', out)
