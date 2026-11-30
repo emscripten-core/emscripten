@@ -216,18 +216,15 @@ int __pthread_create(pthread_t* restrict res,
   // Check that we didn't use more data than we allocated.
   assert(offset <= (uintptr_t)block + size);
 
-#ifndef NDEBUG
-  _emscripten_thread_profiler_init(new);
-#endif
-
   _emscripten_thread_mailbox_init(new);
   if (!new->mailbox) {
-#ifndef NDEBUG
-    emscripten_builtin_free(new->profilerBlock);
-#endif
     emscripten_builtin_free(block);
     return EAGAIN;
   }
+
+#ifndef NDEBUG
+  _emscripten_thread_profiler_init(new);
+#endif
 
   struct pthread *self = __pthread_self();
   dbg("start __pthread_create: new=%p new_end=%p stack=%p->%p "
