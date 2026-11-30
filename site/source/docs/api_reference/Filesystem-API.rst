@@ -5,7 +5,7 @@ File System API
 ===============
 
 File operations in Emscripten are provided by the `FS
-<https://github.com/emscripten-core/emscripten/blob/main/src/library_fs.js>`_
+<https://github.com/emscripten-core/emscripten/blob/main/src/lib/libfs.js>`_
 library. It is used internally for all of Emscripten's **libc** and **libcxx**
 file I/O.
 
@@ -33,10 +33,10 @@ to other directories if your application needs to :ref:`persist data
 <filesystem-api-persist-data>`.
 
 The automatic tests in `test/test_core.py
-<https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L4285>`_
-(search for ``test_files``) contain many examples of how to use this API. The
-:ref:`tutorial <tutorial-files>` also shows how to pre-load a file so that it
-can be read from compiled C/C++.
+<https://github.com/emscripten-core/emscripten/blob/main/test/test_core.py>`_
+(search for ``test_files`` and ``test_fs_``) contain many examples of how to use
+this API. The :ref:`tutorial <tutorial-files>` also shows how to pre-load a file
+so that it can be read from compiled C/C++.
 
 A high level overview of the way File Systems work in Emscripten-ported code is
 provided in the :ref:`file-system-overview`.
@@ -163,7 +163,7 @@ portable as a Node.js program would be, which means that differences in how the
 underlying OS handles permissions and errors and so forth may be noticeable.
 This has mostly been tested on Linux so far.
 
-See `this <https://github.com/emscripten-core/emscripten/blob/d936e807c4d7a6163827c1fdc4a8e87abe41db44/tests/fs/test_nodefs_rw.c#L31>`_ section on NODEFS, where you can see a mount operation - this is not needed in NODERAWFS.
+See `this test <https://github.com/emscripten-core/emscripten/blob/main/test/fs/test_nodefs_readdir.c>`_ of NODEFS, where you can see a mount operation - this is not needed in NODERAWFS.
 
 .. _filesystem-api-idbfs:
 
@@ -250,7 +250,8 @@ with the device.
 
   :param dev: The specific device driver id, created using :js:func:`makedev`.
   :param object ops: The set of callbacks required by the device. For an
-   example, see the `NODEFS default callbacks <https://github.com/emscripten-core/emscripten/blob/1.29.12/src/library_nodefs.js#L213>`_.
+   example, see the `NODEFS default callbacks <https://github.com/emscripten-core/emscripten/blob/main/src/lib/libnodefs.js>`_
+   (``NODEFS.stream_ops``).
 
 
 
