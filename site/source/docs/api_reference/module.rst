@@ -56,8 +56,8 @@ notifications from the program to be calls to ``alert()``.
    ``Module`` — this is done automatically for a ``--pre-js`` file.
 
 When generating HTML, Emscripten creates a ``Module`` object with default
-methods (see `src/shell.html
-<https://github.com/emscripten-core/emscripten/blob/1.29.12/src/shell.html#L1220>`_).
+methods (see `html/shell.html
+<https://github.com/emscripten-core/emscripten/blob/main/html/shell.html>`_).
 In this case you should again use ``--pre-js``, but this time you add properties
 to the *existing* ``Module`` object, for example:
 
