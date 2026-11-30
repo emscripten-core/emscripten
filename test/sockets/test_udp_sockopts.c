@@ -70,9 +70,17 @@ void check_reuse(int opt) {
   // ...and refused for one that did not.
   assert(bind_any(c, port) == -1 && errno == EADDRINUSE);
 
+  // A connect() without a bind() binds the socket implicitly, with the option.
+  int d = socket(AF_INET, SOCK_DGRAM, 0);
+  assert(d >= 0);
+  set_int(d, SOL_SOCKET, opt, 1);
+  struct sockaddr_in peer = {.sin_family = AF_INET, .sin_port = port, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+  assert(connect(d, (struct sockaddr*)&peer, sizeof(peer)) == 0);
+
   close(a);
   close(b);
   close(c);
+  close(d);
 }
 
 int set4_on(int fd, int opt, const char* group, const char* iface) {
