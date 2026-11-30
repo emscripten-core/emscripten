@@ -1953,7 +1953,8 @@ in particular the 'unsafe-eval' and 'wasm-unsafe-eval' policies.
 
 When this flag is set, the following features (linker flags) are unavailable:
 
- - RELOCATABLE: the function loadDynamicLibrary would need to eval().
+ - -shared/-sSIDE_MODULE: the EM_ASM and EM_JS code of side modules would
+   need to be eval()'d when they are loaded at runtime.
 
 Additionally, the following Emscripten runtime functions are unavailable when
 DYNAMIC_EXECUTION=0 is set, and an attempt to call them will throw an exception:
@@ -3206,8 +3207,7 @@ Use of the following settings will enable this settings since they
 depend on being able to define the memory in JavaScript:
 
 - -pthread
-- RELOCATABLE
-- ASYNCIFY_LAZY_LOAD_CODE
+- -sWASM_WORKERS
 - WASM2JS (WASM=0)
 
 Default value: false
