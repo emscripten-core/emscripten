@@ -826,7 +826,12 @@ class BrowserCore(RunnerCore):
       config.configure(browser_data_dir)
       browser_args += f' {config.data_dir_flag}"{browser_data_dir}"'
 
-    # In parallel runs, spawn browsers in cascaded window order so each is visible.
+    # To work around Chrome bug https://issues.chromium.org/issues/590631905,
+    # spawn browsers in cascaded window order in parallel runs so that each window
+    # is visible. Sadly on Linux, none of the ChromeConfig flags
+    # --disable-backgrounding-occluded-windows, --disable-renderer-backgrounding or
+    # --disable-background-timer-throttling prevent Chrome from throttling
+    # occluded windows.
     if EMTEST_BROWSER_AUTO_CONFIG and parallel_harness and not EMTEST_HEADLESS and hasattr(config, 'window_rect_flags'):
       browser_args += ' ' + config.window_rect_flags(*get_cascaded_window_rect(worker_id))
 
