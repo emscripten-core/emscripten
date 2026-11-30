@@ -505,10 +505,19 @@ const emscriptenMemoryProfiler = {
     const stackBase = _emscripten_stack_get_base();
     const stackMax = _emscripten_stack_get_end();
     const stackCurrent = _emscripten_stack_get_current();
+    const heap_base = ___heap_base;
+#if STACK_FIRST
+    // The stack comes first, and the static data is located between the stack
+    // and the dynamic memory area.
+    const staticEnd = heap_base;
+#else
+    // The static data comes first, and is followed by the stack.
+    const staticEnd = stackMax;
+#endif
     const width = (nBits(HEAP8.length) + 3) / 4; // Pointer 'word width'
     let html = 'Total HEAP size: ' + self.formatBytes(HEAP8.length) + '.';
-    html += '<br />' + colorBar('#202020') + 'STATIC memory area size: ' + self.formatBytes(stackMax - {{{ GLOBAL_BASE }}});
-    html += '. {{{ GLOBAL_BASE }}}: ' + toHex({{{ GLOBAL_BASE }}}, width);
+    html += '<br />' + colorBar('#202020') + 'STATIC memory area size: ' + self.formatBytes(staticEnd - {{{ GLOBAL_BASE }}});
+    html += '. GLOBAL_BASE: ' + toHex({{{ GLOBAL_BASE }}}, width);
 
     html += '<br />' + colorBar('#FF8080') + 'STACK memory area size: ' + self.formatBytes(stackBase - stackMax);
     html += '. STACK_BASE: ' + toHex(stackBase, width);
@@ -516,7 +525,6 @@ const emscriptenMemoryProfiler = {
     html += '. STACK_MAX: ' + toHex(stackMax, width) + '.';
     html += '<br />STACK memory area used now (should be zero): ' + self.formatBytes(stackBase - stackCurrent) + '.' + colorBar('#FFFF00') + ' STACK watermark highest seen usage (approximate lower-bound!): ' + self.formatBytes(stackBase - self.stackTopWatermark);
 
-    const heap_base = ___heap_base;
     // Use the value that sbrk() last reported to onSbrkGrow(), rather than
     // calling sbrk() here: the UI can still get updated after the runtime has
     // exited, at which point we can no longer call into the Wasm module.  If

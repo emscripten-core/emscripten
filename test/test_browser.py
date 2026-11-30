@@ -2543,6 +2543,16 @@ void *getBindBuffer() {
     # module would abort the page.
     self.btest_exit('test_memoryprofiler_heap_end.c', cflags=['--memoryprofiler'])
 
+  @parameterized({
+    # In an unoptimized build the stack is placed first, and the static data
+    # after it.
+    '': ([],),
+    # In an optimized build the static data comes first.
+    'O2': (['-O2'],),
+  })
+  def test_memoryprofiler_static_area(self, args):
+    self.btest_exit('test_memoryprofiler_static_area.c', cflags=['--memoryprofiler'] + args)
+
   def test_uuid(self):
     self.btest_exit('test_uuid.c', cflags=['-luuid'])
 
