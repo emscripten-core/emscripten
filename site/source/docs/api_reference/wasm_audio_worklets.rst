@@ -212,4 +212,6 @@ the application, there are three options:
 More Examples
 =============
 
-See the directory tests/webaudio/ for more code examples on Web Audio API and Wasm AudioWorklets.
+See the directory `test/webaudio/`_ for more code examples on Web Audio API and Wasm AudioWorklets.
+
+.. _test/webaudio/: https://github.com/emscripten-core/emscripten/tree/main/test/webaudio
