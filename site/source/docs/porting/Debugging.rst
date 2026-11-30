@@ -400,32 +400,35 @@ AutoDebugger
 ------------
 
 The *AutoDebugger* is the 'nuclear option' for debugging Emscripten code. It
-will rewrite the output so it prints out each store to memory. This is useful
-for comparing the output for different compiler settings in order to detect
-regressions. To run the *AutoDebugger*, compile with the environment variable
-``EMCC_AUTODEBUG=1`` set.
+instruments the generated WebAssembly so that it logs the path of execution,
+each read and write of a local variable, and each load from and store to
+memory. This is useful for comparing the output for different compiler settings
+in order to detect regressions.
 
 .. warning:: This option is primarily intended for Emscripten core developers.
 
-The *AutoDebugger* will rewrite the output so it prints out each store to
-memory. This is useful because you can compare the output for different compiler
-settings in order to detect regressions.
+The instrumentation is added by the Binaryen passes ``--log-execution``,
+``--instrument-locals`` and ``--instrument-memory``. The logging functions that
+the instrumented code calls are implemented in ``src/lib/libautodebug.js``.
 
 The *AutoDebugger* can potentially find **any** problem in the generated code,
-so it is strictly more powerful than the ``CHECK_*`` settings and ``SAFE_HEAP``.
-One use of the *AutoDebugger* is to quickly emit lots of logging output, which
-can then be reviewed for odd behavior. The *AutoDebugger* is also particularly
-useful for :ref:`debugging regressions <debugging-autodebugger-regressions>`.
+so it is strictly more powerful than runtime checks such as ``SAFE_HEAP`` and
+``STACK_OVERFLOW_CHECK``. One use of the *AutoDebugger* is to quickly emit lots
+of logging output, which can then be reviewed for odd behavior. The
+*AutoDebugger* is also particularly useful for :ref:`debugging regressions
+<debugging-autodebugger-regressions>`.
 
 The *AutoDebugger* has some limitations:
 
 -  It generates a lot of output. Using *diff* can be very helpful for
    identifying changes.
--  It prints out simple numerical values rather than pointer addresses (because
-   pointer addresses change between runs, and hence can't be compared). This is
-   a limitation because sometimes inspection of addresses can show errors where
-   the pointer address is 0 or impossibly large. It is possible to modify the
-   tool to print out addresses as integers in ``tools/autodebugger.py``.
+-  Each log line contains a numeric id that identifies the instrumented
+   location, and the lines for loads and stores also contain the memory address
+   that was accessed. These ids and addresses can differ between two builds
+   that use different compiler settings, which shows up as noise when comparing
+   their output. If needed, the logging functions in
+   ``src/lib/libautodebug.js`` can be modified to print less (or more)
+   information.
 
 To run the *AutoDebugger*, compile with the environment variable
 ``EMCC_AUTODEBUG=1`` set. For example:
