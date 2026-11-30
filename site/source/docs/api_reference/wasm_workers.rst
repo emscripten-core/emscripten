@@ -336,8 +336,8 @@ table.
     <td class='cellborder'>__EMSCRIPTEN_SHARED_MEMORY__=1 and __EMSCRIPTEN_WASM_WORKERS__=1 are active</td></tr>
 
     <tr><td class='cellborder'>JS library directives</td>
-    <td class='cellborder'>USE_PTHREADS and SHARED_MEMORY are active</td>
-    <td class='cellborder'>USE_PTHREADS, SHARED_MEMORY and WASM_WORKER are active</td></tr>
+    <td class='cellborder'>PTHREADS and SHARED_MEMORY are active</td>
+    <td class='cellborder'>WASM_WORKERS and SHARED_MEMORY are active</td></tr>
 
     <tr><td class='cellborder'>Atomics API</td>
     <td colspan=2>Supported, use any of <a href="https://gcc.gnu.org/onlinedocs/gcc/_005f_005fatomic-Builtins.html">__atomic_* API</a>, <a href="https://llvm.org/docs/Atomics.html#libcalls-sync">__sync_* API</a> or <a href="https://en.cppreference.com/w/cpp/atomic/atomic">C++11 std::atomic API</a>.</td></tr>
