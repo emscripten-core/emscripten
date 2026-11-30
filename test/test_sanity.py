@@ -72,7 +72,7 @@ def get_basic_config():
   return f'''\
 LLVM_ROOT = {config.LLVM_ROOT!r}
 BINARYEN_ROOT = {config.BINARYEN_ROOT!r}
-NODE_JS = {config.NODE_JS}
+NODE_JS = {config.NODE_JS!r}
 '''
 
 
