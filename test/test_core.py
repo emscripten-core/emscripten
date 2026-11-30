@@ -9551,10 +9551,6 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @requires_pthreads
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_pthread_dylink_main_module_1(self):
-    # TODO: For some reason, -lhtml5 must be passed in -sSTRICT mode, but can NOT
-    # be passed when not compiling in -sSTRICT mode. That does not seem intentional?
-    if self.get_setting('STRICT'):
-      self.cflags += ['-lhtml5']
     self.set_setting('MAIN_MODULE')
     self.do_runf('hello_world.c', cflags=['-Wno-experimental', '-pthread'])
 
@@ -9709,10 +9705,6 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @needs_dylink
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_gl_main_module(self):
-    # TODO: For some reason, -lGL must be passed in -sSTRICT mode, but can NOT
-    # be passed when not compiling in -sSTRICT mode. That does not seem intentional?
-    if self.get_setting('STRICT'):
-      self.cflags += ['-lGL']
     self.set_setting('MAIN_MODULE')
     self.do_runf('core/test_gl_get_proc_address.c', cflags=['-sGL_ENABLE_GET_PROC_ADDRESS'])
 
