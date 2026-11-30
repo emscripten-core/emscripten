@@ -282,95 +282,93 @@ API Differences
 To further understand the different APIs available between Pthreads and Wasm Workers, refer to the following
 table.
 
-.. raw:: html
+.. list-table::
+   :header-rows: 1
+   :widths: 20 40 40
 
-  <table style='border:solid 2px;' cellpadding=10>
-    <tr><td class='cellborder'>Feature</td>
-    <td class='cellborder'>Pthreads</td>
-    <td class='cellborder'>Wasm Workers</td> </tr>
-
-    <tr><td class='cellborder'>Thread termination</td>
-    <td class='cellborder'>Thread calls <pre>pthread_exit(status)</pre>or main thread calls <pre>pthread_kill(code)</pre></td>
-    <td class='cellborder'>Worker cannot terminate itself, parent thread terminates by calling <pre>emscripten_terminate_wasm_worker(worker)</pre></td></tr>
-
-    <tr><td class='cellborder'>Thread stack</td>
-    <td class='cellborder'>Specify in pthread_attr_t structure.</td>
-    <td class='cellborder'>Manage thread stack area explicitly with <pre>emscripten_create_wasm_worker_*_tls()</pre> functions, or
-      <br>automatically allocate stack+TLS area with <pre>emscripten_malloc_wasm_worker()</pre> API.</td></tr>
-
-    <tr><td class='cellborder'>Thread Local Storage (TLS)</td>
-    <td class='cellborder'>Supported transparently.</td>
-    <td class='cellborder'>Supported either explicitly with <pre>emscripten_create_wasm_worker_*_tls()</pre> functions, or
-      <br>automatically via <pre>emscripten_malloc_wasm_worker()</pre> API.</td></tr>
-
-    <tr><td class='cellborder'>Thread ID</td>
-    <td class='cellborder'>Creating a pthread obtains its ID. Call <pre>pthread_self()</pre> to acquire ID of calling thread.</td>
-    <td class='cellborder'>Creating a Worker obtains its ID. Call <pre>emscripten_wasm_worker_self_id()</pre> acquire ID of calling thread.<br>In hybrid mode, <pre>pthread_self()</pre> also works.</td></tr>
-
-    <tr><td class='cellborder'>High resolution timer</td>
-    <td class='cellborder'>``emscripten_get_now()``</td>
-    <td class='cellborder'>``emscripten_performance_now()``</td></tr>
-
-    <tr><td class='cellborder'>Synchronous blocking on main thread</td>
-    <td class='cellborder'>Synchronization primitives internally fall back to busy spin loops.</td>
-    <td class='cellborder'>Explicit spin vs sleep synchronization primitives.</td></tr>
-
-    <tr><td class='cellborder'>Futex API</td>
-    <td class='cellborder'><pre>emscripten_futex_wait</pre><pre>emscripten_futex_wake</pre> in emscripten/threading.h</td>
-    <td class='cellborder'><pre>emscripten_atomic_wait_u32</pre><pre>emscripten_atomic_wait_u64</pre><pre>emscripten_atomic_notify</pre> in emscripten/atomic.h</td></tr>
-
-    <tr><td class='cellborder'>Asynchronous futex wait</td>
-    <td class='cellborder'>N/A</td>
-    <td class='cellborder'><pre>emscripten_atomic_wait_async()</pre><pre>emscripten_*_async_acquire()</pre>However these are a difficult footgun, read <a href='https://github.com/WebAssembly/threads/issues/176'>WebAssembly/threads issue #176</a></td></tr>
-
-    <tr><td class='cellborder'>C/C++ Function Proxying</td>
-    <td class='cellborder'>emscripten/threading.h API for proxying function calls to other threads.</td>
-    <td class='cellborder'>Use emscripten_wasm_worker_post_function_*() API to message functions to other threads. These messages follow event queue semantics rather than proxy queue semantics.</td></tr>
-
-    <tr><td class='cellborder'>Build flags</td>
-    <td class='cellborder'>Compile and link with -pthread</td>
-    <td class='cellborder'>Compile and link with -sWASM_WORKERS</td></tr>
-
-    <tr><td class='cellborder'>Preprocessor directives</td>
-    <td class='cellborder'>__EMSCRIPTEN_SHARED_MEMORY__=1 and __EMSCRIPTEN_PTHREADS__=1 are active</td>
-    <td class='cellborder'>__EMSCRIPTEN_SHARED_MEMORY__=1 and __EMSCRIPTEN_WASM_WORKERS__=1 are active</td></tr>
-
-    <tr><td class='cellborder'>JS library directives</td>
-    <td class='cellborder'>PTHREADS and SHARED_MEMORY are active</td>
-    <td class='cellborder'>WASM_WORKERS and SHARED_MEMORY are active</td></tr>
-
-    <tr><td class='cellborder'>Atomics API</td>
-    <td colspan=2>Supported, use any of <a href="https://gcc.gnu.org/onlinedocs/gcc/_005f_005fatomic-Builtins.html">__atomic_* API</a>, <a href="https://llvm.org/docs/Atomics.html#libcalls-sync">__sync_* API</a> or <a href="https://en.cppreference.com/w/cpp/atomic/atomic">C++11 std::atomic API</a>.</td></tr>
-
-    <tr><td class='cellborder'>Nonrecursive mutex</td>
-    <td class='cellborder'><pre>pthread_mutex_*</pre></td>
-    <td class='cellborder'><pre>emscripten_lock_*</pre></td></tr>
-
-    <tr><td class='cellborder'>Recursive mutex</td>
-    <td class='cellborder'><pre>pthread_mutex_*</pre></td>
-    <td class='cellborder'>Supported in hybrid mode</td></tr>
-
-    <tr><td class='cellborder'>Semaphores</td>
-    <td class='cellborder'>N/A</td>
-    <td class='cellborder'><pre>emscripten_semaphore_*</pre></td></tr>
-
-    <tr><td class='cellborder'>Condition Variables</td>
-    <td class='cellborder'><pre>pthread_cond_*</pre></td>
-    <td class='cellborder'><pre>emscripten_condvar_*</pre></td></tr>
-
-    <tr><td class='cellborder'>Read-Write locks</td>
-    <td class='cellborder'><pre>pthread_rwlock_*</pre></td>
-    <td class='cellborder'>Supported in hybrid mode</td></tr>
-
-    <tr><td class='cellborder'>Spinlocks</td>
-    <td class='cellborder'><pre>pthread_spin_*</pre></td>
-    <td class='cellborder'><pre>emscripten_lock_busyspin*</pre></td></tr>
-
-    <tr><td class='cellborder'>WebGL Offscreen Framebuffer</td>
-    <td class='cellborder'><pre>Supported with -sOFFSCREEN_FRAMEBUFFER</pre></td>
-    <td class='cellborder'><pre>Not supported.</pre></td></tr>
-
-  </table>
+   * - Feature
+     - Pthreads
+     - Wasm Workers
+   * - Thread termination
+     - Thread calls ``pthread_exit(status)`` or main thread calls
+       ``pthread_kill(code)``
+     - Worker cannot terminate itself, parent thread terminates by calling
+       ``emscripten_terminate_wasm_worker(worker)``
+   * - Thread stack
+     - Specify in ``pthread_attr_t`` structure.
+     - Manage thread stack area explicitly with
+       ``emscripten_create_wasm_worker_*_tls()`` functions, or automatically
+       allocate stack+TLS area with ``emscripten_malloc_wasm_worker()`` API.
+   * - Thread Local Storage (TLS)
+     - Supported transparently.
+     - Supported either explicitly with ``emscripten_create_wasm_worker_*_tls()``
+       functions, or automatically via ``emscripten_malloc_wasm_worker()`` API.
+   * - Thread ID
+     - Creating a pthread obtains its ID. Call ``pthread_self()`` to acquire ID
+       of calling thread.
+     - Creating a Worker obtains its ID. Call ``emscripten_wasm_worker_self_id()``
+       to acquire ID of calling thread. In hybrid mode, ``pthread_self()`` also
+       works.
+   * - High resolution timer
+     - ``emscripten_get_now()``
+     - ``emscripten_performance_now()``
+   * - Synchronous blocking on main thread
+     - Synchronization primitives internally fall back to busy spin loops.
+     - Explicit spin vs sleep synchronization primitives.
+   * - Futex API
+     - ``emscripten_futex_wait``, ``emscripten_futex_wake`` in
+       ``emscripten/threading.h``
+     - ``emscripten_atomic_wait_u32``, ``emscripten_atomic_wait_u64``,
+       ``emscripten_atomic_notify`` in ``emscripten/atomic.h``
+   * - Asynchronous futex wait
+     - N/A
+     - ``emscripten_atomic_wait_async()``, ``emscripten_*_async_acquire()``.
+       However these are a difficult footgun, read
+       `WebAssembly/threads issue #176 <https://github.com/WebAssembly/threads/issues/176>`_
+   * - C/C++ Function Proxying
+     - ``emscripten/threading.h`` API for proxying function calls to other
+       threads.
+     - Use ``emscripten_wasm_worker_post_function_*()`` API to message functions
+       to other threads. These messages follow event queue semantics rather
+       than proxy queue semantics.
+   * - Build flags
+     - Compile and link with ``-pthread``
+     - Compile and link with ``-sWASM_WORKERS``
+   * - Preprocessor directives
+     - ``__EMSCRIPTEN_SHARED_MEMORY__=1`` and ``__EMSCRIPTEN_PTHREADS__=1`` are
+       active
+     - ``__EMSCRIPTEN_SHARED_MEMORY__=1`` and ``__EMSCRIPTEN_WASM_WORKERS__=1``
+       are active
+   * - JS library directives
+     - ``PTHREADS`` and ``SHARED_MEMORY`` are active
+     - ``WASM_WORKERS`` and ``SHARED_MEMORY`` are active
+   * - Atomics API
+     - Supported, use any of
+       `__atomic_* API <https://gcc.gnu.org/onlinedocs/gcc/_005f_005fatomic-Builtins.html>`_,
+       `__sync_* API <https://llvm.org/docs/Atomics.html#libcalls-sync>`_ or
+       `C++11 std::atomic API <https://en.cppreference.com/w/cpp/atomic/atomic>`_.
+     - Same as Pthreads.
+   * - Nonrecursive mutex
+     - ``pthread_mutex_*``
+     - ``emscripten_lock_*``
+   * - Recursive mutex
+     - ``pthread_mutex_*``
+     - Supported in hybrid mode
+   * - Semaphores
+     - N/A
+     - ``emscripten_semaphore_*``
+   * - Condition Variables
+     - ``pthread_cond_*``
+     - ``emscripten_condvar_*``
+   * - Read-Write locks
+     - ``pthread_rwlock_*``
+     - Supported in hybrid mode
+   * - Spinlocks
+     - ``pthread_spin_*``
+     - ``emscripten_lock_busyspin*``
+   * - WebGL Offscreen Framebuffer
+     - Supported with ``-sOFFSCREEN_FRAMEBUFFER``
+     - Not supported.
 
 Wasm Workers stack size considerations
 ======================================
