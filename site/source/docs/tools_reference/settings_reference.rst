@@ -1953,8 +1953,8 @@ in particular the 'unsafe-eval' and 'wasm-unsafe-eval' policies.
 
 When this flag is set, the following features (linker flags) are unavailable:
 
- - SIDE_MODULE: the EM_ASM and EM_JS code of side modules would need to be
-   eval()'d when they are loaded at runtime.
+ - -shared/-sSIDE_MODULE: the EM_ASM and EM_JS code of side modules would
+   need to be eval()'d when they are loaded at runtime.
 
 Additionally, the following Emscripten runtime functions are unavailable when
 DYNAMIC_EXECUTION=0 is set, and an attempt to call them will throw an exception:
