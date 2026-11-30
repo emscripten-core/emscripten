@@ -4,14 +4,15 @@
 # the codebase and generate docs using Sphinx, not for users of emscripten.
 # Install with `pip3 install -r requirements-dev.txt`
 
-coverage[toml]==7.15.0
-mypy==2.3.0
-psutil==7.0.0
-ruff==0.16.6
-types-requests==2.32.0.20241016
-unittest-xml-reporting==3.2.0
-deadcode==2.3.1
-vulture==2.14
+# 7.17+ requires Python >= 3.11.
+coverage[toml]==7.16.2
+mypy==2.4.1
+psutil==7.2.2
+ruff==0.17.6
+types-requests==2.33.0.20261030
+unittest-xml-reporting==4.0.0
+deadcode==2.7.0
+vulture==2.16
 
 # This version is mentioned in `site/source/docs/site/about.rst`.  Please keep
 # them in sync.  We cannot currently update to 8.2+ or v9 due to our python
@@ -19,11 +20,11 @@ vulture==2.14
 # TODO(sbc): Update sphinx version once we update our min python requirements.
 sphinx==8.1.3
 sphinx-design==0.6.1
-sphinxcontrib-jquery==4.0
-shibuya==2026.5.19
+sphinxcontrib-jquery==4.1
+shibuya==2026.7.12
 
 # Needed by tests in test_sockets.py
-websockify==0.12.0
+websockify==0.13.0
 
 # Needed by tests in test_other.py
-meson==1.11.2
+meson==1.12.1

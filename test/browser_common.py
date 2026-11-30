@@ -624,7 +624,7 @@ def make_test_server(in_queue, out_queue, port):
         else:
           SimpleHTTPRequestHandler.do_GET(self)
 
-    def log_request(code=0, size=0):
+    def log_request(self, code=0, size=0):
       # don't log; too noisy
       pass
 
