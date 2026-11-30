@@ -457,8 +457,10 @@ Use the following workflow to find regressions with the *AutoDebugger*:
 Any difference between the outputs is likely to be caused by the bug.
 
 .. note::
-    You may want to use ``-sDETERMINISTIC`` which will ensure that timing
-    and other issues don't cause false positives.
+    You may want to pass ``--pre-js src/deterministic.js`` (relative to the
+    Emscripten directory), which replaces ``Math.random()``, ``Date.now()``
+    and ``performance.now()`` with deterministic versions, to ensure that
+    timing and other issues don't cause false positives.
 
 
 
