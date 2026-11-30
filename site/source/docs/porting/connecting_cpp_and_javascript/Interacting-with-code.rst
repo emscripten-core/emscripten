@@ -612,7 +612,8 @@ function pointer. Passing that integer to C code then lets it call that value
 as a function pointer, and the JavaScript function you sent to ``addFunction``
 will be called.
 
-See `test_add_function in test/test_core.py`_ for an example.
+See `test/interop/test_add_function.cpp`_ (run by ``test_add_js_function`` in
+`test/test_other.py`_) for an example.
 
 You should build with ``-sALLOW_TABLE_GROWTH`` to allow new functions to be
 added to the table. Otherwise by default the table has a fixed size.
@@ -683,7 +684,8 @@ LLVM IR type, one of ``i8``, ``i16``, ``i32``, ``i64``, ``float``,
 ``double`` or a pointer type like ``i8*`` (or just ``*``).
 
 There are examples of these functions being used in the tests — see
-`test/core/test_utf.in`_ and `test/test_core.py`_.
+`test/core/test_utf.c`_ and `test/core/test_getValue_setValue.cpp`_ (run by
+``test_utf`` and ``test_getValue_setValue`` in `test/test_core.py`_).
 
 .. note:: This is a lower-level operation than :js:func:`ccall` and
    :js:func:`cwrap` — we *do* need to care what specific type (e.g.
@@ -847,9 +849,11 @@ you can give it a try. See `Emnapi documentation`_ for more details.
 .. _test_jslib: https://github.com/emscripten-core/emscripten/blob/4.0.9/test/test_core.py#L6261
 .. _tools/system_libs.py: https://github.com/emscripten-core/emscripten/blob/main/tools/system_libs.py
 .. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
-.. _test_add_function in test/test_core.py: https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L6237
-.. _test/core/test_utf.in: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.in
-.. _test/test_core.py: https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L4597
+.. _test/interop/test_add_function.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/interop/test_add_function.cpp
+.. _test/test_other.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_other.py
+.. _test/core/test_utf.c: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.c
+.. _test/core/test_getValue_setValue.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_getValue_setValue.cpp
+.. _test/test_core.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_core.py
 .. _Box2D: https://github.com/kripken/box2d.js/#box2djs
 .. _Bullet: https://github.com/kripken/ammo.js/#ammojs
 .. _clang-format off: https://clang.llvm.org/docs/ClangFormatStyleOptions.html#disabling-formatting-on-a-piece-of-code
