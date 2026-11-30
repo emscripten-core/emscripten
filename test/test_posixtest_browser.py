@@ -17,7 +17,12 @@ class posixtest_browser(BrowserCore):
   """
 
 
-# Import test_posixtest here to match Windows pickling vs Unix fork
-# behavior. Forking shares the posix test classes across python children,
-# but Windows pickling doesn't, so needs a manual import.
+# The test methods of posixtest_browser are added by test_posixtest.py. When
+# tests are run in parallel, the test runner uses `multiprocessing` to send
+# them to worker processes. With the 'fork' start method the workers inherit
+# those methods from the parent process, but with the 'spawn' and 'forkserver'
+# start methods (the default on Windows and macOS, and on Linux since Python
+# 3.14) each worker unpickles its tests in a fresh interpreter, which only
+# imports this module. Import test_posixtest here so that the methods exist
+# there too.
 import test_posixtest  # ruff: ignore[unused-import]
