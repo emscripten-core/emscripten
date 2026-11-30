@@ -391,7 +391,9 @@ As a simple example, consider the case where you have some C code like this:
       }
 
 Then you can implement ``my_js`` in JavaScript by simply adding the
-implementation to **src/lib/libcore.js** (or your own file). Like our other
+implementation to
+`libcore.js <https://github.com/emscripten-core/emscripten/blob/main/src/lib/libcore.js>`_
+(or your own file). Like our other
 examples of calling JavaScript from C, the example below just creates
 a dialog box using a simple ``alert()`` function.
 

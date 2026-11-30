@@ -27,7 +27,9 @@ Compiler Interaction
 
 When using the tracing API, you should pass ``--tracing`` to ``emcc`` at each
 compile and link stage. This
-will automatically include the ``src/lib/libtrace.js`` library file as well as
+will automatically include the
+`src/lib/libtrace.js <https://github.com/emscripten-core/emscripten/blob/main/src/lib/libtrace.js>`_
+library file as well as
 set the preprocessor flag ``__EMSCRIPTEN_TRACING__``. If you are invoking
 ``clang`` directly to build your C / C++ code, then you will want to pass
 ``-D__EMSCRIPTEN_TRACING__`` when building code. When the preprocessor

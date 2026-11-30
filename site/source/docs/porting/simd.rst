@@ -1298,7 +1298,8 @@ variant (i.e. "vaddq" as opposed to "vadd") will be scalarized.
 
 These are pulled from `SIMDe repository on GitHub
 <https://github.com/simd-everywhere/simde>`_. To update emscripten
-with the latest SIMDe version, run `tools/maint/simde_update.py`.
+with the latest SIMDe version, run
+`tools/maint/simde_update.py <https://github.com/emscripten-core/emscripten/blob/main/tools/maint/simde_update.py>`_.
 
 The following table highlights the availability of various 128-bit
 wide intrinsics.

@@ -175,7 +175,8 @@ Working with C structs and defines
 ==================================
 
 If you change the layout of C structs or modify C defines that are used in
-JavaScript library files you may need to modify ``src/struct_info.json``.  Any
+JavaScript library files you may need to modify
+`src/struct_info.json <https://github.com/emscripten-core/emscripten/blob/main/src/struct_info.json>`_.  Any
 time that file is modified or a struct layout is changed you will need to run
 ``./tools/gen_struct_info.py`` to re-generate the information used by
 JavaScript. Note that you need to run both ``./tools/gen_struct_info.py`` and
