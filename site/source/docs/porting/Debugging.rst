@@ -409,7 +409,7 @@ in order to detect regressions.
 
 The instrumentation is added by the Binaryen passes ``--log-execution``,
 ``--instrument-locals`` and ``--instrument-memory``. The logging functions that
-the instrumented code calls are implemented in ``src/lib/libautodebug.js``.
+the instrumented code calls are implemented in `src/lib/libautodebug.js`_.
 
 The *AutoDebugger* can potentially find **any** problem in the generated code,
 so it is strictly more powerful than runtime checks such as ``SAFE_HEAP`` and
@@ -427,7 +427,7 @@ The *AutoDebugger* has some limitations:
    that was accessed. These ids and addresses can differ between two builds
    that use different compiler settings, which shows up as noise when comparing
    their output. If needed, the logging functions in
-   ``src/lib/libautodebug.js`` can be modified to print less (or more)
+   `src/lib/libautodebug.js`_ can be modified to print less (or more)
    information.
 
 To run the *AutoDebugger*, compile with the environment variable
@@ -482,3 +482,5 @@ a good idea to search the suite to determine whether test code with similar
 behavior is able to run.
 
 If you've tried the ideas here and you need more help, please :ref:`contact`.
+
+.. _src/lib/libautodebug.js: https://github.com/emscripten-core/emscripten/blob/main/src/lib/libautodebug.js
