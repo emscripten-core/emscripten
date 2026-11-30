@@ -26,7 +26,9 @@ typedef struct em_task_queue {
   // Flag encoding the state of postMessage notifications for this task queue.
   // Accessed directly from JS, so must be the first member.
   _Atomic notification_state notification;
-  // Protects all modifications to mutable `em_task_queue` state.
+  // Protects all modifications to mutable `em_task_queue` state. We must not
+  // allocate or free while holding this lock to prevent deadlocks on the
+  // system proxying queue.
   pthread_mutex_t mutex;
   // Recursion guard. Only accessed on the target thread, so there's no need to
   // hold the lock when accessing it. TODO: We disallow recursive processing
@@ -68,7 +70,8 @@ static inline bool em_task_queue_is_full(em_task_queue* queue) {
   return queue->head == (queue->tail + 1) % queue->capacity;
 }
 
-// Not thread safe. Returns true on success and false on failure.
+// Enqueue a task onto the queue, growing the buffer outside the lock if needed.
+// Returns true on success and false on failure. Internally locks the queue.
 bool em_task_queue_enqueue(em_task_queue* queue, task t);
 
 // Not thread safe. Assumes the queue is not empty.

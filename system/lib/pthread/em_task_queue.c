@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <emscripten/threading.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -133,37 +134,24 @@ void em_task_queue_destroy(em_task_queue* queue) {
   pthread_mutex_unlock(&zombie_list_head.mutex);
 }
 
-// Not thread safe. Returns 1 on success and 0 on failure.
-static bool em_task_queue_grow(em_task_queue* queue) {
-  // Allocate a larger task queue.
-  int new_capacity = queue->capacity * 2;
-  task* new_tasks = malloc(sizeof(task) * new_capacity);
-  if (new_tasks == NULL) {
-    return false;
-  }
-  // Copy the tasks such that the head of the queue is at the beginning of the
-  // buffer. There are two cases to handle: either the queue wraps around the
-  // end of the old buffer or it does not.
-  int queued_tasks;
+// Copy the tasks such that the head of the queue is at the beginning of
+// `new_tasks`, returning the number of queued tasks. Not thread safe.
+static int copy_queued_tasks(em_task_queue* queue, task* new_tasks) {
+  // There are two cases to handle: either the queue wraps around the end of
+  // the old buffer or it does not.
   if (queue->head <= queue->tail) {
     // No wrap. Copy the tasks in one chunk.
-    queued_tasks = queue->tail - queue->head;
+    int queued_tasks = queue->tail - queue->head;
     memcpy(new_tasks, &queue->tasks[queue->head], sizeof(task) * queued_tasks);
-  } else {
-    // Wrap. Copy `first_queued` tasks up to the end of the old buffer and
-    // `last_queued` tasks at the beginning of the old buffer.
-    int first_queued = queue->capacity - queue->head;
-    int last_queued = queue->tail;
-    queued_tasks = first_queued + last_queued;
-    memcpy(new_tasks, &queue->tasks[queue->head], sizeof(task) * first_queued);
-    memcpy(new_tasks + first_queued, queue->tasks, sizeof(task) * last_queued);
+    return queued_tasks;
   }
-  free(queue->tasks);
-  queue->tasks = new_tasks;
-  queue->capacity = new_capacity;
-  queue->head = 0;
-  queue->tail = queued_tasks;
-  return true;
+  // Wrap. Copy `first_queued` tasks up to the end of the old buffer and
+  // `last_queued` tasks at the beginning of the old buffer.
+  int first_queued = queue->capacity - queue->head;
+  int last_queued = queue->tail;
+  memcpy(new_tasks, &queue->tasks[queue->head], sizeof(task) * first_queued);
+  memcpy(new_tasks + first_queued, queue->tasks, sizeof(task) * last_queued);
+  return first_queued + last_queued;
 }
 
 void em_task_queue_execute(em_task_queue* queue) {
@@ -206,12 +194,56 @@ void em_task_queue_cancel(em_task_queue* queue) {
 }
 
 bool em_task_queue_enqueue(em_task_queue* queue, task t) {
-  if (em_task_queue_is_full(queue) && !em_task_queue_grow(queue)) {
-    return false;
+  // Holds a newly allocated buffer before it is installed, or the old buffer
+  // after swapping so it can be freed outside the lock.
+  task* tasks_to_free = NULL;
+  int alloc_capacity = 0;
+  bool enqueued = false;
+
+  pthread_mutex_lock(&queue->mutex);
+  while (true) {
+    if (!em_task_queue_is_full(queue)) {
+      queue->tasks[queue->tail] = t;
+      queue->tail = (queue->tail + 1) % queue->capacity;
+      enqueued = true;
+      break;
+    }
+    if (queue->capacity < alloc_capacity) {
+      // Install the larger buffer and arrange for the old one to be freed
+      // outside the lock.
+      int queued_tasks = copy_queued_tasks(queue, tasks_to_free);
+      task* old_tasks = queue->tasks;
+      queue->tasks = tasks_to_free;
+      queue->capacity = alloc_capacity;
+      queue->head = 0;
+      queue->tail = queued_tasks;
+      tasks_to_free = old_tasks;
+      continue;
+    }
+    if (queue->capacity > INT_MAX / 2) {
+      break;
+    }
+    // The queue is full and we do not yet have a larger buffer; allocate
+    // outside the lock so allocations cannot deadlock with queue execution.
+    int new_capacity = queue->capacity * 2;
+    pthread_mutex_unlock(&queue->mutex);
+    if (tasks_to_free != NULL) {
+      free(tasks_to_free);
+    }
+    tasks_to_free = malloc(sizeof(task) * new_capacity);
+    if (tasks_to_free == NULL) {
+      goto out;
+    }
+    alloc_capacity = new_capacity;
+    pthread_mutex_lock(&queue->mutex);
   }
-  queue->tasks[queue->tail] = t;
-  queue->tail = (queue->tail + 1) % queue->capacity;
-  return true;
+  pthread_mutex_unlock(&queue->mutex);
+
+out:
+  if (tasks_to_free != NULL) {
+    free(tasks_to_free);
+  }
+  return enqueued;
 }
 
 task em_task_queue_dequeue(em_task_queue* queue) {
@@ -242,10 +274,7 @@ bool em_task_queue_send(em_task_queue* queue, task t) {
     return false;
   }
 
-  pthread_mutex_lock(&queue->mutex);
-  bool enqueued = em_task_queue_enqueue(queue, t);
-  pthread_mutex_unlock(&queue->mutex);
-  if (!enqueued) {
+  if (!em_task_queue_enqueue(queue, t)) {
     emscripten_thread_mailbox_unref(queue->thread);
     return false;
   }

@@ -2564,6 +2564,10 @@ The current type of b is: 9
     'user_queue': (['-DTEST_USER_QUEUE'],),
     'user_queue_contended': (['-DTEST_USER_QUEUE_CONTENDED'],),
     'lost_wakeup': (['-DTEST_LOST_WAKEUP'],),
+    'system_queue_grow': (['-DTEST_SYSTEM_QUEUE_GROW'],),
+    'user_queue_grow': (['-DTEST_USER_QUEUE_GROW'],),
+    'user_queue_contended_grow': (['-DTEST_USER_QUEUE_CONTENDED_GROW'],),
+    'user_queue_contended_grow_free': (['-DTEST_USER_QUEUE_CONTENDED_GROW_FREE'],),
   })
   def test_pthread_proxy_deadlock(self, args):
     self.do_runf('pthread/test_pthread_proxy_deadlock.c', cflags=args)

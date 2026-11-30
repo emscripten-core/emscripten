@@ -93,11 +93,9 @@ void _emscripten_check_mailbox() {
 void emscripten_thread_mailbox_send(pthread_t thread, task t) {
   assert(thread->mailbox_refcount > 0);
 
-  pthread_mutex_lock(&thread->mailbox->mutex);
   if (!em_task_queue_enqueue(thread->mailbox, t)) {
     assert(0 && "No way to correctly recover from allocation failure");
   }
-  pthread_mutex_unlock(&thread->mailbox->mutex);
 
   // If there is no pending notification for this mailbox, create one. If an old
   // notification is currently being processed, it may or may not execute the

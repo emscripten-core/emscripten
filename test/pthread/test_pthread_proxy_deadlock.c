@@ -15,25 +15,31 @@
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 
+#define INITIAL_QUEUE_CAPACITY 128
+
 em_proxying_queue* user_queue = NULL;
 _Thread_local bool intercept_malloc = false;
 _Thread_local bool wait_in_malloc = false;
 _Thread_local bool wait_for_worker_in_malloc = false;
+_Thread_local bool wait_for_worker_in_free = false;
 _Atomic int in_malloc = 0;
 _Atomic int worker_proxied = 0;
 _Atomic int task_done = 0;
+_Atomic int task_count = 0;
+_Atomic int proxy_finished = 0;
 
 // In the actual implementation of malloc, the system proxying queue may be
 // executed non-deterministically if malloc contends on its mutex and calls
-// emscripten_futex_wait -> _emscripten_yield. This wraps malloc and realloc to
-// make that behavior deterministic.
-void maybe_execute_queues(void) {
+// emscripten_futex_wait -> _emscripten_yield. This wraps malloc, realloc, and
+// free to make that behavior deterministic.
+void maybe_execute_queues(bool in_free) {
   if (wait_in_malloc) {
     wait_in_malloc = false;
     int dummy = 0;
     emscripten_futex_wait(&dummy, 0, INFINITY);
-  } else if (wait_for_worker_in_malloc) {
+  } else if (in_free ? wait_for_worker_in_free : wait_for_worker_in_malloc) {
     wait_for_worker_in_malloc = false;
+    wait_for_worker_in_free = false;
     in_malloc = 1;
     while (!task_done) {
       emscripten_futex_wait(&task_done, 0, INFINITY);
@@ -44,19 +50,28 @@ void maybe_execute_queues(void) {
 }
 
 void* malloc(size_t size) {
-  maybe_execute_queues();
+  maybe_execute_queues(false);
   return emscripten_builtin_malloc(size);
 }
 
 void* realloc(void* ptr, size_t size) {
-  maybe_execute_queues();
+  maybe_execute_queues(false);
   return emscripten_builtin_realloc(ptr, size);
+}
+
+void free(void* ptr) {
+  maybe_execute_queues(true);
+  emscripten_builtin_free(ptr);
 }
 
 void task(void* arg) {
   emscripten_out("task\n");
   task_done = 1;
   emscripten_futex_wake(&task_done, 1);
+}
+
+void count_task(void* arg) {
+  task_count++;
 }
 
 void nop(void* arg) {}
@@ -71,7 +86,31 @@ void* user_queue_worker_main(void* arg) {
   emscripten_proxy_execute_queue(user_queue);
   task_done = 1;
   emscripten_futex_wake(&task_done, 1);
+  while (!proxy_finished) {
+  }
+  emscripten_proxy_execute_queue(user_queue);
   return NULL;
+}
+
+void run_user_queue_contended_test(int count, bool wait_in_free) {
+  user_queue = em_proxying_queue_create();
+  assert(user_queue != NULL);
+  pthread_t worker;
+  int rc = pthread_create(&worker, NULL, user_queue_worker_main, NULL);
+  assert(rc == 0);
+  for (int i = 0; i < count - 1; i++) {
+    assert(emscripten_proxy_async(user_queue, worker, count_task, NULL));
+  }
+  if (wait_in_free) {
+    wait_for_worker_in_free = true;
+  } else {
+    wait_for_worker_in_malloc = true;
+  }
+  assert(emscripten_proxy_async(user_queue, worker, count_task, NULL));
+  proxy_finished = 1;
+  pthread_join(worker, NULL);
+  assert(task_count == count);
+  em_proxying_queue_destroy(user_queue);
 }
 
 void* lost_wakeup_worker_main(void* arg) {
@@ -125,15 +164,7 @@ int main() {
   // 2. Worker calls `emscripten_proxy_execute_queue(user_queue)` before
   //    unblocking the main thread, which deadlocks if the main thread is
   //    holding `user_queue->mutex` across malloc.
-  user_queue = em_proxying_queue_create();
-  assert(user_queue != NULL);
-  pthread_t worker;
-  int rc = pthread_create(&worker, NULL, user_queue_worker_main, NULL);
-  assert(rc == 0);
-  wait_for_worker_in_malloc = true;
-  emscripten_proxy_async(user_queue, worker, nop, NULL);
-  pthread_join(worker, NULL);
-  em_proxying_queue_destroy(user_queue);
+  run_user_queue_contended_test(1, false);
 #elif defined(TEST_LOST_WAKEUP)
   // Tests that a contended allocation while adding a new task queue in do_proxy
   // does not consume NOTIFY_BIT while skipping execution of the system queue,
@@ -159,6 +190,44 @@ int main() {
   wait_in_malloc = true;
   emscripten_proxy_async(emscripten_proxy_get_system_queue(), worker, nop, NULL);
   pthread_join(worker, NULL);
+#elif defined(TEST_SYSTEM_QUEUE_GROW)
+  // Tests that growing a full task queue on the system queue drops
+  // `queue->mutex` around allocation and free.
+  em_proxying_queue* sys_queue = emscripten_proxy_get_system_queue();
+  for (int i = 0; i < INITIAL_QUEUE_CAPACITY - 1; i++) {
+    assert(emscripten_proxy_async(sys_queue, pthread_self(), count_task, NULL));
+  }
+  intercept_malloc = true;
+  assert(emscripten_proxy_async(sys_queue, pthread_self(), count_task, NULL));
+  intercept_malloc = false;
+  emscripten_proxy_execute_queue(sys_queue);
+  assert(task_count == INITIAL_QUEUE_CAPACITY);
+#elif defined(TEST_USER_QUEUE_GROW)
+  // Tests that growing a full user task queue drops `queue->mutex` around
+  // allocation and free when a system-queue task executes the user queue.
+  user_queue = em_proxying_queue_create();
+  assert(user_queue != NULL);
+  for (int i = 0; i < INITIAL_QUEUE_CAPACITY - 1; i++) {
+    assert(emscripten_proxy_async(user_queue, pthread_self(), count_task, NULL));
+  }
+  assert(emscripten_proxy_async(emscripten_proxy_get_system_queue(),
+                                pthread_self(),
+                                execute_user_queue,
+                                NULL));
+  intercept_malloc = true;
+  assert(emscripten_proxy_async(user_queue, pthread_self(), count_task, NULL));
+  intercept_malloc = false;
+  emscripten_proxy_execute_queue(user_queue);
+  assert(task_count == INITIAL_QUEUE_CAPACITY);
+  em_proxying_queue_destroy(user_queue);
+#elif defined(TEST_USER_QUEUE_CONTENDED_GROW)
+  // Tests that growing a full user task queue drops `queue->mutex` around
+  // allocation when another thread executes the queue concurrently.
+  run_user_queue_contended_test(INITIAL_QUEUE_CAPACITY, false);
+#elif defined(TEST_USER_QUEUE_CONTENDED_GROW_FREE)
+  // Tests that growing a full user task queue drops `queue->mutex` around
+  // freeing the old buffer after swapping in the larger buffer.
+  run_user_queue_contended_test(INITIAL_QUEUE_CAPACITY, true);
 #else
 #error "Must define a test case"
 #endif
