@@ -331,8 +331,8 @@ See the :c:macro:`emscripten.h docs <EM_ASM_>` for more details.
      or pointer type using the appropriate macro :c:macro:`EM_ASM_INT`,
      :c:macro:`EM_ASM_DOUBLE` or :c:macro:`EM_ASM_PTR`.
      (:c:macro:`EM_ASM_PTR` is the same as :c:macro:`EM_ASM_INT` unless
-     ``MEMORY64`` is used, so is mostly needed in code that wants to be
-     compatible with ``MEMORY64``).
+     building for wasm64 (``-m64``), so is mostly needed in code that wants
+     to be compatible with wasm64).
    - The input values appear as ``$0``, ``$1``, etc.
    - ``return`` is used to provide the value sent from JavaScript back to C.
    - See how ``{`` and ``}`` are used here to enclose the code. This is
@@ -641,7 +641,7 @@ function, and remaining characters are for parameter types.
    - ``'j'``: 64-bit integer type (see note below)
    - ``'f'``: 32-bit float type
    - ``'d'``: 64-bit float type
-   - ``'p'``: 32-bit or 64-bit pointer (MEMORY64)
+   - ``'p'``: pointer (32-bit, or 64-bit when building for wasm64 with ``-m64``)
 
 For example, if you add a function that takes an integer and does not return
 anything, the signature is ``'vi'``.
