@@ -2512,7 +2512,7 @@ def generate_traditional_runtime_html(target, js_target, wasm_target):
 
   shell = building.read_and_preprocess(options.shell_html)
   if '{{{ SCRIPT }}}' not in shell:
-    exit_with_error('HTML shell must contain {{{ SCRIPT }}}, see src/shell.html for an example')
+    exit_with_error('HTML shell must contain {{{ SCRIPT }}}, see html/shell.html for an example')
 
   if settings.SINGLE_FILE:
     js_contents = script.inline or ''

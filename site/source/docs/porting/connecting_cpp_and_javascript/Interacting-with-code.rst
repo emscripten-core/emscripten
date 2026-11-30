@@ -391,7 +391,7 @@ As a simple example, consider the case where you have some C code like this:
       }
 
 Then you can implement ``my_js`` in JavaScript by simply adding the
-implementation to **library.js** (or your own file). Like our other
+implementation to **src/lib/libcore.js** (or your own file). Like our other
 examples of calling JavaScript from C, the example below just creates
 a dialog box using a simple ``alert()`` function.
 
@@ -580,7 +580,7 @@ a function,
    });
 
 
-See the `library_*.js`_ files for other examples.
+See the `lib*.js`_ files for other examples.
 
 .. note::
 
@@ -845,7 +845,7 @@ you can give it a try. See `Emnapi documentation`_ for more details.
 .. _core JS library: https://github.com/emscripten-core/emscripten/blob/main/src/lib/
 .. _test_jslib: https://github.com/emscripten-core/emscripten/blob/4.0.9/test/test_core.py#L6261
 .. _tools/system_libs.py: https://github.com/emscripten-core/emscripten/blob/main/tools/system_libs.py
-.. _library_\*.js: https://github.com/emscripten-core/emscripten/tree/main/src
+.. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
 .. _test_add_function in test/test_core.py: https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L6237
 .. _test/core/test_utf.in: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.in
 .. _test/test_core.py: https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L4597

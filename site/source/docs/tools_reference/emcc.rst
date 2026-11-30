@@ -438,7 +438,7 @@ Options that are modified or new in *emcc* are listed below:
 
 ``--js-library <lib>``
   [link]
-  A JavaScript library to use in addition to those in Emscripten's core libraries (src/library_*).
+  A JavaScript library to use in addition to those in Emscripten's core libraries (src/lib/lib*.js).
 
 .. _emcc-verbose:
 

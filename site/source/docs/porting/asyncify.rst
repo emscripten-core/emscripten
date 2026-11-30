@@ -587,5 +587,5 @@ Some minor differences include:
  * The Emterpreter had "yielding" as a concept, but it isn't needed in Asyncify.
    You can replace ``emscripten_sleep_with_yield()`` calls with ``emscripten_sleep()``.
  * The internal JS API is different. See notes above on
-   ``Asyncify.handleSleep()``, and see ``src/library_async.js`` for more
+   ``Asyncify.handleSleep()``, and see ``src/lib/libasync.js`` for more
    examples.
