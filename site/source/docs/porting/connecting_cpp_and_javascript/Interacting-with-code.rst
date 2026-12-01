@@ -505,30 +505,30 @@ various methods to the functions we actually want.
 
   addToLibrary({
     $method_support: {},
-    $method_support__postset: [
-      '(function() {                                  ',
-      '  var SomeLib = function() {                   ',
-      '    this.callCount = 0;                        ',
-      '  };                                           ',
-      '                                               ',
-      '  SomeLib.prototype.getCallCount = function() {',
-      '    return this.callCount;                     ',
-      '  };                                           ',
-      '                                               ',
-      '  SomeLib.prototype.process = function() {     ',
-      '    ++this.callCount;                          ',
-      '  };                                           ',
-      '                                               ',
-      '  SomeLib.prototype.reset = function() {       ',
-      '    this.callCount = 0;                        ',
-      '  };                                           ',
-      '                                               ',
-      '  var inst = new SomeLib();                    ',
-      '  _method_01 = inst.getCallCount.bind(inst);   ',
-      '  _method_02 = inst.process.bind(inst);        ',
-      '  _method_03 = inst.reset.bind(inst);          ',
-      '}());                                          ',
-    ].join('\n'),
+    $method_support__postset: `
+      (function() {
+        var SomeLib = function() {
+          this.callCount = 0;
+        };
+
+        SomeLib.prototype.getCallCount = function() {
+          return this.callCount;
+        };
+
+        SomeLib.prototype.process = function() {
+          ++this.callCount;
+        };
+
+        SomeLib.prototype.reset = function() {
+          this.callCount = 0;
+        };
+
+        var inst = new SomeLib();
+        _method_01 = inst.getCallCount.bind(inst);
+        _method_02 = inst.process.bind(inst);
+        _method_03 = inst.reset.bind(inst);
+      }());
+    `,
     method_01: function() {},
     method_01__deps: ['$method_support'],
     method_02: function() {},
@@ -536,10 +536,6 @@ various methods to the functions we actually want.
     method_03: function() {},
     method_01__deps: ['$method_support'],
    });
-
-Note: If you are using node 4.1 or newer you can use multi-line strings.
-They are only used at compile time not runtime so output will still run in
-ES5 based environments.
 
 Another option is to put most of your code in an object, not
 a function,
