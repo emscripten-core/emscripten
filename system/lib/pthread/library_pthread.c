@@ -10,6 +10,7 @@
 #include <assert.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <threads.h>
 #include <unistd.h>
 
@@ -130,6 +131,10 @@ void _emscripten_init_main_thread(void) {
   __main_pthread.stack = (void*)emscripten_stack_get_base();
   __main_pthread.stack_size = emscripten_stack_get_base() - emscripten_stack_get_end();
 
-  _emscripten_thread_mailbox_init(&__main_pthread);
+  // TODO: Remove dynamic allocation from _emscripten_thread_mailbox_init
+  // so that this is not fallible.
+  bool ok = _emscripten_thread_mailbox_init(&__main_pthread);
+  assert(ok);
+  (void)ok;
   _emscripten_thread_mailbox_await(&__main_pthread);
 }
