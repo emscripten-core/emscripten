@@ -27,7 +27,7 @@ The HTML5 specifications for APIs that are mapped by **html5.h** include:
   - `Pointer Lock Events for relative-mode mouse motion control <https://www.w3.org/TR/pointerlock/>`_.
   - `Vibration API for mobile device haptic vibration feedback control
     <https://www.w3.org/TR/vibration/>`_.
-  - `Page Visibility Events for power management control <https://www.w3.org/TR/page-visibility/>`_.
+  - `Page Visibility Events for power management control <https://html.spec.whatwg.org/multipage/interaction.html#page-visibility>`_.
   - `Touch Events <https://www.w3.org/TR/touch-events/>`_.
   - `Gamepad API <https://www.w3.org/TR/gamepad/>`_.
   - `Beforeunload event
@@ -480,7 +480,6 @@ Functions
 
   :see also:
     - https://developer.mozilla.org/en/DOM/Event/UIEvent/KeyEvent
-    - http://www.javascriptkit.com/jsref/eventkeyboardmouse.shtml
 
     .. note:: To receive events, the element must be focusable, see https://github.com/emscripten-core/emscripten/pull/7484#issuecomment-437887001
 
@@ -918,7 +917,7 @@ Struct
 
     The `orientation <https://developer.mozilla.org/en-US/docs/Web/API/Device_orientation_events/Orientation_and_motion_data_explained>`_ of the device in terms of the transformation from a coordinate frame fixed on the Earth to a coordinate frame fixed in the device.
 
-    The image (source: `dev.opera.com <http://dev.opera.com/articles/view/w3c-device-orientation-api/>`_) and definitions below illustrate the coordinate frame:
+    The image (source: `dev.opera.com`_) and definitions below illustrate the coordinate frame:
 
       - :c:type:`~EmscriptenDeviceOrientationEvent.alpha`: the rotation of the device around the Z axis.
       - :c:type:`~EmscriptenDeviceOrientationEvent.beta`: the rotation of the device around the X axis.
@@ -1559,23 +1558,23 @@ Defines
 
 .. c:macro:: EMSCRIPTEN_EVENT_VISIBILITYCHANGE
 
-  Emscripten `visibilitychange <https://www.w3.org/TR/page-visibility>`__ event.
+  Emscripten `visibilitychange <https://html.spec.whatwg.org/multipage/indices.html#event-visibilitychange>`__ event.
 
 .. c:macro:: EMSCRIPTEN_VISIBILITY_HIDDEN
 
-  The document is `hidden <https://www.w3.org/TR/page-visibility/#pv-page-hidden>`_ (not visible).
+  The document is `hidden <https://html.spec.whatwg.org/multipage/interaction.html#page-visibility>`_ (not visible).
 
 .. c:macro:: EMSCRIPTEN_VISIBILITY_VISIBLE
 
-  The document is at least partially `visible <https://www.w3.org/TR/page-visibility/#pv-page-visible>`_.
+  The document is at least partially `visible <https://html.spec.whatwg.org/multipage/interaction.html#page-visibility>`_.
 
 .. c:macro:: EMSCRIPTEN_VISIBILITY_PRERENDER
 
-  The document is loaded off screen and not visible (`prerender <https://www.w3.org/TR/page-visibility/#pv-prerender>`_).
+  The document is loaded off screen and not visible (prerender). This is a legacy state that is no longer part of the specification, and is not reported by current browsers.
 
 .. c:macro:: EMSCRIPTEN_VISIBILITY_UNLOADED
 
-  The document is to be `unloaded <https://www.w3.org/TR/page-visibility/#pv-unloaded>`_.
+  The document is to be unloaded. This is a legacy state that is no longer part of the specification, and is not reported by current browsers.
 
 
 Struct
@@ -1583,7 +1582,7 @@ Struct
 
 .. c:type:: EmscriptenVisibilityChangeEvent
 
-  The event structure passed in the `visibilitychange <https://www.w3.org/TR/page-visibility/>`__ event.
+  The event structure passed in the `visibilitychange <https://html.spec.whatwg.org/multipage/indices.html#event-visibilitychange>`__ event.
 
   .. c:member:: bool hidden
 
@@ -1619,7 +1618,7 @@ Functions
 
 .. c:function:: EMSCRIPTEN_RESULT emscripten_set_visibilitychange_callback(void *userData, bool useCapture, em_visibilitychange_callback_func callback)
 
-  Registers a callback function for receiving the `visibilitychange <https://www.w3.org/TR/page-visibility/>`_ event.
+  Registers a callback function for receiving the `visibilitychange <https://html.spec.whatwg.org/multipage/indices.html#event-visibilitychange>`_ event.
 
   :param void* userData: |userData-parameter-doc|
   :param bool useCapture: |useCapture-parameter-doc|
@@ -2394,6 +2393,7 @@ Functions
 .. |callback-function-parameter-doc| replace:: A callback function. The function is called with the type of event, information about the event, and user data passed from this registration function. The callback should return ``true`` if the event is consumed.
 
 .. _gamepad: https://www.w3.org/TR/gamepad/#gamepad-interface
+.. _dev.opera.com: https://web.archive.org/web/20150322044338/https://dev.opera.com/articles/w3c-device-orientation-api/
 
 Animation and Timing
 ====================

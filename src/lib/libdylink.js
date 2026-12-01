@@ -223,16 +223,21 @@ var LibraryDylink = {
         continue;
       }
 
+      var shouldReplace = replace;
       var value = exports[symName];
 #if !WASM_BIGINT
       if (symName.startsWith('orig$')) {
-        symName = symName.split('$')[1];
-        replace = true;
+        symName = symName.slice(5); // 'orig$'.length
+        // `orig$` exports are the non-legalized wasm functions needed in the
+        // table for indirect calls. Always replace any existing GOT entry so
+        // it takes precedence over the legalized export (which may appear
+        // earlier in `exports`).
+        shouldReplace = true;
       }
 #endif
 
       var existingEntry = GOT[symName] && GOT[symName].value != UNDEFINED_ADDR;
-      if (replace || !existingEntry) {
+      if (shouldReplace || !existingEntry) {
 #if DYLINK_DEBUG == 2
         dbg(`updateGOT: before: ${symName} : ${GOT[symName]?.value}`);
 #endif

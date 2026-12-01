@@ -326,7 +326,7 @@ received: 100`` and then ``101``::
    }, 100);
    printf("%d\n", x);
 
-See the :c:macro:`emscripten.h docs <EM_ASM_>` for more details.
+See the :c:macro:`emscripten.h docs <EM_ASM>` for more details.
 
 .. note::
 
