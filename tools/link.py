@@ -1657,12 +1657,20 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
     # (because stack overflows will trap rather than corrupting data).
     settings.STACK_FIRST = True
 
-  if '--stack-first' in linker_args:
-    settings.STACK_FIRST = True
-    if settings.USE_ASAN:
-      exit_with_error('--stack-first is not compatible with asan')
-    if 'GLOBAL_BASE' in user_settings:
-      exit_with_error('--stack-first is not compatible with -sGLOBAL_BASE')
+  # The position of the stack can also be chosen explicitly using linker flags.
+  # As in the linker itself, the last one wins.
+  stack_first_args = [arg for arg in linker_args if arg in {'--stack-first', '--no-stack-first'}]
+  if stack_first_args:
+    settings.STACK_FIRST = stack_first_args[-1] == '--stack-first'
+    if settings.STACK_FIRST:
+      if settings.USE_ASAN:
+        exit_with_error('--stack-first is not compatible with asan')
+      if 'GLOBAL_BASE' in user_settings:
+        exit_with_error('--stack-first is not compatible with -sGLOBAL_BASE')
+
+  if settings.STACK_FIRST:
+    # The static data comes right after the stack.
+    settings.GLOBAL_BASE = settings.STACK_SIZE
 
   set_max_memory()
 
