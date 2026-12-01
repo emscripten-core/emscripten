@@ -59,6 +59,18 @@ def glob_in_path(path: str, glob_pattern: str, excludes: set[str] = set()): # ru
   return sorted(f for f in files if os.path.basename(f) not in excludes)
 
 
+def relpath_if_possible(path, start):
+  """Like os.path.relpath, but returns None when there is no relative path.
+
+  On Windows there is no relative path between two different drives (for
+  example, when EM_CACHE is on another drive than Emscripten itself).
+  """
+  try:
+    return os.path.relpath(path, start)
+  except ValueError:
+    return None
+
+
 def get_base_cflags(build_dir, force_object_files=False, preprocess=True):
   # Always build system libraries with debug information.  Non-debug builds
   # will ignore this at link time because we link with `-strip-debug`.
@@ -77,10 +89,14 @@ def get_base_cflags(build_dir, force_object_files=False, preprocess=True):
     flags += ['-m64']
 
   source_dir = utils.path_from_root()
-  relative_source_dir = os.path.relpath(source_dir, build_dir)
-  flags += [f'-ffile-prefix-map={source_dir}={DETERMINISTIC_PREFIX}',
-            f'-ffile-prefix-map={relative_source_dir}={DETERMINISTIC_PREFIX}',
-            f'-fdebug-compilation-dir={DETERMINISTIC_PREFIX}']
+  flags += [f'-ffile-prefix-map={source_dir}={DETERMINISTIC_PREFIX}']
+  # If there is no relative path from the build dir to the source dir (they are
+  # on different drives on Windows), the compiler never sees one, so no
+  # mapping for it is needed.
+  relative_source_dir = relpath_if_possible(source_dir, build_dir)
+  if relative_source_dir:
+    flags += [f'-ffile-prefix-map={relative_source_dir}={DETERMINISTIC_PREFIX}']
+  flags += [f'-fdebug-compilation-dir={DETERMINISTIC_PREFIX}']
   return flags
 
 
@@ -530,8 +546,9 @@ class Library:
       elif batch_inputs:
         # Use relative paths to reduce the length of the command line.
         # This allows to avoid switching to a response file as often.
-        src = os.path.relpath(src, build_dir)
-        src = utils.normalize_path(src)
+        # Keep the absolute path when there is no relative one (different
+        # drives on Windows).
+        src = utils.normalize_path(relpath_if_possible(src, build_dir) or src)
         batches.setdefault(tuple(cmd), []).append(src)
       else:
         commands.append(cmd + [src, '-o', o])
