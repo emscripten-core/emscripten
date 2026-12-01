@@ -480,7 +480,6 @@ Functions
 
   :see also:
     - https://developer.mozilla.org/en/DOM/Event/UIEvent/KeyEvent
-    - http://www.javascriptkit.com/jsref/eventkeyboardmouse.shtml
 
     .. note:: To receive events, the element must be focusable, see https://github.com/emscripten-core/emscripten/pull/7484#issuecomment-437887001
 
@@ -918,7 +917,7 @@ Struct
 
     The `orientation <https://developer.mozilla.org/en-US/docs/Web/API/Device_orientation_events/Orientation_and_motion_data_explained>`_ of the device in terms of the transformation from a coordinate frame fixed on the Earth to a coordinate frame fixed in the device.
 
-    The image (source: `dev.opera.com <http://dev.opera.com/articles/view/w3c-device-orientation-api/>`_) and definitions below illustrate the coordinate frame:
+    The image (source: `dev.opera.com`_) and definitions below illustrate the coordinate frame:
 
       - :c:type:`~EmscriptenDeviceOrientationEvent.alpha`: the rotation of the device around the Z axis.
       - :c:type:`~EmscriptenDeviceOrientationEvent.beta`: the rotation of the device around the X axis.
@@ -2394,6 +2393,7 @@ Functions
 .. |callback-function-parameter-doc| replace:: A callback function. The function is called with the type of event, information about the event, and user data passed from this registration function. The callback should return ``true`` if the event is consumed.
 
 .. _gamepad: https://www.w3.org/TR/gamepad/#gamepad-interface
+.. _dev.opera.com: https://web.archive.org/web/20150322044338/https://dev.opera.com/articles/w3c-device-orientation-api/
 
 Animation and Timing
 ====================
