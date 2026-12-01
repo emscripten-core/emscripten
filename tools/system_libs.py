@@ -471,7 +471,7 @@ class Library:
       elif self.src_glob:
         return glob_in_path(self.src_dir, self.src_glob, self.src_glob_exclude)
 
-    raise NotImplementedError()
+    raise NotImplementedError
 
   def generate_ninja(self, build_dir, libname):
     ensure_sysroot()
