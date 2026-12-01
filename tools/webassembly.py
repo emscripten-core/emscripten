@@ -434,7 +434,7 @@ class Module:
           self.read_byte()  # attribute
           type_ = self.read_uleb()
         case _:
-          raise AssertionError()
+          raise AssertionError
       imports.append(Import(kind, mod, field, type_))
 
     return imports

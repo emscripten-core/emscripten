@@ -4742,7 +4742,7 @@ Module["preRun"] = () => {
     needed_api = 'mainScriptUrlOrBlob,locateFile'
     default_api = 'canvas,monitorRunDependencies,onAbort,onExit,postRun,print,printErr,setStatus'
 
-    self.set_setting('INCOMING_MODULE_JS_API', ','.join([needed_api, default_api]))
+    self.set_setting('INCOMING_MODULE_JS_API', f'{needed_api},{default_api}')
     js_name = 'hello_thread_with_loader.%s' % ('mjs' if es6 else 'js')
     if es6:
       self.cflags += ['-sEXPORT_ES6']

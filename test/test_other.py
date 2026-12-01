@@ -6422,7 +6422,7 @@ int main(void) {
       main();
     ''')
 
-    self.emcc('main.c', ['-o' 'test.js'])
+    self.emcc('main.c', ['-o', 'test.js'])
     output = self.run_js('main.js')
     self.assertNotContained('Hello, world!', output)
     self.assertContained('Hello, earth!', output)

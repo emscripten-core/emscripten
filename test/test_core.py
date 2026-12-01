@@ -9923,7 +9923,7 @@ int main() {
 
   @no_modularize_instance('uses Module object directly')
   def test_emscripten_async_load_script(self):
-    create_file('script1.js', 'Module._set(456);''')
+    create_file('script1.js', 'Module._set(456);')
     create_file('file1.txt', 'first')
     create_file('file2.txt', 'second')
     # `--from-emcc` needed here otherwise the output defines `var Module =` which will shadow the
