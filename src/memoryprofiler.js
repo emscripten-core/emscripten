@@ -632,8 +632,8 @@ const emscriptenMemoryProfiler = {
             calls.sort((a,b) => b[sortIdx] - a[sortIdx]);
           }
           html += '<h4>Allocation sites with more than ' + self.formatBytes(self.trackedCallstackMinSizeBytes) + ' of accumulated allocations, or more than ' + self.trackedCallstackMinAllocCount + ' simultaneously outstanding allocations:</h4>'
-          for (const call of calls) {
-            html += "<b>" + self.formatBytes(call[1]) + '/' + call[0] + " allocs</b>: " + call[2] + "<br />";
+          for (const [count, bytes, loc] of calls) {
+            html += "<b>" + self.formatBytes(bytes) + '/' + count + " allocs</b>: " + loc + "<br />";
           }
         }
       }
