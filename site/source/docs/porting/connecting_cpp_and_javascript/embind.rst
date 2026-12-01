@@ -968,11 +968,12 @@ Class properties can be defined several ways as seen below.
             // Same as above, but this will return a copy and the object must be deleted or it will
             // leak!
             .property("locationCopy", &Person::location)
-            // Bind using a only getter method for read only access.
-            .property("readOnlyLocation", &Person::getLocation, return_value_policy::reference())
-            // Bind using a getter and setter method.
-            .property("getterAndSetterLocation", &Person::getLocation, &Person::setLocation,
-                      return_value_policy::reference());
+            // Bind using only a getter method for read only access. getLocation() returns
+            // by value, so return_value_policy::reference() cannot be used here and each
+            // access returns a copy that must be deleted.
+            .property("readOnlyLocation", &Person::getLocation)
+            // Bind using a getter and setter method. This also returns a copy.
+            .property("getterAndSetterLocation", &Person::getLocation, &Person::setLocation);
         class_<Point>("Point")
             .property("x", &Point::x)
             .property("y", &Point::y);
@@ -989,8 +990,12 @@ Class properties can be defined several ways as seen below.
             console.log(locationCopy.x); // 99
             // Important: delete any copies!
             locationCopy.delete();
-            console.log(person.readOnlyLocation.x); // 42
-            console.log(person.getterAndSetterLocation.x); // 42
+            let readOnlyLocation = person.readOnlyLocation;
+            console.log(readOnlyLocation.x); // 42
+            readOnlyLocation.delete();
+            let getterAndSetterLocation = person.getterAndSetterLocation;
+            console.log(getterAndSetterLocation.x); // 42
+            getterAndSetterLocation.delete();
             person.delete();
         );
     }
