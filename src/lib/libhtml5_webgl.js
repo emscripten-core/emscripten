@@ -224,7 +224,7 @@ var LibraryHtml5WebGL = {
     // parent thread, perform the swap on behalf of the user.
     registerPreMainLoop(() => {
       if (GL.currentContext && GL.currentContextIsProxied) {
-        var explicitSwapControl = {{{ makeGetValue('GL.currentContext', 0, 'i32') }}};
+        var explicitSwapControl = {{{ makeGetValue('GL.currentContext', 0, 'i8') }}};
         if (!explicitSwapControl) _emscripten_webgl_commit_frame();
       }
     });`,
