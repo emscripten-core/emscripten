@@ -25,6 +25,7 @@
 #include <emscripten/threading.h>
 #include <mutex>
 #include <optional>
+#include <pthread.h>
 #include <utility>
 #include <vector>
 
@@ -53,11 +54,17 @@ public:
     std::unique_lock<std::mutex> lock(mutex);
     auto isTriggered = [&]() { return triggered; };
     bool notified = true;
+    // While the thread is waiting it could be canceled, so we are just 
+    // preventing the mutex to be locked forever after the thread has 
+    // been stopped
+    pthread_cleanup_push([](void* m) { static_cast<std::mutex*>(m)->unlock(); },
+                         &mutex);
     if (deadline) {
       notified = cond.wait_until(lock, *deadline, isTriggered);
     } else {
       cond.wait(lock, isTriggered);
     }
+    pthread_cleanup_pop(0);
     triggered = false;
     return notified;
   }

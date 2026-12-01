@@ -1472,6 +1472,18 @@ static int doPoll(struct pollfd* fds, nfds_t nfds) {
 }
 
 int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
+  struct PollRegistrations {
+    std::vector<std::shared_ptr<OpenFileState>> files;
+    std::vector<WaitRegistration> regs;
+
+    static void unregisterOnCancel(void* arg) {
+      auto* registrations = static_cast<PollRegistrations*>(arg);
+      registrations->regs.clear();
+      registrations->files.clear();
+    }
+  };
+
+
   if (timeout == 0) {
     return doPoll(fds, nfds);
   }
@@ -1483,10 +1495,9 @@ int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
   }
 
   PollWaiter waiter;
-  std::vector<std::shared_ptr<OpenFileState>> files;
-  std::vector<WaitRegistration> regs;
-  files.reserve(nfds);
-  regs.reserve(nfds);
+  PollRegistrations registrations;
+  registrations.files.reserve(nfds);
+  registrations.regs.reserve(nfds);
 
   // Registration before first iteration
   {
@@ -1502,20 +1513,27 @@ int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
       }
       auto file = openFile->locked().getFile();
       if (auto* queue = file->getWaitQueue()) {
-        files.push_back(openFile);
-        regs.emplace_back(*queue, waiter);
+        registrations.files.push_back(openFile);
+        registrations.regs.emplace_back(*queue, waiter);
       }
     }
   }
 
+  int nonzero;
+  // If the thread is cancelled while it waits, this handler unregisters the
+  // waiter. There must be no return between the push and the pop, which is 
+  // why the loop breaks instead of returning.
+  pthread_cleanup_push(PollRegistrations::unregisterOnCancel, &registrations);
   bool timedOut = false;
   for (;;) {
-    int nonzero = doPoll(fds, nfds);
+    nonzero = doPoll(fds, nfds);
     if (nonzero || timedOut) {
-      return nonzero;
+      break;
     }
     timedOut = !waiter.wait(deadline);
   }
+  pthread_cleanup_pop(0);
+  return nonzero;
 }
 
 // libc routes zero-timeout poll() calls here (see musl's poll.c).

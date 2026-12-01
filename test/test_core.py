@@ -9804,6 +9804,12 @@ NODEFS is no longer included by default; build with -lnodefs.js
     self.do_runf('core/test_poll_blocking.c', cflags=['-pthread', '-sPROXY_TO_PTHREAD=1', '-sEXIT_RUNTIME=1'])
 
   @requires_pthreads
+  def test_poll_blocking_cancel(self):
+    if not self.get_setting('WASMFS'):
+      self.skipTest('legacy FS: cancelling a thread blocked in poll() fails at exit')
+    self.do_runf('core/test_poll_blocking_cancel.c', 'done\n', cflags=['-pthread', '-sPROXY_TO_PTHREAD=1', '-sEXIT_RUNTIME=1'])
+
+  @requires_pthreads
   def test_ppoll_blocking(self):
     self.do_runf('core/test_ppoll_blocking.c', cflags=['-pthread', '-sPROXY_TO_PTHREAD=1', '-sEXIT_RUNTIME=1'])
 
