@@ -366,7 +366,7 @@ The `core JS library`_ files are where you will find Emscripten internals. For
 example, parts of Emscripten's *libc* are implemented there. You can also put
 the JavaScript implementation in your own library file and add it using the
 :ref:`emcc option <emcc-js-library>` ``--js-library``. See `test_jslib`_ in
-**test/test_other.py** for a complete working example, including the syntax you
+`test/test_core.py`_ for a complete working example, including the syntax you
 should use inside the JavaScript library file.
 
 As a simple example, consider the case where you have some C code like this:
@@ -845,7 +845,7 @@ you can give it a try. See `Emnapi documentation`_ for more details.
 
 .. _core JS library: https://github.com/emscripten-core/emscripten/blob/main/src/lib/
 .. _libcore.js: https://github.com/emscripten-core/emscripten/blob/main/src/lib/libcore.js
-.. _test_jslib: https://github.com/emscripten-core/emscripten/blob/4.0.9/test/test_core.py#L6261
+.. _test_jslib: https://github.com/emscripten-core/emscripten/blob/7.0.1/test/test_core.py#L6472
 .. _tools/system_libs.py: https://github.com/emscripten-core/emscripten/blob/main/tools/system_libs.py
 .. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
 .. _test/interop/test_add_function.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/interop/test_add_function.cpp
