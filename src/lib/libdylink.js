@@ -206,12 +206,14 @@ var LibraryDylink = {
   },
 
 #if PTHREADS
-  // Called once the main module is instantiated, before updateGOT.  The first
-  // getFunctionAddress walks the whole table, creating a JS function object for
-  // every entry, which every worker would keep for its lifetime.  The dynamic
-  // linker only looks up the main module's exported functions, so the main
-  // thread records their table slots and workers start functionsInTableMap
-  // with just those.  Side modules add their own slots when they are loaded.
+  // Called once the main module is instantiated, before updateGOT.  Unless
+  // functionsInTableMap is created up front like this, the first call to
+  // getFunctionAddress walks the whole table, creating a JS function object
+  // for every entry, which every worker would then keep for its lifetime.
+  // The dynamic linker only looks up the main module's exported functions, so
+  // the main thread records their table slots and workers start
+  // functionsInTableMap with just those.  Side modules add their own slots
+  // when they are loaded.
   // As a consequence, addFunction in a worker on a main-module function that
   // is in the table but not exported gives it a new slot (ASSERTIONS=2 reports
   // this).
@@ -225,7 +227,10 @@ var LibraryDylink = {
           mainModuleExportSlots.push(addr);
         }
       }
-    } else if (mainModuleExportSlots) {
+    } else {
+#if ASSERTIONS
+      assert(mainModuleExportSlots);
+#endif
       functionsInTableMap = new WeakMap();
       for (var slot of mainModuleExportSlots) {
         functionsInTableMap.set(getWasmTableEntry(slot), slot);
