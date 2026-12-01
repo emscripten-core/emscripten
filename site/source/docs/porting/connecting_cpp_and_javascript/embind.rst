@@ -933,8 +933,9 @@ To expose a C++ :cpp:func:`constant` to JavaScript, simply write:
 Class Properties
 ================
 
-.. warning:: By default ``property()`` bindings to objects use
-    ``return_value_policy::copy`` which can very easily lead to memory leaks
+.. warning:: By default (when no :ref:`return value policy
+    <embind-object-ownership>` is specified) ``property()`` bindings to objects
+    return a copy of the object, which can very easily lead to memory leaks
     since each access to the property will create a new object that must be
     deleted. Alternatively, use ``return_value_policy::reference``, so a new
     object is not allocated and changes to the object will be reflected in the
