@@ -18,9 +18,9 @@
 // A proxied context renders to an offscreen framebuffer, so nothing reaches
 // the canvas unless the runtime calls emscripten_webgl_commit_frame() for us.
 
-static int frame = 0;
+int frame = 0;
 
-static void tick(void) {
+void tick(void) {
   if (frame++ == 0) {
     glClearColor(0, 0, 1, 1);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -29,7 +29,7 @@ static void tick(void) {
 
   // The frame rendered above has been implicitly presented before this
   // iteration started. Read back what is visible on the canvas.
-  int presented = MAIN_THREAD_EM_ASM_INT({
+  MAIN_THREAD_EM_ASM({
     var canvas = Module['canvas'];
     var copy = document.createElement('canvas');
     copy.width = canvas.width;
@@ -38,9 +38,9 @@ static void tick(void) {
     ctx.drawImage(canvas, 0, 0);
     var pixel = ctx.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
     out('canvas pixel: ' + Array.from(pixel));
-    return pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 255 && pixel[3] == 255;
+    assert(pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 255 && pixel[3] == 255,
+           'the frame should have been presented without an explicit commit');
   });
-  assert(presented && "the frame should have been presented without an explicit commit");
 
   emscripten_cancel_main_loop();
   exit(0);
