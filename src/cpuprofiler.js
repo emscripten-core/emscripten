@@ -133,14 +133,11 @@ const emscriptenCpuProfiler = {
       const asmJSLoad = totalRAFDt * 100.0 / totalDt;
 
       // Compute the overhead added by WebGL:
-      const hotGL = this.sections[0];
-      const coldGL = this.sections[1];
+      const [hotGL, coldGL, setIntervalSection, setTimeoutSection] = this.sections;
       const webGLMSecsInsideMainLoop = (hotGL ? hotGL.accumulatedFrameTimeInsideMainLoop(startX, numSamplesToAccount) : 0) + (coldGL ? coldGL.accumulatedFrameTimeInsideMainLoop(startX, numSamplesToAccount) : 0);
       const webGLMSecsOutsideMainLoop = (hotGL ? hotGL.accumulatedFrameTimeOutsideMainLoop(startX, numSamplesToAccount) : 0) + (coldGL ? coldGL.accumulatedFrameTimeOutsideMainLoop(startX, numSamplesToAccount) : 0);
       const webGLMSecs = webGLMSecsInsideMainLoop + webGLMSecsOutsideMainLoop;
 
-      const setIntervalSection = this.sections[2];
-      const setTimeoutSection = this.sections[3];
       const totalCPUMsecs = totalRAFDt + setIntervalSection.accumulatedFrameTimeOutsideMainLoop(startX, numSamplesToAccount) + setTimeoutSection.accumulatedFrameTimeOutsideMainLoop(startX, numSamplesToAccount);
 
       // Update full FPS counter
