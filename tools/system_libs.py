@@ -59,19 +59,7 @@ def glob_in_path(path: str, glob_pattern: str, excludes: set[str] = set()): # ru
   return sorted(f for f in files if os.path.basename(f) not in excludes)
 
 
-def relpath_if_possible(path, start):
-  """Like os.path.relpath, but returns None when there is no relative path.
-
-  On Windows there is no relative path between two different drives (for
-  example, when EM_CACHE is on another drive than Emscripten itself).
-  """
-  try:
-    return os.path.relpath(path, start)
-  except ValueError:
-    return None
-
-
-def get_base_cflags(build_dir, force_object_files=False, preprocess=True):
+def get_base_cflags(force_object_files=False, preprocess=True):
   # Always build system libraries with debug information.  Non-debug builds
   # will ignore this at link time because we link with `-strip-debug`.
   flags = ['-g', '-sSTRICT', '-Werror']
@@ -90,12 +78,6 @@ def get_base_cflags(build_dir, force_object_files=False, preprocess=True):
 
   source_dir = utils.path_from_root()
   flags += [f'-ffile-prefix-map={source_dir}={DETERMINISTIC_PREFIX}']
-  # If there is no relative path from the build dir to the source dir (they are
-  # on different drives on Windows), the compiler never sees one, so no
-  # mapping for it is needed.
-  relative_source_dir = relpath_if_possible(source_dir, build_dir)
-  if relative_source_dir:
-    flags += [f'-ffile-prefix-map={relative_source_dir}={DETERMINISTIC_PREFIX}']
   flags += [f'-fdebug-compilation-dir={DETERMINISTIC_PREFIX}']
   return flags
 
@@ -492,10 +474,9 @@ class Library:
   def generate_ninja(self, build_dir, libname):
     ensure_sysroot()
     utils.safe_ensure_dirs(build_dir)
-    self.build_dir = build_dir
 
     cflags = self.get_cflags()
-    asflags = get_base_cflags(self.build_dir, preprocess=False)
+    asflags = get_base_cflags(preprocess=False)
     input_files = self.get_files()
     ninja_file = os.path.join(build_dir, 'build.ninja')
     create_ninja_file(input_files, ninja_file, libname, cflags, asflags=asflags, customize_build_flags=self.customize_build_cmd)
@@ -507,7 +488,6 @@ class Library:
     with the `cflags` returned by `self.get_cflags()`.
     """
     batch_inputs = get_env_bool('EMCC_BATCH_BUILD', '1')
-    self.build_dir = build_dir
     batches = {}
     commands = []
     objects = set()
@@ -524,7 +504,7 @@ class Library:
         # .s files are processed directly by the assembler.  In this case we can't pass
         # pre-processor flags such as `-I` and `-D` but we still want core flags such as
         # `-sMEMORY64`.
-        cmd += get_base_cflags(self.build_dir, preprocess=False)
+        cmd += get_base_cflags(preprocess=False)
       else:
         cmd += cflags
       cmd = self.customize_build_cmd(cmd, src)
@@ -544,11 +524,7 @@ class Library:
           o = os.path.join(build_dir, f'{object_basename}__{object_uuid}.o')
         commands.append(cmd + [src, '-o', o])
       elif batch_inputs:
-        # Use relative paths to reduce the length of the command line.
-        # This allows to avoid switching to a response file as often.
-        # Keep the absolute path when there is no relative one (different
-        # drives on Windows).
-        src = utils.normalize_path(relpath_if_possible(src, build_dir) or src)
+        src = utils.normalize_path(src)
         batches.setdefault(tuple(cmd), []).append(src)
       else:
         commands.append(cmd + [src, '-o', o])
@@ -566,10 +542,10 @@ class Library:
         for i in range(0, len(srcs), chunk_size):
           chunk_srcs = srcs[i:i + chunk_size]
           commands.append(building.get_command_with_possible_response_file(cmd + chunk_srcs))
-      # We need to run all these commands with cwd=build_dir because we used relative paths above
+      # Batch compile invocations omit `-o` and write object files to the working directory.
       run_build_commands(commands, num_inputs=len(objects), cwd=build_dir)
     else:
-      # No need to set cwd here, since all inputs are absolute paths.
+      # Non-batch commands pass `-o` explicitly, so no need to set cwd.
       run_build_commands(commands, num_inputs=len(objects))
     return objects
 
@@ -617,7 +593,7 @@ class Library:
     Override and add any flags as needed to handle new variations.
     """
     cflags = self._inherit_list('cflags')
-    cflags += get_base_cflags(self.build_dir, force_object_files=self.force_object_files)
+    cflags += get_base_cflags(force_object_files=self.force_object_files)
 
     if self.includes:
       cflags += ['-I' + utils.path_from_root(i) for i in self._inherit_list('includes')]
