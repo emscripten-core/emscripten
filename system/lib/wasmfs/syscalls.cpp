@@ -1439,13 +1439,8 @@ int __syscall_pipe2(int fd[2], int flags) {
   return 0;
 }
 
-// Compute revents for every fd and return how many are ready. If `waiter` is
-// non-null, also register it in the wait queue of each pollable file.
-static int doPoll(struct pollfd* fds,
-                  nfds_t nfds,
-                  PollWaiter* waiter,
-                  std::vector<std::shared_ptr<OpenFileState>>& files,
-                  std::vector<WaitRegistration>& regs) {
+// Compute revents for every fd and return how many are ready.
+static int doPoll(struct pollfd* fds, nfds_t nfds) {
   auto fileTable = wasmFS.getFileTable().locked();
 
   // Process the list of FDs and compute their revents masks. Count the number
@@ -1465,13 +1460,6 @@ static int doPoll(struct pollfd* fds,
     if (openFile) {
       auto flags = openFile->locked().getFlags();
       auto file = openFile->locked().getFile();
-      if (waiter) {
-        if (auto* queue = file->getWaitQueue()) {
-          // Keep the file, and so its queue, alive while registered.
-          files.push_back(openFile);
-          regs.emplace_back(*queue, *waiter);
-        }
-      }
       // POLLERR and POLLHUP are reported whether or not they were requested.
       mask = file->locked().poll(flags) & (pollfd->events | POLLERR | POLLHUP);
     }
@@ -1484,16 +1472,9 @@ static int doPoll(struct pollfd* fds,
 }
 
 int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
-  PollWaiter waiter;
-  std::vector<std::shared_ptr<OpenFileState>> files;
-  std::vector<WaitRegistration> regs;
-
   if (timeout == 0) {
-    return doPoll(fds, nfds, nullptr, files, regs);
+    return doPoll(fds, nfds);
   }
-
-  files.reserve(nfds);
-  regs.reserve(nfds);
 
   PollWaiter::Deadline deadline;
   if (timeout > 0) {
@@ -1501,14 +1482,40 @@ int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
       std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
   }
 
-  // The first scan registers the waiter; later ones only recompute.
-  int nonzero = doPoll(fds, nfds, &waiter, files, regs);
-  bool timedOut = false;
-  while (!nonzero && !timedOut) {
-    timedOut = !waiter.wait(deadline);
-    nonzero = doPoll(fds, nfds, nullptr, files, regs);
+  PollWaiter waiter;
+  std::vector<std::shared_ptr<OpenFileState>> files;
+  std::vector<WaitRegistration> regs;
+  files.reserve(nfds);
+  regs.reserve(nfds);
+
+  // Registration before first iteration
+  {
+    auto fileTable = wasmFS.getFileTable().locked();
+    for (nfds_t i = 0; i < nfds; i++) {
+      auto fd = fds[i].fd;
+      if (fd < 0) {
+        continue;
+      }
+      auto openFile = fileTable.getEntry(fd);
+      if (!openFile) {
+        continue;
+      }
+      auto file = openFile->locked().getFile();
+      if (auto* queue = file->getWaitQueue()) {
+        files.push_back(openFile);
+        regs.emplace_back(*queue, waiter);
+      }
+    }
   }
-  return nonzero;
+
+  bool timedOut = false;
+  for (;;) {
+    int nonzero = doPoll(fds, nfds);
+    if (nonzero || timedOut) {
+      return nonzero;
+    }
+    timedOut = !waiter.wait(deadline);
+  }
 }
 
 // libc routes zero-timeout poll() calls here (see musl's poll.c).
