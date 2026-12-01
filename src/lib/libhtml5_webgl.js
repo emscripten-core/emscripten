@@ -224,6 +224,9 @@ var LibraryHtml5WebGL = {
     // parent thread, perform the swap on behalf of the user.
     registerPreMainLoop(() => {
       if (GL.currentContext && GL.currentContextIsProxied) {
+        // For a proxied context, GL.currentContext is not a JS context object
+        // but the WebGLContextHandle pointer (see webgl1.c), whose first field
+        // is the explicitSwapControl flag.
         var explicitSwapControl = {{{ makeGetValue('GL.currentContext', 0, 'i8') }}};
         if (!explicitSwapControl) _emscripten_webgl_commit_frame();
       }
