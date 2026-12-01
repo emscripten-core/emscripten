@@ -2685,7 +2685,7 @@ def map_to_js_libs(library_name):
     'GL': ['libwebgl.js', 'libhtml5_webgl.js'],
     'webgl.js': ['libwebgl.js', 'libhtml5_webgl.js'],
     'GLESv2': ['libwebgl.js'],
-    # N.b. there is no GLESv3 to link to (note [f] in https://www.khronos.org/registry/implementers_guide.html)
+    # N.b. there is no GLESv3 to link to (note [f] in https://registry.khronos.org/implementers_guide.html)
     'GLEW': ['libglew.js'],
     'glfw': ['libglfw.js'],
     'glfw3': ['libglfw.js'],
