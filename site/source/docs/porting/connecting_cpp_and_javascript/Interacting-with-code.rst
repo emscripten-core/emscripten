@@ -772,9 +772,15 @@ Environment variables
 =====================
 
 Sometimes compiled code needs to access environment variables (for instance,
-in C, by calling the ``getenv()`` function). Emscripten-generated JavaScript
-cannot access the computer's environment variables directly, so a
-"virtualised" environment is provided.
+in C, by calling the ``getenv()`` function). By default, Emscripten-generated
+JavaScript does not expose the computer's environment variables to the
+compiled code, and instead a "virtualised" environment is provided.
+
+When running under Node.js, the host environment variables (``process.env``)
+can be exposed to the compiled code by linking with
+:ref:`-sNODE_HOST_ENV <node_host_env>`. This setting is enabled by default
+when building with :ref:`-sNODERAWFS <noderawfs>`. Any values set in ``ENV``
+(see below) are applied on top of the host environment.
 
 The JavaScript object ``ENV`` contains the virtualised environment variables,
 and by modifying it you can pass variables to your compiled code. Care must
