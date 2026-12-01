@@ -39,7 +39,7 @@ See docs/process.md for more on how version tagging works.
   are now moved correctly into `-sLEGACY_GL_EMULATION` mode. In GLES and WebGL,
   use the correct API functions `glClearDepthf()` and `glDepthRangef()` instead.
   (#28379)
-- mimalloc was updated to 3.7.1. (#28399)
+- mimalloc was updated to 3.7.2. (#28399, #28469)
 - The `--emrun` linker flag can again be used together with `-sEXIT_RUNTIME=0`,
   which was made an error in 3.1.74. `--emrun` still enables `EXIT_RUNTIME` by
   default, but if it is explicitly disabled, the runtime is now kept alive
