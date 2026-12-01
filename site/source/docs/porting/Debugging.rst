@@ -246,9 +246,9 @@ Some important settings are:
 
 
 
-A number of other useful debug settings are defined in `src/settings.js
-<https://github.com/emscripten-core/emscripten/blob/main/src/settings.js>`_. For
-more information, search that file for the keywords "check" and "debug".
+A number of other useful debug settings are documented in
+:ref:`settings-reference`. For more information, search that page for the
+keywords "check" and "debug".
 
 
 .. _debugging-profiling:
