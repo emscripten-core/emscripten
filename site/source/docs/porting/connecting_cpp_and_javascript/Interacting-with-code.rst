@@ -93,15 +93,20 @@ following JavaScript::
 
 The first parameter is the name of the function to be wrapped, the second is
 the return type of the function (or a JavaScript `null` value if there isn't one), and the third is an array of parameter
-types (which may be omitted if there are no parameters). The types are
-"number" (for a JavaScript number corresponding to a C integer, float, or general
-pointer), "string" (for a JavaScript string that corresponds to a C ``char*`` that represents a string),
-"array" (for a JavaScript array or typed array that corresponds to a C array; for typed arrays, it must be a Uint8Array or Int8Array),
-"boolean" (for a C ``bool``; a return value is converted to a JavaScript ``true``/``false``) or
-"pointer" (for a C pointer; unlike "number", this lets pointers be passed and returned as
-JavaScript numbers when building for wasm64 with ``-m64``, where they are BigInts
-at the Wasm boundary, and returns pointers as unsigned numbers when more than 2GB of memory
-can be addressed).
+types (which may be omitted if there are no parameters). The types are:
+
+- ``"number"``: a JavaScript number corresponding to a C integer, float, or
+  general pointer.
+- ``"string"``: a JavaScript string that corresponds to a C ``char*`` that
+  represents a string.
+- ``"array"``: a JavaScript array or typed array that corresponds to a C array.
+  For typed arrays, it must be a ``Uint8Array`` or ``Int8Array``.
+- ``"boolean"``: a C ``bool``. A return value is converted to a JavaScript
+  ``true``/``false``.
+- ``"pointer"``: a C pointer. Unlike ``"number"``, this lets pointers be passed
+  and returned as JavaScript numbers when building for wasm64 with ``-m64``,
+  where they are BigInts at the Wasm boundary, and returns pointers as unsigned
+  numbers when more than 2GB of memory can be addressed.
 
 You can run this yourself by first opening the generated page
 **function.html** in a web browser (nothing will happen on page
