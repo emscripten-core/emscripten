@@ -797,7 +797,9 @@ function getWasmImports() {
 
 #if MAIN_MODULE
 #if PTHREADS
-    initFunctionsInTableMap(origExports);
+    if (!ENVIRONMENT_IS_PTHREAD) {
+      initMainModuleExportSlots(origExports);
+    }
 #endif
     updateGOT(origExports);
 #endif

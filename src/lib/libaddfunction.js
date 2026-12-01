@@ -134,7 +134,25 @@ addToLibrary({
     // First, create the map if this is the first use.
     if (!functionsInTableMap) {
       functionsInTableMap = new WeakMap();
-      updateTableMap(0, {{{ from64Expr('wasmTable.length') }}});
+#if MAIN_MODULE && PTHREADS
+      if (ENVIRONMENT_IS_PTHREAD) {
+        // Walking the whole table creates a JS function object for every
+        // entry, which the worker would then keep for its lifetime.  The
+        // dynamic linker only looks up the main module's exported functions,
+        // so start with just their slots, as recorded by the main thread (see
+        // initMainModuleExportSlots).  Side modules add their own slots when
+        // they are loaded.
+#if ASSERTIONS
+        assert(mainModuleExportSlots);
+#endif
+        for (var slot of mainModuleExportSlots) {
+          functionsInTableMap.set(getWasmTableEntry(slot), slot);
+        }
+      } else
+#endif
+      {
+        updateTableMap(0, {{{ from64Expr('wasmTable.length') }}});
+      }
     }
     return functionsInTableMap.get(func) || 0;
   },
