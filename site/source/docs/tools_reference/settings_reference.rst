@@ -252,7 +252,7 @@ ALLOW_MEMORY_GROWTH
 If false, we abort with an error if we try to allocate more memory than
 we can (INITIAL_MEMORY). If true, we will grow the memory arrays at
 runtime, seamlessly and dynamically.
-See https://code.google.com/p/v8/issues/detail?id=3907 regarding
+See https://crbug.com/v8/3907 regarding
 memory growth performance in chrome.
 Note that growing memory means we replace the JS typed array views, as
 once created they cannot be resized. (In wasm we can grow the Memory, but
@@ -884,7 +884,7 @@ LEGACY_GL_EMULATION
 
 Includes code to emulate various desktop GL features. Incomplete but useful
 in some cases, see
-http://kripken.github.io/emscripten-site/docs/porting/multimedia_and_graphics/OpenGL-support.html
+https://emscripten.org/docs/porting/multimedia_and_graphics/OpenGL-support.html
 
 Default value: false
 

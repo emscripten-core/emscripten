@@ -17,7 +17,7 @@
  *    site/build/text/docs/api_reference/emscripten.h.txt
  * You can also build docs locally as HTML or other formats in site/
  * An online HTML version (which may be of a different version of Emscripten)
- *    is up at http://kripken.github.io/emscripten-site/docs/api_reference/emscripten.h.html
+ *    is up at https://emscripten.org/docs/api_reference/emscripten.h.html
  */
 
 #include "em_asm.h"
