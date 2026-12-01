@@ -338,9 +338,6 @@ See the :c:macro:`emscripten.h docs <EM_ASM_>` for more details.
    - See how ``{`` and ``}`` are used here to enclose the code. This is
      necessary to differentiate the code from the arguments passed later,
      which are the input values (this is how C macros work).
-   - JavaScript string literals inside :c:macro:`EM_ASM` code may use either
-     single quotes (``'``) or double quotes (``"``). See
-     `test/core/test_em_asm_2.cpp`_ for examples of both forms.
    - clang-format may clobber Javascript constructions, such as ``=>``
      turning to ``= >``. To avoid this, add to your ``.clang-format``:
      ``WhitespaceSensitiveMacros: ['EM_ASM', 'EM_JS', 'EM_ASM_INT', 'EM_ASM_DOUBLE', 'EM_ASM_PTR', 'MAIN_THREAD_EM_ASM', 'MAIN_THREAD_EM_ASM_INT', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_ASYNC_EM_ASM']``.
@@ -852,7 +849,6 @@ you can give it a try. See `Emnapi documentation`_ for more details.
 .. _test/test_other.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_other.py
 .. _test/core/test_utf.c: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.c
 .. _test/core/test_getValue_setValue.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_getValue_setValue.cpp
-.. _test/core/test_em_asm_2.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_em_asm_2.cpp
 .. _test/test_core.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_core.py
 .. _Box2D: https://github.com/kripken/box2d.js/#box2djs
 .. _Bullet: https://github.com/kripken/ammo.js/#ammojs
