@@ -94,8 +94,7 @@ The first parameter is the name of the function to be wrapped, the second is
 the return type of the function (or a JavaScript `null` value if there isn't one), and the third is an array of parameter
 types (which may be omitted if there are no parameters). The types are:
 
-- ``"number"``: a JavaScript number corresponding to a C integer, float, or
-  general pointer.
+- ``"number"``: a JavaScript number corresponding to a C integer or float.
 - ``"string"``: a JavaScript string that corresponds to a C ``char*`` that
   represents a string.
 - ``"array"``: a JavaScript array or typed array that corresponds to a C array.
