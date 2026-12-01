@@ -95,8 +95,13 @@ The first parameter is the name of the function to be wrapped, the second is
 the return type of the function (or a JavaScript `null` value if there isn't one), and the third is an array of parameter
 types (which may be omitted if there are no parameters). The types are
 "number" (for a JavaScript number corresponding to a C integer, float, or general
-pointer), "string" (for a JavaScript string that corresponds to a C ``char*`` that represents a string) or
-"array" (for a JavaScript array or typed array that corresponds to a C array; for typed arrays, it must be a Uint8Array or Int8Array).
+pointer), "string" (for a JavaScript string that corresponds to a C ``char*`` that represents a string),
+"array" (for a JavaScript array or typed array that corresponds to a C array; for typed arrays, it must be a Uint8Array or Int8Array),
+"boolean" (for a C ``bool``; a return value is converted to a JavaScript ``true``/``false``) or
+"pointer" (for a C pointer; unlike "number", this lets pointers be passed and returned as
+JavaScript numbers when building for wasm64 with ``-m64``, where they are BigInts
+at the Wasm boundary, and returns pointers as unsigned numbers when more than 2GB of memory
+can be addressed).
 
 You can run this yourself by first opening the generated page
 **function.html** in a web browser (nothing will happen on page
@@ -599,6 +604,32 @@ See the `lib*.js`_ files for other examples.
    - A library symbol can use ``__force: true`` to be included even when it is
      not referenced, and ``__export: true`` to be exported when included. Use
      both decorators to unconditionally include and export a symbol.
+   - Other decorators that can be attached to a library symbol ``foo`` include:
+
+     - ``foo__sig: 'iip'``: the Wasm function signature of the symbol (see
+       :ref:`interacting-with-code-function-signatures`). Required for some
+       features, such as ``__i53abi``, ``__async`` variants and dynamic linking.
+     - ``foo__proxy: 'sync'``: in multithreaded builds, proxy calls of the
+       function to the main browser thread. The value can be ``'sync'``,
+       ``'async'`` or ``'none'`` (see :doc:`../pthreads`).
+     - ``foo__async: 'auto'``: marks the function as asynchronous, i.e. it may
+       return a Promise that Asyncify/JSPI will wait on (see
+       :ref:`marking_async_functions`).
+     - ``foo__docs: '/** ... */'``: a JSDoc comment emitted before the
+       symbol, used e.g. by Closure Compiler and for TypeScript definition
+       generation with ``--emit-tsd``.
+     - ``$foo__internal: true``: marks the symbol as an internal helper of the
+       system libraries. User libraries that depend on such symbols get a
+       warning, since they are not a stable API.
+     - ``foo__noleakcheck: true``: in ASan/LSan builds, memory allocated while
+       the function is running is not reported as leaked.
+     - ``$foo__const: true``: emit a non-function symbol as a JavaScript
+       ``const`` instead of a ``var``. A plain string value is emitted as a
+       string literal; prefix it with ``=`` to emit it as a JavaScript
+       expression instead.
+
+     See `src/utility.mjs`_ for the full list of supported decorators, and
+     `src/jsifier.mjs`_ for how they are processed.
 
 
 .. _interacting-with-code-call-function-pointers-from-c:
@@ -642,6 +673,7 @@ function, and remaining characters are for parameter types.
    - ``'f'``: 32-bit float type
    - ``'d'``: 64-bit float type
    - ``'p'``: pointer (32-bit, or 64-bit when building for wasm64 with ``-m64``)
+   - ``'e'``: externref (an opaque JavaScript value, ``__externref_t`` in C)
 
 For example, if you add a function that takes an integer and does not return
 anything, the signature is ``'vi'``.
@@ -853,6 +885,8 @@ you can give it a try. See `Emnapi documentation`_ for more details.
 
 .. _core JS library: https://github.com/emscripten-core/emscripten/blob/main/src/lib/
 .. _libcore.js: https://github.com/emscripten-core/emscripten/blob/main/src/lib/libcore.js
+.. _src/utility.mjs: https://github.com/emscripten-core/emscripten/blob/main/src/utility.mjs
+.. _src/jsifier.mjs: https://github.com/emscripten-core/emscripten/blob/main/src/jsifier.mjs
 .. _test_jslib: https://github.com/emscripten-core/emscripten/blob/7.0.1/test/test_core.py#L6472
 .. _tools/system_libs.py: https://github.com/emscripten-core/emscripten/blob/main/tools/system_libs.py
 .. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
