@@ -27,9 +27,9 @@ These current set of static constructors in system libraries and their prioritie
 - 100: `__emscripten_environ_constructor` ([libc/musl/src/env/__environ.c][__environ.c])
 - 100: `WasmFS wasmFS` ([wasmfs/wasmfs.cpp][wasmfs.cpp])
 
-Priorities 0 - 100 are reserved for system libraries and user-level
-constructors should all run at 101 and above (for example libc++ initializes
-its standard I/O streams at priority 101).
+Priorities 0 - 100 are reserved for system libraries. User-level constructors
+should all run at 101 and above (for example libc++ initializes its standard
+I/O streams at priority 101).
 
 [stack_limits.S]: https://github.com/emscripten-core/emscripten/blob/main/system/lib/libemcc/stack_limits.S
 [emmalloc.c]: https://github.com/emscripten-core/emscripten/blob/main/system/lib/emmalloc.c
