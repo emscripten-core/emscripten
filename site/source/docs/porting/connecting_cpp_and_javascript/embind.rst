@@ -783,7 +783,7 @@ the appropriate signature.
         void foo(float f) const;
     };
 
-    EMSCRIPTEN_BINDING(overloads) {
+    EMSCRIPTEN_BINDINGS(overloads) {
         class_<HasOverloadedMethods>("HasOverloadedMethods")
             .function("foo", select_overload<void()>(&HasOverloadedMethods::foo))
             .function("foo_int", select_overload<void(int)>(&HasOverloadedMethods::foo))
