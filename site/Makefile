@@ -4,7 +4,7 @@
 # You can set these variables from the command line.
 SPHINXOPTS    = -W
 SPHINXBUILD   = sphinx-build
-SPHINXVERSION = 7.4.7
+SPHINXVERSION = 8.1.3
 PAPER         =
 BUILDDIR      = build
 

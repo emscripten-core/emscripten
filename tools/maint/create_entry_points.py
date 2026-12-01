@@ -35,7 +35,6 @@ emconfigure
 emmake
 emranlib
 emrun
-emscons
 emsize
 emprofile
 emdwp

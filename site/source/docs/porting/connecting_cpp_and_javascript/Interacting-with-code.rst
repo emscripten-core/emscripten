@@ -40,9 +40,9 @@ to more detailed information.
    related manners, see the :ref:`file-system-overview`.
 
 .. note:: Before you can call your code, the runtime environment may need
-   to load a memory initialization file, preload files, or
-   do other asynchronous operations depending on optimization
-   and build settings.
+   to asynchronously load and compile the WebAssembly module, preload
+   files, or do other asynchronous operations depending on build
+   settings.
    See :ref:`faq-when-safe-to-call-compiled-functions` in the FAQ.
 
 
@@ -147,17 +147,20 @@ parameters to pass to the function:
        Exporting functions allows you to continue to access them using the
        original name through the global ``Module`` object.
 
-   - The compiler will remove code it does not see is used, to improve code
-     size. If you use ``ccall`` in a place it sees, like code in a ``--pre-js``
-     or ``--post-js``, it will just work. If you use it in a place the compiler
-     didn't see, like another script tag on the HTML or in the JS console like
-     we did in this tutorial, then because of optimizations
-     and minification you should export ccall from the runtime, using
-     ``EXPORTED_RUNTIME_METHODS``, for example using
-     ``-sEXPORTED_RUNTIME_METHODS=ccall,cwrap``,
-     and call it on ``Module`` (which contains
-     everything exported, in a safe way that is not influenced by minification
-     or optimizations).
+   - ``ccall`` and ``cwrap`` are JS library functions, and are not included in
+     the output by default. Code in a ``--pre-js`` or ``--post-js`` file does
+     not automatically pull in library functions that it references, so even
+     there you need to include them explicitly:
+
+     - If you call ``ccall`` from code outside of the compiled output, like
+       another script tag on the HTML page or the JS console as in this
+       tutorial, export it from the runtime using ``EXPORTED_RUNTIME_METHODS``,
+       for example ``-sEXPORTED_RUNTIME_METHODS=ccall,cwrap``, and call it on
+       ``Module`` (which contains everything exported, in a safe way that is
+       not influenced by minification or optimizations).
+     - If you only call ``ccall`` from a ``--pre-js`` or ``--post-js`` file,
+       you can instead include it without exporting it, using
+       ``-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE='$ccall'``.
 
 
 Interacting with an API written in C/C++ from NodeJS
@@ -331,17 +334,13 @@ See the :c:macro:`emscripten.h docs <EM_ASM_>` for more details.
      or pointer type using the appropriate macro :c:macro:`EM_ASM_INT`,
      :c:macro:`EM_ASM_DOUBLE` or :c:macro:`EM_ASM_PTR`.
      (:c:macro:`EM_ASM_PTR` is the same as :c:macro:`EM_ASM_INT` unless
-     ``MEMORY64`` is used, so is mostly needed in code that wants to be
-     compatible with ``MEMORY64``).
+     building for wasm64 (``-m64``), so is mostly needed in code that wants
+     to be compatible with wasm64).
    - The input values appear as ``$0``, ``$1``, etc.
    - ``return`` is used to provide the value sent from JavaScript back to C.
    - See how ``{`` and ``}`` are used here to enclose the code. This is
      necessary to differentiate the code from the arguments passed later,
      which are the input values (this is how C macros work).
-   - When using the :c:macro:`EM_ASM` macro, ensure that you only use
-     single quotes('). Double quotes(") will cause a syntax error that
-     is not detected by the compiler and is only shown when looking at
-     a JavaScript console while running the offending code.
    - clang-format may clobber Javascript constructions, such as ``=>``
      turning to ``= >``. To avoid this, add to your ``.clang-format``:
      ``WhitespaceSensitiveMacros: ['EM_ASM', 'EM_JS', 'EM_ASM_INT', 'EM_ASM_DOUBLE', 'EM_ASM_PTR', 'MAIN_THREAD_EM_ASM', 'MAIN_THREAD_EM_ASM_INT', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_ASYNC_EM_ASM']``.
@@ -391,7 +390,7 @@ As a simple example, consider the case where you have some C code like this:
       }
 
 Then you can implement ``my_js`` in JavaScript by simply adding the
-implementation to **library.js** (or your own file). Like our other
+implementation to `libcore.js`_ (or your own file). Like our other
 examples of calling JavaScript from C, the example below just creates
 a dialog box using a simple ``alert()`` function.
 
@@ -580,7 +579,7 @@ a function,
    });
 
 
-See the `library_*.js`_ files for other examples.
+See the `lib*.js`_ files for other examples.
 
 .. note::
 
@@ -612,10 +611,15 @@ function pointer. Passing that integer to C code then lets it call that value
 as a function pointer, and the JavaScript function you sent to ``addFunction``
 will be called.
 
-See `test_add_function in test/test_core.py`_ for an example.
+See `test/interop/test_add_function.cpp`_ (run by ``test_add_js_function`` in
+`test/test_other.py`_) for an example.
 
 You should build with ``-sALLOW_TABLE_GROWTH`` to allow new functions to be
 added to the table. Otherwise by default the table has a fixed size.
+
+``addFunction`` is not supported in multi-threaded programs. Each thread has
+its own table, so the function pointer is only valid in the thread that called
+``addFunction``.
 
 When using ``addFunction`` with a JavaScript function, you need to provide
 an additional second argument, a Wasm function signature string, explained
@@ -637,15 +641,15 @@ function, and remaining characters are for parameter types.
    - ``'j'``: 64-bit integer type (see note below)
    - ``'f'``: 32-bit float type
    - ``'d'``: 64-bit float type
-   - ``'p'``: 32-bit or 64-bit pointer (MEMORY64)
+   - ``'p'``: pointer (32-bit, or 64-bit when building for wasm64 with ``-m64``)
 
 For example, if you add a function that takes an integer and does not return
 anything, the signature is ``'vi'``.
 
 When ``'j'`` is used there are several ways in which the parameter value will
-be passed to JavaScript. By default, the value will either be passed as a
-single BigInt or a pair of JavaScript numbers (double) depending on whether
-the ``WASM_BIGINT`` settings is enabled. In addition, if you only require 53
+be passed to JavaScript. By default, the value will be passed as a single
+BigInt (or as a pair of JavaScript numbers (double) when BigInt integration is
+not available, i.e. when building with ``-sWASM=0``). In addition, if you only require 53
 bits of precision you can add the ``__i53abi`` decorator, which will ignore
 the upper bits and the value will be received as a single JavaScript number
 (double).  It cannot be used with ``addFunction``.  Here is an example of a
@@ -662,9 +666,9 @@ a 53 bit (double) and returns an integer error code:
   _set_file_size__sig: 'iij',    // Function signature
   _set_file_size: function(handle, size) { ... return error; }
     
-Using ``-sWASM_BIGINT`` when linking is an alternative method of handling
-64-bit types in libraries.  ```Number()``` may be needed on the JavaScript
-side to convert it to a usable value.  See `settings reference <https://emscripten.org/docs/tools_reference/settings_reference.html?highlight=environment#wasm-bigint>`_.
+Without the ``__i53abi`` decorator, 64-bit values are received as BigInt
+(see the :ref:`WASM_BIGINT setting <wasm_bigint>`), and ```Number()``` may be
+needed on the JavaScript side to convert it to a usable value.
 
 
 .. _interacting-with-code-access-memory:
@@ -679,7 +683,8 @@ LLVM IR type, one of ``i8``, ``i16``, ``i32``, ``i64``, ``float``,
 ``double`` or a pointer type like ``i8*`` (or just ``*``).
 
 There are examples of these functions being used in the tests — see
-`test/core/test_utf.in`_ and `test/test_core.py`_.
+`test/core/test_utf.c`_ and `test/core/test_getValue_setValue.cpp`_ (run by
+``test_utf`` and ``test_getValue_setValue`` in `test/test_core.py`_).
 
 .. note:: This is a lower-level operation than :js:func:`ccall` and
    :js:func:`cwrap` — we *do* need to care what specific type (e.g.
@@ -839,12 +844,15 @@ or compile the same binding code to both Node.js native addon and WebAssembly,
 you can give it a try. See `Emnapi documentation`_ for more details.
 
 .. _core JS library: https://github.com/emscripten-core/emscripten/blob/main/src/lib/
+.. _libcore.js: https://github.com/emscripten-core/emscripten/blob/main/src/lib/libcore.js
 .. _test_jslib: https://github.com/emscripten-core/emscripten/blob/4.0.9/test/test_core.py#L6261
 .. _tools/system_libs.py: https://github.com/emscripten-core/emscripten/blob/main/tools/system_libs.py
-.. _library_\*.js: https://github.com/emscripten-core/emscripten/tree/main/src
-.. _test_add_function in test/test_core.py: https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L6237
-.. _test/core/test_utf.in: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.in
-.. _test/test_core.py: https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L4597
+.. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
+.. _test/interop/test_add_function.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/interop/test_add_function.cpp
+.. _test/test_other.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_other.py
+.. _test/core/test_utf.c: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.c
+.. _test/core/test_getValue_setValue.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_getValue_setValue.cpp
+.. _test/test_core.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_core.py
 .. _Box2D: https://github.com/kripken/box2d.js/#box2djs
 .. _Bullet: https://github.com/kripken/ammo.js/#ammojs
 .. _clang-format off: https://clang.llvm.org/docs/ClangFormatStyleOptions.html#disabling-formatting-on-a-piece-of-code

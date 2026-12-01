@@ -25,10 +25,13 @@ lint.select = [
   "COM",
   "E",
   "F",
+  "FLY",
   "I",
+  "ISC",
   "PERF",
   "PIE",
   "PL",
+  "RSE",
   "UP",
   "W",
   "RUF",
@@ -109,7 +112,6 @@ third_party/ |
 conf\.py |
 emrun\.py |
 site/source/_themes/ |
-tools/scons/site_scons/site_tools/emscripten/__init__\.py |
 tools/maint/create_dom_pk_codes.py |
 site/source/get_wiki\.py |
 test/parse_benchmark_output\.py
@@ -127,7 +129,7 @@ module = [
 ignore_errors = true
 
 [[tool.mypy.overrides]]
-module = ["psutil", "win32con", "win32gui", "win32process"]
+module = ["psutil", "win32api", "win32com.*", "win32con", "win32gui", "win32process"]
 ignore_missing_imports = true
 
 [tool.deadcode]

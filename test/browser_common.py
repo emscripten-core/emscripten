@@ -26,7 +26,6 @@ from common import (
   TEST_ROOT,
   RunnerCore,
   compiler_for,
-  copy_asset,
   create_file,
   errlog,
   force_delete_dir,
@@ -36,6 +35,7 @@ from common import (
   test_file,
 )
 
+import emrun
 from tools import feature_matrix, utils
 from tools.feature_matrix import OLDEST_SUPPORTED_FIREFOX, UNSUPPORTED
 from tools.utils import LINUX, MACOS, WINDOWS, exit_with_error, memoize, path_from_root, read_binary
@@ -81,7 +81,7 @@ EMTEST_COS_EXTENSION_PATH = os.getenv('EMTEST_COS_EXTENSION_PATH', '')
 # 1: Restart a fresh browser instance for every browser test.
 # 2,3,...: Restart a fresh browser instance after given number of tests have been run in it.
 # Helps with e.g. https://bugzil.la/1992558
-EMTEST_RESTART_BROWSER_EVERY_N_TESTS = int(os.getenv('EMTEST_RESTART_BROWSER_EVERY_N_TESTS', '0'))
+EMTEST_RESTART_BROWSER_EVERY_N_TESTS = os.getenv('EMTEST_RESTART_BROWSER_EVERY_N_TESTS')
 
 DEFAULT_BROWSER_DATA_DIR = path_from_root('out/browser-profile')
 
@@ -164,7 +164,7 @@ def find_browser_test_file(filename):
 def get_safari_version():
   if not is_safari():
     return UNSUPPORTED
-  plist_path = os.path.join(EMTEST_BROWSER.strip(), 'Contents', 'version.plist')
+  plist_path = os.path.join(shlex.split(EMTEST_BROWSER)[0], 'Contents', 'version.plist')
   version_str = plistlib.load(open(plist_path, 'rb')).get('CFBundleShortVersionString')
   # Split into parts (major.minor.patch)
   parts = (version_str.split('.') + ['0', '0', '0'])[:3]
@@ -220,6 +220,20 @@ def get_chrome_version():
   return int(re.search(r'\b(\d+)\.', version).group(1))
 
 
+@memoize
+def restart_browser_every_n_tests():
+  """Returns after how many tests to restart the browser, or 0 for never."""
+  if EMTEST_RESTART_BROWSER_EVERY_N_TESTS is not None:
+    return int(EMTEST_RESTART_BROWSER_EVERY_N_TESTS)
+  # Chrome 121-125 leak each page that runs a script file in an <iframe>.
+  # The leak is in the "local compile hints" experiment, which Chrome for
+  # Testing enables only on Windows. It was fixed in Chrome 126 by
+  # https://chromium-review.googlesource.com/c/chromium/src/+/5490233
+  if WINDOWS and is_chrome() and 121 <= get_chrome_version() < 126:
+    return 30
+  return 0
+
+
 def browser_should_skip_feature(skip_env_var, feature):
   # If an env. var. EMTEST_LACKS_x to skip the given test is set (to either
   # value 0 or 1), don't bother checking if current browser supports the feature
@@ -239,7 +253,7 @@ def browser_should_skip_feature(skip_env_var, feature):
   # Otherwise EMTEST_AUTOSKIP=1 or EMTEST_AUTOSKIP is not set: check whether
   # the current browser supports the test or not.
   min_required = feature_matrix.min_browser_versions[feature]
-  not_supported = get_firefox_version() < min_required['firefox'] or get_safari_version() < min_required['safari']
+  not_supported = get_chrome_version() < min_required['chrome'] or get_firefox_version() < min_required['firefox'] or get_safari_version() < min_required['safari']
 
   # Current browser does not support the test, and EMTEST_AUTOSKIP is not set?
   # Then error out to have end user decide what to do in this situation.
@@ -254,10 +268,17 @@ def browser_should_skip_feature(skip_env_var, feature):
 class ChromeConfig:
   data_dir_flag = '--user-data-dir='
   default_flags = (
-    # --no-sandbox because we are running as root and chrome requires
+    '--no-first-run -start-maximized --enable-features=JavaScriptSourcePhaseImports',
+    # --no-sandbox because CircleCI is running as root and chrome requires
     # this flag for now: https://crbug.com/638180
-    '--no-first-run -start-maximized --no-sandbox --enable-unsafe-swiftshader --use-gl=swiftshader --enable-features=JavaScriptSourcePhaseImports',
+    # In CircleCI, render WebGL with the SwiftShader
+    # software renderer, since the runners might not have a GPU.
+    *(('--no-sandbox --enable-unsafe-swiftshader --use-gl=swiftshader',) if utils.get_env_bool('CIRCLECI') else ()),
     '--enable-experimental-webassembly-features',
+    # Expose the WebGL extensions that are still in draft status, e.g.
+    # WEBGL_draw_instanced_base_vertex_base_instance, so that the tests of them
+    # are run.
+    '--enable-webgl-draft-extensions',
     '--enable-blink-features=AudioWorkletSharedPort',
     # The runners lack sound hardware so fallback to a dummy device (and
     # bypass the user gesture so audio tests work without interaction)
@@ -268,14 +289,45 @@ class ChromeConfig:
     '--disable-background-networking',
     # Disable native password pop-ups
     '--password-store=basic',
+    # On macOS, do not read the key for encrypting cookies from the keychain of
+    # the user. That would pop up an interactive macOS prompt that asks for
+    # permission to access the keychain, and the browser hangs without loading
+    # any pages until the prompt is answered.
+    '--use-mock-keychain',
     # Send console messages to browser stderr
     '--enable-logging=stderr',
+    # Disabled Chrome features.
+    # - MediaRouter, DialMediaRouteProvider: Do not search the local network for
+    #   Cast devices. On macOS that search can pop up an interactive OS prompt
+    #   "Allow Google Chrome for Testing to find devices on local networks?".
+    # - CalculateNativeWinOcclusion: On Windows, do not track at all whether a
+    #   window is covered by the windows of other applications. Only needed
+    #   for non-headless runs, like the flags in the group below.
+    '--disable-features=MediaRouter,DialMediaRouteProvider,CalculateNativeWinOcclusion',
+
+    # The flags below are only needed for non-headless runs. In headless mode
+    # (EMTEST_HEADLESS=1) the browser has no windows on the desktop that other
+    # windows could cover.
+    #
+    # Keep running timers and requestAnimationFrame() at full rate in windows
+    # that are covered by another window. When tests run in parallel, each
+    # browser instance has its own window, and all but the topmost one of them
+    # are occluded.
+    '--disable-backgrounding-occluded-windows',
+    # Likewise, do not throttle timers in pages that are in the background, and
+    # do not lower the priority of their renderer processes.
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
   )
   headless_flags = '--headless=new --window-size=1024,768'
 
   @staticmethod
   def configure(data_dir):
     """Chrome has no special configuration step."""
+
+  @staticmethod
+  def window_rect_flags(x, y, width, height):
+    return f'--window-position={x},{y} --window-size={width},{height}'
 
   @staticmethod
   def open_url_args(url):
@@ -290,7 +342,7 @@ class FirefoxConfig:
 
   @staticmethod
   def configure(data_dir):
-    copy_asset('firefox_user.js', os.path.join(data_dir, 'user.js'))
+    utils.write_file(os.path.join(data_dir, 'user.js'), emrun.FIREFOX_PREFS)
 
   @staticmethod
   def open_url_args(url):
@@ -384,6 +436,11 @@ def configure_test_browser():
     # and spaces are not escaped. But make sure to also support args, e.g.
     # set EMTEST_BROWSER="C:\Users\clb\AppData\Local\Google\Chrome SxS\Application\chrome.exe" --enable-unsafe-webgpu
     EMTEST_BROWSER = '"' + EMTEST_BROWSER.replace("\\", "\\\\") + '"'
+  elif not WINDOWS and os.path.exists(EMTEST_BROWSER):
+    # EMTEST_BROWSER may be a bare path to a browser, with no command line args, e.g.
+    # EMTEST_BROWSER=/path/to/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing
+    # so quote it here.
+    EMTEST_BROWSER = shlex.quote(EMTEST_BROWSER)
 
   if EMTEST_BROWSER_AUTO_CONFIG:
     config = get_browser_config()
@@ -567,7 +624,7 @@ def make_test_server(in_queue, out_queue, port):
         else:
           SimpleHTTPRequestHandler.do_GET(self)
 
-    def log_request(code=0, size=0):
+    def log_request(self, code=0, size=0):
       # don't log; too noisy
       pass
 
@@ -577,7 +634,13 @@ def make_test_server(in_queue, out_queue, port):
   # do not have the correct MIME type
   SimpleHTTPRequestHandler.extensions_map['.mjs'] = 'text/javascript'
 
-  return ThreadingHTTPServer(('localhost', port), TestServerHandler)
+  class TestServer(ThreadingHTTPServer):
+    # A page can request many files at once, e.g. the worker script of each
+    # thread of a pthread pool. Python default accept queue is 5 connections,
+    # but tests can request many more concurrently.
+    request_queue_size = 128
+
+  return TestServer(('localhost', port), TestServerHandler)
 
 
 class HttpServerThread(threading.Thread):
@@ -614,6 +677,16 @@ def init_worker(counter, lock):
     worker_id = counter.value
     # Increment the counter for the next worker
     counter.value += 1
+
+
+def get_cascaded_window_rect(index):
+  left, top, right, bottom = (0, 40, 1920, 1000)
+  width, height = (800, 600)
+  step = 20
+  # Wrap around so that the windows of many parallel workers stay on screen.
+  x = left + (index * step) % (right - left - width)
+  y = top + (index * step) % (bottom - top - height)
+  return (x, y, width, height)
 
 
 def move_browser_window(pid, x, y):
@@ -753,6 +826,12 @@ class BrowserCore(RunnerCore):
       config.configure(browser_data_dir)
       browser_args += f' {config.data_dir_flag}"{browser_data_dir}"'
 
+    # To work around Chrome bug https://issues.chromium.org/issues/590631905,
+    # spawn browsers in cascaded window order in parallel runs so that each window
+    # is visible.
+    if EMTEST_BROWSER_AUTO_CONFIG and parallel_harness and not EMTEST_HEADLESS and hasattr(config, 'window_rect_flags'):
+      browser_args += ' ' + config.window_rect_flags(*get_cascaded_window_rect(worker_id))
+
     browser_args = shlex.split(browser_args)
     if hasattr(config, 'launch_prefix'):
       browser_args = list(config.launch_prefix) + browser_args
@@ -849,7 +928,7 @@ class BrowserCore(RunnerCore):
   def check_browser_feature(self, env_var, feature, message):
     skip = browser_should_skip_feature(env_var, feature)
     if skip == 'error':
-      self.fail(message)
+      self.fail(f'{message} (run with {env_var}=1 or EMTEST_AUTOSKIP=1 to skip)')
     elif skip:
       self.skipTest(message)
 
@@ -879,8 +958,9 @@ class BrowserCore(RunnerCore):
     if BrowserCore.unresponsive_tests >= BrowserCore.MAX_UNRESPONSIVE_TESTS:
       self.skipTest('too many unresponsive tests, skipping remaining tests')
 
-    if EMTEST_RESTART_BROWSER_EVERY_N_TESTS and BrowserCore.num_tests_ran >= EMTEST_RESTART_BROWSER_EVERY_N_TESTS:
-      logger.warning(f'[EMTEST_RESTART_BROWSER_EVERY_N_TESTS={EMTEST_RESTART_BROWSER_EVERY_N_TESTS} workaround: restarting browser]')
+    restart_every = restart_browser_every_n_tests()
+    if restart_every and BrowserCore.num_tests_ran >= restart_every:
+      logger.warning(f'[EMTEST_RESTART_BROWSER_EVERY_N_TESTS={restart_every} workaround: restarting browser]')
       self.browser_restart()
     BrowserCore.num_tests_ran += 1
 
@@ -938,6 +1018,8 @@ class BrowserCore(RunnerCore):
       print('(moving on..)')
 
   def compile_btest(self, filename, cflags, reporting=Reporting.FULL):
+    # Avoid modifying the caller's list in place so we don't accumulate duplicate flags on retry.
+    cflags = list(cflags)
     # Inject support code for reporting results. This adds an include a header so testcases can
     # use REPORT_RESULT, and also adds a cpp file to be compiled alongside the testcase, which
     # contains the implementation of REPORT_RESULT (we can't just include that implementation in

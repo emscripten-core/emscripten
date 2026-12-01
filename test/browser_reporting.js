@@ -23,7 +23,7 @@ async function reportResultToServer(result) {
 }
 
 function sendFileToServer(filename, contents) {
-  fetch(`${reportingURL}/upload?file=${encodeURIComponent(filename)}`, { method: "POST", body: contents });
+  return fetch(`${reportingURL}/upload?file=${encodeURIComponent(filename)}`, { method: "POST", body: contents });
 }
 
 function logMessageToServer(filename, message) {
@@ -125,12 +125,12 @@ if (hasModule) {
     const origPrintErr = Module['printErr'];
 
     Module['print'] = (...args) => {
-      origPrint && origPrint(args);
+      origPrint && origPrint(...args);
       reportStdoutToServer(args.join(' '));
     };
 
     Module['printErr'] = (...args) => {
-      origPrintErr && origPrintErr(args);
+      origPrintErr && origPrintErr(...args);
       reportStderrToServer(args.join(' '));
     };
   }

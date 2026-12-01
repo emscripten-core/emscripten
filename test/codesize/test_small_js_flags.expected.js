@@ -78,6 +78,8 @@ var err = console.error.bind(console);
 var wasmBinary;
 
 // Wasm globals
+var wasmModule;
+
 //========================================
 // Runtime essentials
 //========================================
@@ -116,8 +118,6 @@ function preRun() {}
 
 function initRuntime() {
   runtimeInitialized = true;
-  // No ATINITS hooks
-  wasmExports["c"]();
 }
 
 function postRun() {}
@@ -219,19 +219,11 @@ async function createWasm() {
     updateMemoryViews();
     return wasmExports;
   }
-  // Prefer streaming instantiation if available.
-  function receiveInstantiationResult(result) {
-    // 'result' is a ResultObject object which has both the module and instance.
-    // receiveInstance() will swap in the exports (to Module.asm) so they can be called
-    // TODO: Due to Closure regression https://github.com/google/closure-compiler/issues/3193, the above line no longer optimizes out down to the following line.
-    // When the regression is fixed, can restore the above PTHREADS-enabled path.
-    return receiveInstance(result["instance"]);
-  }
   var info = getWasmImports();
   wasmBinaryFile ??= findWasmBinary();
   var result = await instantiateAsync(wasmBinary, wasmBinaryFile, info);
-  var exports = receiveInstantiationResult(result);
-  return exports;
+  wasmModule = result.module;
+  return receiveInstance(result.instance);
 }
 
 // end include: preamble.js
@@ -384,7 +376,7 @@ var handleException = e => {
 var _main, memory, __indirect_function_table, wasmMemory;
 
 function assignWasmExports(wasmExports) {
-  _main = Module["_main"] = wasmExports["d"];
+  _main = Module["_main"] = wasmExports["c"];
   memory = wasmMemory = wasmExports["b"];
   __indirect_function_table = wasmExports["__indirect_function_table"];
 }

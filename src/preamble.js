@@ -46,10 +46,9 @@ if (!globalThis.WebAssembly) {
 // wrapped by modularize.js), so the source phase import is emitted here at
 // module scope, next to where wasmModule is used.
 import source wasmModule from './{{{ WASM_BINARY_FILE }}}';
-#elif SHARED_MEMORY
-// For sending to workers.
+#elif !SOURCE_PHASE_IMPORTS && !WASM_ESM_INTEGRATION
 var wasmModule;
-#endif // SHARED_MEMORY
+#endif
 
 //========================================
 // Runtime essentials
@@ -389,17 +388,15 @@ function instrumentWasmExportsWithAbort(exports) {
 function instrumentWasmTableWithAbort() {
   // Override the wasmTable get function to return the wrappers
   var realGet = wasmTable.get;
-  var wrapperCache = {};
+  var wrapperCache = new Map();
   wasmTable.get = (i) => {
     var func = realGet.call(wasmTable, {{{ toIndexType('i') }}});
-    var cached = wrapperCache[i];
-    if (!cached || cached.func !== func) {
-      cached = wrapperCache[i] = {
-        func,
-        wrapper: makeAbortWrapper(func)
-      }
+    var wrapper = wrapperCache.get(func);
+    if (!wrapper) {
+      wrapper = makeAbortWrapper(func);
+      wrapperCache.set(func, wrapper);
     }
-    return cached.wrapper;
+    return wrapper;
   };
 }
 #endif
@@ -741,11 +738,7 @@ function getWasmImports() {
   // Load the wasm module and create an instance of using native support in the JS engine.
   // handle a generated wasm instance, receiving its exports and
   // performing other necessary setup
-#if SHARED_MEMORY || MAIN_MODULE
-  {{{ asyncIf(MAIN_MODULE) }}}function receiveInstance(instance, module) {
-#else
   {{{ asyncIf(MAIN_MODULE) }}}function receiveInstance(instance) {
-#endif
 #if RUNTIME_DEBUG
     dbg('receiveInstance')
 #endif
@@ -764,7 +757,7 @@ function getWasmImports() {
 
 #if MAIN_MODULE
     mergeLibSymbols(wasmExports, 'main')
-    var metadata = getDylinkMetadata(module);
+    var metadata = getDylinkMetadata(wasmModule);
 #if AUTOLOAD_DYLIBS
     if (metadata.neededDynlibs) {
       dynamicLibraries = metadata.neededDynlibs.concat(dynamicLibraries);
@@ -820,37 +813,15 @@ function getWasmImports() {
     instrumentWasmTableWithAbort();
 #endif
 
-#if PTHREADS || WASM_WORKERS
-    // We now have the Wasm module loaded up, keep a reference to the compiled module so we can post it to the workers.
-    wasmModule = module;
-#endif
     return wasmExports;
   }
 
-  // Prefer streaming instantiation if available.
-#if WASM_ASYNC_COMPILATION
-#if ASSERTIONS
+#if WASM_ASYNC_COMPILATION && ASSERTIONS
   // Async compilation can be confusing when an error on the page overwrites Module
   // (for example, if the order of elements is wrong, and the one defining Module is
   // later), so we save Module and check it later.
   var trueModule = Module;
 #endif
-  function receiveInstantiationResult(result) {
-    // 'result' is a ResultObject object which has both the module and instance.
-    // receiveInstance() will swap in the exports (to Module.asm) so they can be called
-#if ASSERTIONS
-    assert(Module === trueModule, 'the Module object should not be replaced during async compilation - perhaps the order of HTML elements is wrong?');
-    trueModule = null;
-#endif
-#if SHARED_MEMORY || MAIN_MODULE
-    return receiveInstance(result['instance'], result['module']);
-#else
-    // TODO: Due to Closure regression https://github.com/google/closure-compiler/issues/3193, the above line no longer optimizes out down to the following line.
-    // When the regression is fixed, can restore the above PTHREADS-enabled path.
-    return receiveInstance(result['instance']);
-#endif
-  }
-#endif // WASM_ASYNC_COMPILATION
 
   var info = getWasmImports();
 
@@ -873,11 +844,12 @@ function getWasmImports() {
 #if ASSERTIONS
       try {
 #endif
-#if SHARED_MEMORY || MAIN_MODULE
-        instantiateWasm(info, (inst, mod) => resolve(receiveInstance(inst, mod)));
-#else
-        instantiateWasm(info, (inst) => resolve(receiveInstance(inst)));
+        instantiateWasm(info, (inst, mod) => {
+#if !SOURCE_PHASE_IMPORTS
+          wasmModule = mod;
 #endif
+          resolve(receiveInstance(inst));
+        });
 #if ASSERTIONS
       } catch(e) {
         err(`Module.instantiateWasm callback failed with error: ${e}`);
@@ -896,14 +868,17 @@ function getWasmImports() {
     assert(wasmModule, "wasmModule should have been received via postMessage");
 #endif
     var instance = new WebAssembly.Instance(wasmModule, getWasmImports());
-    return receiveInstance(instance, wasmModule);
+    return receiveInstance(instance);
   }
 #endif
 
 #if SOURCE_PHASE_IMPORTS
   var instance = await WebAssembly.instantiate(wasmModule, info);
-  var exports = {{{ awaitIf(MAIN_MODULE) }}}receiveInstantiationResult({instance, 'module':wasmModule});
-  return exports;
+#if ASSERTIONS
+  assert(Module === trueModule, 'the Module object should not be replaced during async compilation - perhaps the order of HTML elements is wrong?');
+  trueModule = null;
+#endif
+  return receiveInstance(instance);
 #else
   wasmBinaryFile ??= findWasmBinary();
 #if WASM_ASYNC_COMPILATION
@@ -911,18 +886,16 @@ function getWasmImports() {
   dbg('asynchronously preparing wasm');
 #endif
   var result = await instantiateAsync(wasmBinary, wasmBinaryFile, info);
-  var exports = {{{ awaitIf(MAIN_MODULE) }}}receiveInstantiationResult(result);
-  return exports;
-#else // WASM_ASYNC_COMPILATION
-  var result = instantiateSync(wasmBinaryFile, info);
-#if SHARED_MEMORY || MAIN_MODULE
-  return receiveInstance(result[0], result[1]);
-#else
-  // TODO: Due to Closure regression https://github.com/google/closure-compiler/issues/3193,
-  // the above line no longer optimizes out down to the following line.
-  // When the regression is fixed, we can remove this if/else.
-  return receiveInstance(result[0]);
+#if ASSERTIONS
+  assert(Module === trueModule, 'the Module object should not be replaced during async compilation - perhaps the order of HTML elements is wrong?');
+  trueModule = null;
 #endif
+  wasmModule = result.module;
+  return receiveInstance(result.instance);
+#else // WASM_ASYNC_COMPILATION
+  const [inst, mod] = instantiateSync(wasmBinaryFile, info);
+  wasmModule = mod;
+  return receiveInstance(inst);
 #endif // WASM_ASYNC_COMPILATION
 #endif // SOURCE_PHASE_IMPORTS
 }

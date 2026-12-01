@@ -1,10 +1,10 @@
 {
-  "a.out.js": 6566,
-  "a.out.js.gz": 3138,
-  "a.out.nodebug.wasm": 174602,
-  "a.out.nodebug.wasm.gz": 64871,
-  "total": 181168,
-  "total_gz": 68009,
+  "a.out.js": 6651,
+  "a.out.js.gz": 3187,
+  "a.out.nodebug.wasm": 174642,
+  "a.out.nodebug.wasm.gz": 64910,
+  "total": 181293,
+  "total_gz": 68097,
   "sent": [
     "__cxa_throw",
     "_abort_js",
@@ -49,6 +49,8 @@
   ],
   "exports": [
     "__indirect_function_table",
+    "__rodata_end",
+    "__rodata_start",
     "__wasm_call_ctors",
     "_emscripten_stack_alloc",
     "_emscripten_stack_restore",

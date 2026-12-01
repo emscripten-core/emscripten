@@ -1,10 +1,10 @@
 var d = Module, g, h = new TextDecoder, k, l;
 
-function e(a) {
+function e(b) {
     this.exports = function(q) {
-        function u(r, b, m) {
-            for (var v, p = 0, t = b, w = m.length, x = b + (w * 3 >> 2) - (m[w - 2] == "=") - (m[w - 1] == "="); p < w; p += 4) b = c[m.charCodeAt(p + 1)], 
-            v = c[m.charCodeAt(p + 2)], r[t++] = c[m.charCodeAt(p)] << 2 | b >> 4, t < x && (r[t++] = b << 4 | v >> 2), 
+        function u(r, a, m) {
+            for (var v, p = 0, t = a, w = m.length, x = a + (w * 3 >> 2) - (m[w - 2] == "=") - (m[w - 1] == "="); p < w; p += 4) a = c[m.charCodeAt(p + 1)], 
+            v = c[m.charCodeAt(p + 2)], r[t++] = c[m.charCodeAt(p)] << 2 | a >> 4, t < x && (r[t++] = a << 4 | v >> 2), 
             t < x && (r[t++] = v << 6 | c[m.charCodeAt(p + 3)]);
             return r;
         }
@@ -13,7 +13,7 @@ function e(a) {
         c[43] = 62;
         c[47] = 63;
         return function(r) {
-            var b = new ArrayBuffer(16908288), m = new Uint8Array(b), v = r.a.a;
+            var a = new ArrayBuffer(16908288), m = new Uint8Array(a), v = r.a.a;
             n = m;
             u(n, 1024, "aGVsbG8h");
             return {
@@ -21,21 +21,20 @@ function e(a) {
                     grow: {},
                     buffer: {
                         get: function() {
-                            return b;
+                            return a;
                         }
                     }
                 }),
-                c: function() {},
-                d: function(p, t) {
+                c: function(p, t) {
                     v(1024);
                     return 0;
                 }
             };
         }(q);
-    }(a);
+    }(b);
 }
 
-(function(a, q) {
+(function(b, q) {
     return {
         then: function(u) {
             u({
@@ -45,20 +44,19 @@ function e(a) {
     };
 })(d.wasm, {
     a: {
-        a: a => {
+        a: b => {
             var q = console, u = q.log;
-            if (a) {
-                for (var n = a, c = g, f = n + void 0; c[n] && !(n >= f); ) ++n;
-                a = h.decode(g.subarray(a, n));
-            } else a = "";
-            u.call(q, a);
+            if (b) {
+                for (var n = b, c = g, f = n + void 0; c[n] && !(n >= f); ) ++n;
+                b = h.decode(g.subarray(b, n));
+            } else b = "";
+            u.call(q, b);
         }
     }
-}).then(a => {
-    a = a.instance.exports;
-    k = a.d;
-    l = a.b;
+}).then(b => {
+    b = b.instance.exports;
+    k = b.c;
+    l = b.b;
     g = new Uint8Array(l.buffer);
-    a.c();
     k();
 });

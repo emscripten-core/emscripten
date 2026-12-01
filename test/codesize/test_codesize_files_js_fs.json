@@ -1,10 +1,10 @@
 {
-  "a.out.js": 17721,
-  "a.out.js.gz": 7396,
-  "a.out.nodebug.wasm": 381,
-  "a.out.nodebug.wasm.gz": 258,
-  "total": 18102,
-  "total_gz": 7654,
+  "a.out.js": 17791,
+  "a.out.js.gz": 7413,
+  "a.out.nodebug.wasm": 370,
+  "a.out.nodebug.wasm.gz": 252,
+  "total": 18161,
+  "total_gz": 7665,
   "sent": [
     "a (fd_write)",
     "b (fd_read)",
@@ -19,11 +19,9 @@
   ],
   "exports": [
     "e (memory)",
-    "f (__wasm_call_ctors)",
-    "g (main)"
+    "f (main)"
   ],
   "funcs": [
-    "$__wasm_call_ctors",
     "$main"
   ]
 }

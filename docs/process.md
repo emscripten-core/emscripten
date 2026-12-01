@@ -59,6 +59,11 @@ Almost all PRs should be accompanied by some kind of test.
  * For simple tests, always prefer C over C++ since it comes with less baggage
    (i.e. it minimizes the scope of the system under test) and can be compiled
    very fast.
+ * When using `@parameterized`, make the first (default) variant key an empty
+   string (`''`) where possible.
+ * Prefer passing compiler/linker flags via inline `cflags=` arguments to test
+   methods (e.g. `do_runf(..., cflags=[...])`) rather than calling
+   `self.set_setting(...)` or mutating `self.cflags`.
  * When testing changes to system libraries, remember to rebuild the libraries
    you touch (e.g. using `./embuilder`) before running tests (or use `emcc
    --clear-cache` as a blunt implement for forcing a rebuild of all libraries).
@@ -90,7 +95,8 @@ conforms to this style.  See [`pyproject.toml`][pyproject.toml] for more details
 #### Static Type Checking
 
 We are beginning to use python3's type annotation syntax, along with the `mypy`
-tool to check python types statically.  See [`.mypy`][mypy] for more details.
+tool to check python types statically.  See the `[tool.mypy]` section of
+[`pyproject.toml`][pyproject.toml] for more details.
 
 The goal is to one day check all type by running `mypy` with
 `--disallow-untyped-defs`, but this is happening incrementally over time.
@@ -382,7 +388,6 @@ decide collectively to abandon the deprecation, or to delay it.
 [emscripten_tags]: https://github.com/emscripten-core/emscripten/tags
 [clang-format]: https://github.com/emscripten-core/emscripten/blob/main/.clang-format
 [pyproject.toml]: https://github.com/emscripten-core/emscripten/blob/main/pyproject.toml
-[mypy]: https://github.com/emscripten-core/emscripten/blob/main/.mypy
 [update_website]: https://github.com/emscripten-core/emscripten/blob/main/tools/maint/update_website.py
 [llvm_repo]: https://github.com/llvm/llvm-project
 [llvm_emscripten_fork]: https://github.com/emscripten-core/llvm-project

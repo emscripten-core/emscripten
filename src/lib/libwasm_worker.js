@@ -81,10 +81,9 @@ addToLibrary({
   },
 
   // Executes a wasm function call received via a postMessage.
-  $_wasmWorkerRunPostMessage: (e) => {
+  $_wasmWorkerRunPostMessage: ({data}) => {
     // '_wsc' is short for 'wasm call', trying to use an identifier name that
     // will never conflict with user code
-    let data = e.data;
     let wasmCall = data['_wsc'];
     wasmCall && callUserCallback(() => getWasmTableEntry(wasmCall)(...data['x']));
   },
@@ -319,7 +318,7 @@ if (ENVIRONMENT_IS_WASM_WORKER
         let ret = Atomics.compareExchange(HEAP32, {{{ getHeapOffset('sem', 'i32') }}},
                                           val, /* We expect this many semaphore resources to be available*/
                                           val - num /* Acquire 'num' of them */);
-        if (ret == val) return callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, sem, /*val=*/ret/*index of resource acquired*/, /*waitResult=*/0/*'ok'*/, userData);
+        if (ret == val) return callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, sem, /*val=*/ret/*index of resource acquired*/, /*waitResult=*/ATOMICS_WAIT_OK, userData);
         val = ret;
         let wait = Atomics.waitAsync(HEAP32, {{{ getHeapOffset('sem', 'i32') }}}, ret, maxWaitMilliseconds);
       } while (wait.value === 'not-equal');
@@ -327,7 +326,7 @@ if (ENVIRONMENT_IS_WASM_WORKER
       assert(wait.async || wait.value === 'timed-out');
 #endif
       if (wait.async) wait.value.then(tryAcquireSemaphore);
-      else return callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, sem, /*val=*/-1/*idx*/, /*waitResult=*/2/*'timed-out'*/, userData);
+      else return callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, sem, /*val=*/-1/*idx*/, /*waitResult=*/ATOMICS_WAIT_TIMED_OUT, userData);
     };
     // Asynchronously dispatch acquiring the semaphore so that we have uniform control flow in both
     // cases when the semaphore is acquired, and when it needs to wait.

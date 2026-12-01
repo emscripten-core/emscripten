@@ -18,12 +18,59 @@ to browse the changes between the tags.
 
 See docs/process.md for more on how version tagging works.
 
-7.0.1 (in development)
+7.0.2 (in development)
 ----------------------
+- Removed built-in SCons support (`emscons` and `tools/scons`), which was
+  deprecated in 6.0.11 (#27848). Projects using SCons with Emscripten can
+  configure `CC`, `CXX`, `AR`, and `RANLIB` directly to use `emcc`, `em++`,
+  `emar`, and `emranlib`. (See #27835)
+- The WebGL extensions `EXT_render_snorm`, `EXT_texture_mirror_clamp_to_edge`,
+  `OES_sample_variables`, `OES_shader_multisample_interpolation`,
+  `WEBGL_compressed_texture_pvrtc`, `WEBGL_render_shared_exponent` and
+  `WEBGL_stencil_texturing` are now enabled automatically at context creation
+  and advertised in the `GL_EXTENSIONS` string, like the other supported
+  extensions. Previously they could only be enabled by calling
+  `emscripten_webgl_enable_extension()` explicitly. (#28372)
+- `-jsDFOO=0` and `-jsDFOO=false` now pass `FOO` to JS library code as `false`
+  rather than as the truthy strings `'0'` and `'false'`, so that `#if FOO` is
+  false. Other values are still passed as strings. (#28364)
+- The desktop OpenGL functions `glClearDepth()` and `glDepthRange()` were
+  misplaced and linked as part of WebGL and GLES2/3 targeting builds. They
+  are now moved correctly into `-sLEGACY_GL_EMULATION` mode. In GLES and WebGL,
+  use the correct API functions `glClearDepthf()` and `glDepthRangef()` instead.
+  (#28379)
+- mimalloc was updated to 3.7.1. (#28399)
+- The `--emrun` linker flag can again be used together with `-sEXIT_RUNTIME=0`,
+  which was made an error in 3.1.74. `--emrun` still enables `EXIT_RUNTIME` by
+  default, but if it is explicitly disabled, the runtime is now kept alive
+  after `main()` returns. `emrun` then captures `stdout` and `stderr` as
+  before, but the page does not report an exit code to it. (#28407)
+
+7.0.1 - 11/21/26
+----------------
+- Emscripten's JavaScript tools (`tools/compiler.mjs`, `tools/preprocessor.mjs`,
+  `tools/acorn-optimizer.mjs`, `tools/unsafe_optimizations.mjs`, and
+  `tools/lz4-compress.mjs`) are now bundled into `dist/` using `rolldown`. For
+  folks using a git checkout of emscripten, `./bootstrap.py` runs this bundling
+  step automatically. (#28281)
+- Embind now generates JavaScript invoker functions at link time instead of
+  using `new Function` at runtime. This improves startup time, makes
+  `-sDYNAMIC_EXECUTION=0` bindings just as fast as `-sDYNAMIC_EXECUTION=1`
+  without needing `-sEMBIND_AOT`. (#28181)
 - C preprocessor defines from `struct_info.json` (previously accessed via
   `{{{ cDefs.FOO }}}`) are now exposed as `const` JavaScript library symbols
   (e.g., `ENOENT`, `O_CREAT`) and referenced directly in JS library code,
   making unminified output more readable. (#28144)
+- zlib port updated from 1.3.2 to 1.4. (#28210)
+- In multi-threaded builds with assertions enabled, `addFunction` now warns
+  when it adds a function to the table: each thread has its own table, so the
+  function pointer is only valid in the calling thread. (#28275)
+- `emscripten_get_now()` (and `clock_gettime(CLOCK_MONOTONIC)`) in pthreads
+  builds now reads `performance.timeOrigin` once per thread. In Safari its value
+  can vary between reads, which made the clock go backwards. (#28272)
+- Building with `-sJSPI` now bumps the default minimum supported browser
+  versions to the first ones that support JSPI: Chrome 137, Firefox 153,
+  Safari 27 and Node.js 24. (#28334)
 
 7.0.0 - 11/06/26
 ----------------

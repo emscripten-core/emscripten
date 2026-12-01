@@ -197,6 +197,47 @@ addToLibrary({
     self.assert_fail([EMCC, test_file('hello_world.c'), '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=jslibfunc', '--js-library', 'lib.js'],
                      "error: JS library error: 'jslibfunc' must take 'sync' as parameter 3, after the 2 of its '__sig'")
 
+  @also_with_wasm64
+  @parameterized({
+    '': ([],),
+    'asyncify': (['-sASYNCIFY'],),
+    'asyncify_auto': (['-sASYNCIFY', '-DAUTO'],),
+    'jspi': (['-sJSPI'],),
+    'jspi_auto': (['-sJSPI', '-DAUTO'],),
+    'pthread': (['-pthread', '-sPROXY_TO_PTHREAD'],),
+  })
+  def test_jslib_async_auto_variants(self, args):
+    # `answer(ms, value)` resolves to `value` after `ms` milliseconds
+    # (synchronously if `ms` is 0, rejecting if `value` is 0), with an
+    # `answer_promise` variant. Where the caller cannot wait, `answer()` is -1:
+    # without 'auto' in the list it never suspends, even under ASYNCIFY/JSPI.
+    # `wait_ms(ms)` is the same without a result.
+    if '-sJSPI' in args:
+      self.require_jspi()
+    if '-sASYNCIFY' in args and self.get_setting('WASM_ESM_INTEGRATION'):
+      self.skipTest('WASM_ESM_INTEGRATION is not compatible with ASYNCIFY')
+    forms = "['auto', 'promise']" if '-DAUTO' in args else "['promise']"
+    self.do_runf(test_file('jslib/test_jslib_async_auto_variants.c'), 'done\n',
+                 cflags=args + ['-sEXIT_RUNTIME', f'-jsDFORMS={forms}', '--js-library', test_file('jslib/test_jslib_async_auto_variants.js')])
+
+  @parameterized({
+    'empty': ("'pi'", '[]', '', "'jslibfunc__async' must be 'auto', or a non-empty array of variants"),
+    'unknown': ("'pi'", "['foo']", '', "unknown async variant 'foo' in 'jslibfunc__async'"),
+    'sig': ("'di'", "['promise']", '', "async variants of 'jslibfunc' require a native function with a '__sig' returning 'v', 'p' or 'i'"),
+    'defined': ("'pi'", "['promise']", 'jslibfunc_promise: () => 0,', "'jslibfunc_promise' is defined explicitly, conflicting with the 'promise' variant of 'jslibfunc'"),
+  })
+  def test_jslib_async_variants_errors(self, sig, variants, extra, expected):
+    create_file('lib.js', f'''
+addToLibrary({{
+  jslibfunc__sig: {sig},
+  jslibfunc__async: {variants},
+  jslibfunc: (x) => x,
+  {extra}
+}});
+''')
+    self.assert_fail([EMCC, test_file('hello_world.c'), '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=jslibfunc', '--js-library', 'lib.js'],
+                     'error: JS library error: ' + expected)
+
   def test_jslib_method_syntax(self):
     create_file('lib.js', r'''
 addToLibrary({
@@ -526,6 +567,38 @@ int main() {
     self.do_runf(test_file_path, '2\n', cflags=['--js-library', js_lib, '-jsDCUSTOM_JS_OPTION=1', '-jsDCUSTOM_JS_OPTION=2'])
 
     self.assert_fail([EMCC, '-jsDWASM=1'], 'cannot change built-in settings values with a -jsD directive')
+
+  # Tests that -jsDfoo=0 and -jsDfoo=false are passed to JS libraries as false,
+  # so that `#if FOO` is false, and that other values are passed as strings.
+  @parameterized({
+    '': ('', 'enabled\nstring: 1\n'),
+    'zero': ('=0', 'disabled\nboolean: false\n'),
+    'false': ('=false', 'disabled\nboolean: false\n'),
+    'one': ('=1', 'enabled\nstring: 1\n'),
+    'two': ('=2', 'enabled\nstring: 2\n'),
+    'empty': ('=', 'disabled\nstring: \n'),
+    'string': ('=abc', 'enabled\nstring: abc\n'),
+  })
+  def test_jslib_custom_settings_types(self, value, expected):
+    create_file('lib.js', r'''
+addToLibrary({
+  js_function: () => {
+#if CUSTOM_JS_OPTION
+    out('enabled');
+#else
+    out('disabled');
+#endif
+    out('{{{ typeof CUSTOM_JS_OPTION }}}: {{{ CUSTOM_JS_OPTION }}}');
+  },
+});
+''')
+    create_file('src.c', r'''
+void js_function(void);
+int main() {
+  js_function();
+}
+''')
+    self.do_runf('src.c', expected, cflags=['--js-library', 'lib.js', f'-jsDCUSTOM_JS_OPTION{value}'])
 
   def test_jslib_native_deps(self):
     # Verify that memset (which lives in compiled code), can be specified as a JS library
@@ -1127,3 +1200,57 @@ addToLibrary({
     ''')
     self.assert_fail([EMCC, test_file('hello_world.c'), '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$bad_obj', '--js-library', 'lib.js'],
                      "error: JS library error: '__const' decorator cannot be used with objects: '$bad_obj'")
+
+  def test_jslib_function_forms(self):
+    create_file('lib.js', r'''
+      addToLibrary({
+        $destruct: ({a}) => a + 1,
+        $dollar_param: $ => $ + 1,
+        $async_nospace: async(x) => x,
+        $async_param: async => async + 1,
+        $str_arrow: 'x => x + 2',
+        $str_destruct: '({b}) => b + 3',
+        $str_async: 'async x => x',
+        $str_async_nospace: 'async(x) => x',
+        $str_ws_func: '  function(x) { return x + 5; }',
+        $str_async_func: '  async function(x) { return x + 6; }',
+        $named_func: function origName(x) { return x + 7; },
+        $named_async_func: async function origAsyncName(x) { return x; },
+        $str_named_func: 'function strOrigName (x) { return x + 8; }',
+        $str_named_async_func: '  async function strOrigAsync(x) { return x; }',
+        $CONST_ARROW_STR__const: true,
+        $CONST_ARROW_STR: 'x => y',
+        $CONST_FUNC_STR__const: true,
+        $CONST_FUNC_STR: 'function(x) { return x; }',
+        check_funcs: () => {
+          assert(destruct({a: 1}) === 2);
+          assert(dollar_param(1) === 2);
+          assert(async_nospace(1) instanceof Promise);
+          assert(async_param(1) === 2);
+          assert(str_arrow(1) === 3);
+          assert(str_destruct({b: 1}) === 4);
+          assert(str_async(1) instanceof Promise);
+          assert(str_async_nospace(1) instanceof Promise);
+          assert(str_ws_func(1) === 6);
+          assert(str_async_func(1) instanceof Promise);
+          assert(named_func(1) === 8);
+          assert(named_async_func(1) instanceof Promise);
+          assert(str_named_func(1) === 9);
+          assert(str_named_async_func(1) instanceof Promise);
+          assert(CONST_ARROW_STR === 'x => y');
+          assert(CONST_FUNC_STR === 'function(x) { return x; }');
+          return 1;
+        },
+      });
+    ''')
+    create_file('src.c', r'''
+      #include <assert.h>
+      #include <stdio.h>
+      int check_funcs(void);
+      int main() {
+        assert(check_funcs() == 1);
+        printf("done\n");
+        return 0;
+      }
+    ''')
+    self.do_runf('src.c', 'done\n', cflags=['--js-library', 'lib.js'])

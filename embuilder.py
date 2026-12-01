@@ -200,13 +200,16 @@ def clear_port(port_name):
 
 
 def build_port(port_name):
+  # Ports install their headers and pkg-config files into the sysroot, so it
+  # needs to exist also when the cache starts out empty.
+  system_libs.ensure_sysroot()
   with get_port_variant(port_name) as port_name_base:
     ports.build_port(port_name_base, settings)
 
 
 def get_system_tasks():
   system_libraries = system_libs.Library.get_all_variations()
-  system_tasks = list(system_libraries.keys())
+  system_tasks = [name for name, lib in system_libraries.items() if not lib.experimental]
   return system_libraries, system_tasks
 
 

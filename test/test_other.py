@@ -3,8 +3,6 @@
 # University of Illinois/NCSA Open Source License.  Both these licenses can be
 # found in the LICENSE file.
 
-# ruff: file-ignore[multiple-spaces-before-keyword]
-
 import errno
 import glob
 import hashlib
@@ -115,7 +113,6 @@ from decorators import (
 )
 
 from tools import building, cache, config, response_file, shared, utils, webassembly
-from tools.building import get_building_env
 from tools.link import binary_encode
 from tools.system_libs import DETERMINISTIC_PREFIX
 from tools.utils import (
@@ -196,6 +193,8 @@ def also_with_llvm_libc(func):
     if common.EMTEST_VERBOSE:
       print('parameterize:llvm_libc=%d' % llvm_libc)
     if llvm_libc:
+      if config.FROZEN_CACHE:
+        self.skipTest("llvm-libc test don't work with frozen cache")
       self.cflags += ['-lllvmlibc']
     return func(self, *args, **kwargs)
 
@@ -260,11 +259,6 @@ def requires_tool(tool, env_name=None):
 def requires_ninja(func):
   assert callable(func)
   return requires_tool('ninja')(func)
-
-
-def requires_scons(func):
-  assert callable(func)
-  return requires_tool('scons')(func)
 
 
 def requires_rust(func):
@@ -1353,6 +1347,44 @@ f.close()
     self.run_process(cmd + ['-O2'])
     self.assert_fail(cmd + ['-fsanitize=address'], 'error: --stack-first is not compatible with asan')
     self.assert_fail(cmd + ['-sGLOBAL_BASE=1024'], 'error: --stack-first is not compatible with -sGLOBAL_BASE')
+
+  @parameterized({
+    # In an unoptimized build the stack comes first, and the static data is
+    # placed right after it.
+    '': ([],),
+    'stack_size': (['-sSTACK_SIZE=1mb'],),
+    'no_stack_first': (['-Wl,--no-stack-first'],),
+    'user_global_base': (['-sGLOBAL_BASE=4096'],),
+    # In an optimized build the static data comes first.
+    'O2': (['-O2'],),
+    'O2_stack_first': (['-O2', '-Wl,--stack-first'],),
+  })
+  def test_global_base(self, args):
+    # Verify that the value of the GLOBAL_BASE setting, as seen by JS library
+    # code, is the address where the linker placed the static data.
+    create_file('lib.js', '''
+      addToLibrary({
+        get_global_base__sig: 'p',
+        get_global_base: () => {{{ GLOBAL_BASE }}},
+      });
+    ''')
+    create_file('main.c', r'''
+      #include <stdio.h>
+
+      extern char __global_base;
+
+      void* get_global_base(void);
+
+      int main() {
+        if (get_global_base() != (void*)&__global_base) {
+          printf("GLOBAL_BASE is %p, but __global_base is %p\n", get_global_base(), (void*)&__global_base);
+          return 1;
+        }
+        puts("ok");
+        return 0;
+      }
+    ''')
+    self.do_runf('main.c', 'ok\n', cflags=['--js-library=lib.js'] + args)
 
   def test_side_module_global_base(self):
     expected = 'emcc: error: GLOBAL_BASE is not compatible with SIDE_MODULE'
@@ -3060,6 +3092,15 @@ More info: https://emscripten.org
     # with it, it should work
     self.do_other_test('test_GetProcAddress_LEGACY_GL_EMULATION.c', args=['1'], cflags=['-sLEGACY_GL_EMULATION', '-sGL_ENABLE_GET_PROC_ADDRESS'])
 
+  def test_gl_clear_depth_range_link_error(self):
+    # glClearDepth() and glDepthRange() exist only in desktop OpenGL, so linking
+    # to them needs -sLEGACY_GL_EMULATION.
+    cmd = [EMCC, test_file('browser/gl_clear_depth_range.c'), '-lGL', '-lSDL']
+    err = self.expect_fail(cmd)
+    self.assertContained('undefined symbol: glClearDepth', err)
+    self.assertContained('undefined symbol: glDepthRange', err)
+    self.run_process(cmd + ['-sLEGACY_GL_EMULATION'])
+
   # Verifies that is user is building without -sGL_ENABLE_GET_PROC_ADDRESS, then
   # at link time they should get a helpful error message guiding them to enable
   # the option.
@@ -3203,7 +3244,7 @@ More info: https://emscripten.org
     filename = test_file('js_optimizer', filename)
     expected_file = utils.unsuffixed(filename) + '-output.js'
     # test calling optimizer
-    js = self.run_process(config.NODE_JS + [path_from_root('tools/acorn-optimizer.mjs'), filename] + passes, stdin=PIPE, stdout=PIPE).stdout
+    js = self.run_process(config.NODE_JS + [path_from_root('dist/acorn-optimizer.mjs'), filename] + passes, stdin=PIPE, stdout=PIPE).stdout
     self.assertFileContents(expected_file, js)
 
   def test_js_optimizer_huge(self):
@@ -3404,85 +3445,6 @@ More info: https://emscripten.org
 
       self.clear()
 
-  @requires_scons
-  @with_env_modify({'EMSCRIPTEN_ROOT': path_from_root()})
-  def test_scons(self):
-    # this test copies the site_scons directory alongside the test
-    copytree(test_file('scons/simple'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-    proc = self.run_process(['scons'], stderr=PIPE)
-    self.assertContained('emscripten: warning: SCons integration is deprecated', proc.stderr)
-    output = self.run_js('scons_integration.js', assert_returncode=5)
-    self.assertContained('If you see this - the world is all right!', output)
-
-  @requires_scons
-  @with_env_modify({
-    'EMSCRIPTEN_ROOT': path_from_root(),
-    'EMSCONS_PKG_CONFIG_LIBDIR': '/pkg/config/libdir',
-    'EMSCONS_PKG_CONFIG_PATH': '/pkg/config/path',
-  })
-  def test_scons_env(self):
-    # this test copies the site_scons directory alongside the test
-    copytree(test_file('scons/env'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-
-    expected_to_propagate = json.dumps({
-      'CC': path_from_root('emcc'),
-      'CXX': path_from_root('em++'),
-      'AR': path_from_root('emar'),
-      'RANLIB': path_from_root('emranlib'),
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': '/pkg/config/libdir',
-        'PKG_CONFIG_PATH': '/pkg/config/path',
-      },
-    })
-
-    self.run_process(['scons', '--expected-env', expected_to_propagate])
-
-  @requires_scons
-  def test_scons_env_no_emscons(self):
-    copytree(test_file('scons/env'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-
-    expected_to_propagate = json.dumps({
-      'CC': 'emcc',
-      'CXX': 'em++',
-      'AR': 'emar',
-      'RANLIB': 'emranlib',
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': None,
-        'PKG_CONFIG_PATH': None,
-      },
-    })
-
-    self.run_process(['scons', '--expected-env', expected_to_propagate])
-
-  @requires_scons
-  def test_emscons(self):
-    copytree(test_file('scons/simple'), '.')
-    proc = self.run_process([path_from_root('emscons'), 'scons'], stderr=PIPE)
-    self.assertContained('emscons: warning: emscons is deprecated', proc.stderr)
-    output = self.run_js('scons_integration.js', assert_returncode=5)
-    self.assertContained('If you see this - the world is all right!', output)
-
-  @requires_scons
-  def test_emscons_env(self):
-    copytree(test_file('scons/env'), '.')
-
-    building_env = get_building_env()
-    expected_to_propagate = json.dumps({
-      'CC': path_from_root('emcc'),
-      'CXX': path_from_root('em++'),
-      'AR': path_from_root('emar'),
-      'RANLIB': path_from_root('emranlib'),
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': building_env['PKG_CONFIG_LIBDIR'],
-        'PKG_CONFIG_PATH': building_env['PKG_CONFIG_PATH'],
-      },
-    })
-
-    self.run_process([path_from_root('emscons'), 'scons', '--expected-env', expected_to_propagate])
-
   @crossplatform
   @requires_tool('meson')
   @requires_ninja
@@ -3507,6 +3469,8 @@ More info: https://emscripten.org
 
   def test_embind_fail(self):
     self.assert_fail([EMXX, test_file('embind/test_unsigned.cpp')], 'undefined symbol: _embind_register_function')
+    self.assert_fail([EMXX, '-Werror', test_file('embind/test_unsigned.cpp'), '-lembind', '-sEMBIND_AOT'],
+                     'EMBIND_AOT is only meaningful with MODULARIZE=instance or WASM_ESM_INTEGRATION')
 
   def test_embind_invalid_overload(self):
     expected = 'BindingError: Cannot register multiple overloads of a function with the same number of arguments'
@@ -3618,7 +3582,6 @@ More info: https://emscripten.org
     '': (),
     'no_utf8': ('-sEMBIND_STD_STRING_IS_UTF8=0',),
     'no_dynamic': ('-sDYNAMIC_EXECUTION=0',),
-    'aot_js': ('-sDYNAMIC_EXECUTION=0', '-sEMBIND_AOT', '-DSKIP_UNBOUND_TYPES'),
     'wasm64': ('-m64',),
     '2gb': ('-sINITIAL_MEMORY=2200mb', '-sGLOBAL_BASE=2gb'),
   })
@@ -3704,7 +3667,6 @@ More info: https://emscripten.org
   @parameterized({
     '': (),
     'no_dynamic': ('-sDYNAMIC_EXECUTION=0',),
-    'aot_js': ('-sDYNAMIC_EXECUTION=0', '-sEMBIND_AOT'),
     'wasm64': ('-m64', '-sDYNAMIC_EXECUTION=0'),
   })
   def test_embind_trivial_value_stack(self, *extra_args):
@@ -3793,7 +3755,6 @@ More info: https://emscripten.org
     # `type: "module"` in package.json, this still tests CommonJS.
     'commonjs': (['-sMODULARIZE'], ['--module', 'node16', '--moduleResolution', 'node16']),
     'esm': (['-sEXPORT_ES6'], ['--module', 'NodeNext', '--moduleResolution', 'nodenext']),
-    'esm_with_jsgen': (['-sEXPORT_ES6', '-sEMBIND_AOT'], ['--module', 'NodeNext', '--moduleResolution', 'nodenext']),
   })
   def test_embind_tsgen_end_to_end(self, opts, tsc_opts):
     # Check that TypeScript generation works and that the program is runs as
@@ -3903,6 +3864,32 @@ More info: https://emscripten.org
                       '-lembind', '--emit-tsd', 'embind_tsgen_val.d.ts'])
     self.assertExists('embind_tsgen_val.d.ts')
 
+  @parameterized({
+    '': ([],),
+    'no_bigint': (['-sWASM_BIGINT=0'],),
+  })
+  def test_embind_tsgen_memory_view(self, args):
+    create_file('test.cpp', r'''
+      #include <emscripten/bind.h>
+      #include <cstdint>
+      using namespace emscripten;
+
+      memory_view<uint8_t> get_u8() { return typed_memory_view(0, static_cast<const uint8_t*>(nullptr)); }
+      memory_view<float> get_f32() { return typed_memory_view(0, static_cast<const float*>(nullptr)); }
+      clamped_memory_view get_clamped() { return clamped_memory_view(0, nullptr); }
+
+      EMSCRIPTEN_BINDINGS(memory_view_tsgen) {
+        function("get_u8", &get_u8);
+        function("get_f32", &get_f32);
+        function("get_clamped", &get_clamped);
+      }
+    ''')
+    self.run_process([EMXX, 'test.cpp', '-lembind', '--emit-tsd', 'out.d.ts'] + args)
+    out = read_file('out.d.ts')
+    self.assertContained('get_u8(): Uint8Array;', out)
+    self.assertContained('get_f32(): Float32Array;', out)
+    self.assertContained('get_clamped(): Uint8ClampedArray;', out)
+
   def test_embind_tsgen_constant_only(self):
     self.run_process([EMXX, test_file('other/embind_tsgen_constant_only.cpp'),
                       '-lembind', '--emit-tsd', 'out.d.ts'])
@@ -3952,11 +3939,6 @@ More info: https://emscripten.org
                       '--emit-tsd', 'embind_tsgen.d.ts', '-Wno-deprecated'] +
                      self.get_cflags())
     self.assertFilesMatch(test_file('other/embind_tsgen.d.ts'), 'embind_tsgen.d.ts')
-
-  def test_embind_jsgen_method_pointer_stability(self):
-    # Test that when method pointers are allocated at different addresses that
-    # AOT JS generation still works correctly.
-    self.do_runf('other/embind_jsgen_method_pointer_stability.cpp', 'done\n', cflags=['-lembind', '-sEMBIND_AOT'])
 
   @requires_dev_dependency('typescript')
   @parameterized({
@@ -5011,6 +4993,18 @@ int main() {
   def test_no_exit_runtime_strict(self):
     self.do_other_test('test_no_exit_runtime_strict.c', cflags=['-sSTRICT'])
 
+  @parameterized({
+    '': ([], True),
+    'exit_runtime': (['-sEXIT_RUNTIME'], True),
+    'no_exit_runtime': (['-sEXIT_RUNTIME=0'], False),
+  })
+  def test_emrun_exit_runtime(self, args, expect_exit):
+    # --emrun enables EXIT_RUNTIME by default, so that the page can report its
+    # exit code to emrun, but EXIT_RUNTIME can still be explicitly disabled.
+    self.run_process([EMCC, test_file('core/test_atexit.c'), '--emrun'] + args)
+    output = self.run_js('a.out.js')
+    self.assertContainedIf('B\nA\n', output, expect_exit)
+
   def test_extra_opt_levels(self):
     # Opt levels that we don't tend to test elsewhere
     for opt in ('-Og', '-Ofast'):
@@ -5369,13 +5363,16 @@ int main() {
     create_file('code.c', r'''
 #include <stdio.h>
 int main(int argc, char **argv) {
-  printf("I am %s.\n", argv[0]);
+  puts(argv[0]);
   return 0;
 }
 ''')
 
-    output = self.do_runf('code.c')
-    self.assertContained('I am ' + utils.normalize_path(os.path.realpath(self.get_dir())) + '/code.js', utils.normalize_path(output))
+    output = self.do_runf('code.c').strip()
+    # Resolve both paths with realpath: Node's process.argv[1] resolves symlinks
+    # (e.g. /var -> /private/var on macOS) without expanding Windows 8.3 short
+    # names (e.g. RUNNER~1 -> runneradmin), whereas Python's realpath resolves both.
+    self.assertPathsIdentical(os.path.realpath(self.in_dir('code.js')), os.path.realpath(output))
 
   @parameterized({
     'no_exit_runtime': (True,),
@@ -6463,7 +6460,7 @@ int main(void) {
       main();
     ''')
 
-    self.emcc('main.c', ['-o' 'test.js'])
+    self.emcc('main.c', ['-o', 'test.js'])
     output = self.run_js('main.js')
     self.assertNotContained('Hello, world!', output)
     self.assertContained('Hello, earth!', output)
@@ -7903,10 +7900,10 @@ addToLibrary({
     'O2': (['-O2'], 137000),
     'emmalloc': (['-sMALLOC=emmalloc'], 185000),
     'dlmalloc': (['-sMALLOC=dlmalloc'], 191000),
-    'mimalloc': (['-sMALLOC=mimalloc'], 261000),
+    'mimalloc': (['-sMALLOC=mimalloc'], 272000),
     'emmalloc_O2': (['-sMALLOC=emmalloc', '-O2'], 131000),
     'dlmalloc_O2': (['-sMALLOC=dlmalloc', '-O2'], 137000),
-    'mimalloc_O2': (['-sMALLOC=mimalloc', '-O2'], 201000),
+    'mimalloc_O2': (['-sMALLOC=mimalloc', '-O2'], 212000),
   })
   # This test verifies the output code size of the different -sMALLOC= modes.
   def test_malloc_size(self, args, max_size):
@@ -8220,6 +8217,8 @@ int main() {}
     # StackIR first and enable it at the end.
     'O2': (['-O2'], False),
     'O3': (['-O3'], True),
+    'O3_g3': (['-O3', '-g3'], False),
+    'O3_wasm': (['-O3', '-o', 'out.wasm'], False),
   })
   def test_binaryen_stack_ir(self, opts, disable_and_enable):
     err = self.run_process([EMXX, test_file('hello_world.c')] + opts, stderr=PIPE).stderr
@@ -8545,11 +8544,11 @@ int main() {
     'single_file': (['-sSINGLE_FILE'],),
   })
   def test_output_eol(self, params):
+    if '-sSINGLE_FILE' not in params:
+      params = [*params, '-oa.out.html']
     for eol in ('windows', 'linux'):
       self.clear()
       print('checking eol: ', eol)
-      if '-sSINGLE_FILE' not in params:
-        params.append('-oa.out.html')
       self.run_process([EMCC, test_file('hello_world.c'), '--output-eol', eol] + params)
       out_files = ['a.out.js']
       html_file = 'a.out.html'
@@ -8683,6 +8682,39 @@ int main() {
       int main() {}
     ''')
     self.do_runf('src.cpp', 'constructing A!\nconstructing B!\n', cflags=args)
+
+  @also_with_minimal_runtime
+  def test_empty_ctors(self):
+    # The linker generates the `__wasm_call_ctors` function even for a program
+    # that has no static constructors.  The JS code should not call such an
+    # empty function.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O1'])
+    self.assertNotContained('__wasm_call_ctors', read_file('hello_world.js'))
+
+    # In builds that run metadce the function is then removed from the wasm
+    # file as well.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O3', '--profiling-funcs'])
+    self.assertNotIn('$__wasm_call_ctors', self.parse_wasm('hello_world.wasm')[2])
+
+    # The function is kept if it was explicitly exported.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O3', '--profiling-funcs', '-sEXPORTED_FUNCTIONS=_main,___wasm_call_ctors'])
+    self.assertIn('$__wasm_call_ctors', self.parse_wasm('hello_world.wasm')[2])
+
+    # Static constructors still get called.
+    create_file('ctor.c', r'''
+      #include <stdio.h>
+
+      __attribute__((constructor)) void ctor() {
+        puts("ctor");
+      }
+
+      int main() {
+        puts("main");
+        return 0;
+      }
+    ''')
+    self.do_runf('ctor.c', 'ctor\nmain\n', cflags=['-O1'])
+    self.assertContained('__wasm_call_ctors', read_file('ctor.js'))
 
   # test debug info and debuggability of JS output
   @crossplatform
@@ -9685,9 +9717,9 @@ end
     # Enable as many features as possible in order to maximise
     # the amount of library code we include here.
     if '-sWASM=0' in args:
-      args += ['-sEXPORT_ALL']
+      args = [*args, '-sEXPORT_ALL']
     else:
-      args += ['-sMAIN_MODULE']
+      args = [*args, '-sMAIN_MODULE']
     output = self.build('hello_world.c', cflags=[
       '--closure=1',
       '--minify=0',
@@ -10772,6 +10804,22 @@ T4:ASSERTIONS > 1
 T5:ASSERTIONS
 T6:(else) !ASSERTIONS""", output)
 
+  def test_html_preprocess_minimal_runtime(self):
+    # With MINIMAL_RUNTIME it is a temporary copy of the shell file that gets
+    # preprocessed.  Verify that `<style>` blocks are left alone there too.
+    create_file('shell.html', '''\
+<style>
+#foo {}
+</style>
+#if MINIMAL_RUNTIME
+minimal
+#endif
+{{{ DOWNLOAD_JS_AND_WASM_FILES }}}
+''')
+    self.run_process([EMCC, test_file('hello_world.c'), '-o', 'out.html', '-sMINIMAL_RUNTIME', '--shell-file', 'shell.html'])
+    output = read_file('out.html')
+    self.assertContained('<style>\n#foo {}\n</style>\nminimal\n', output)
+
   def test_shell_file_unused(self):
     create_file('foo.html', '')
     expected = 'emcc: error: --shell-file ignored when not generating html output [-Wunused-command-line-argument] [-Werror]'
@@ -11209,6 +11257,7 @@ ok.
   def test_sin_zero(self):
     self.do_runf('sockets/test_sin_zero.c', 'done\n')
 
+  @also_with_wasm64
   def test_getaddrinfo(self):
     self.do_runf('sockets/test_getaddrinfo.c', 'done\n')
 
@@ -12369,6 +12418,10 @@ int main(void) {
     self.do_other_test('test_pthread_asyncify.c')
 
   @requires_pthreads
+  def test_pthread_create_nomem(self):
+    self.do_other_test('test_pthread_create_nomem.c', cflags=['-sABORTING_MALLOC=0'])
+
+  @requires_pthreads
   def test_pthread_reuse(self):
     self.do_other_test('test_pthread_reuse.c', cflags=['-sPTHREAD_POOL_SIZE=1'])
 
@@ -12536,7 +12589,7 @@ int main(void) {
     if config.FROZEN_CACHE and (self.is_wasm64() or '-sMAIN_MODULE=2' in args):
       # CI configuration doesn't run `embuilder` with wasm64 on ports
       self.skipTest("test doesn't work with frozen cache")
-    self.emcc(test_file('test_emdawnwebgpu_link_test.cpp'), ['--use-port=emdawnwebgpu', '-sASYNCIFY'] + args)
+    self.emcc(test_file('test_emdawnwebgpu_link_test.cpp'), ['--use-port=emdawnwebgpu', '-std=c++20', '-sASYNCIFY'] + args)
 
   def test_signature_mismatch(self):
     create_file('a.c', 'void foo(); int main() { foo(); return 0; }')
@@ -13884,10 +13937,8 @@ void foo() {}
     self.do_runf('other/test_epoll_callback_level.c', 'done\n', cflags=['-sFORCE_FILESYSTEM', '-sEXIT_RUNTIME'])
 
   def test_epoll_callback_coalesce(self):
-    # A burst of edges before the loop turns (many writes, a run of socket
-    # chunks) schedules one delivery task, not one per edge: on hosts where
-    # setImmediate is a counted timer not serviced while I/O completes, a task
-    # per edge piles up to the host's cap.
+    # A burst of edges schedules one delivery, run as a microtask of the host
+    # task that made the set ready; redelivery yields to the event loop.
     self.do_runf('other/test_epoll_callback_coalesce.c', 'done\n', cflags=['-sFORCE_FILESYSTEM', '-sEXIT_RUNTIME'])
 
   @parameterized({
@@ -13902,11 +13953,6 @@ void foo() {}
     # alive. With an explicit keepalive the delivery runs and its pop exits.
     self.do_runf('other/test_epoll_callback_unref.c', 'done\nexited %d\n' % returncode,
                  cflags=['-sFORCE_FILESYSTEM', '-sEXIT_RUNTIME'] + cflags, assert_returncode=returncode)
-
-  def test_epoll_callback_macrotask(self):
-    # A delivery runs on a later event-loop turn, after the call that made the
-    # set ready and the current microtask checkpoint have completed.
-    self.do_runf('other/test_epoll_callback_macrotask.c', 'done\n', cflags=['-sFORCE_FILESYSTEM', '-sEXIT_RUNTIME'])
 
   def test_epoll_callback_abort(self):
     # A fatal error in the callback is an uncaught exception from the delivery
@@ -14287,7 +14333,7 @@ enumerated: 3
     self.build('fetch/test_fetch_to_memory_async.c')
     self.build('fetch/test_fetch_persist.c')
     self.build('fetch/test_fetch_idb_delete.c')
-    self.build('fetch/test_fetch_idb_store.c')
+    self.build('fetch/test_fetch_idb_store_async.c')
     self.build('fetch/test_fetch_redirect.c')
     self.build('fetch/test_fetch_stream_async.c')
     self.build('fetch/test_fetch_stream_error.c')
@@ -14471,7 +14517,7 @@ int main() {
   def test_unsafe_optimizations(self):
     # Note: Here we use config.NODE_JS (the version of node used by the compiler) rather than the
     # version of node in JS_ENGINES.
-    self.run_process(config.NODE_JS + [path_from_root('tools/unsafe_optimizations.mjs'), '--test'])
+    self.run_process(config.NODE_JS + [path_from_root('dist/unsafe_optimizations.mjs'), '--test'])
 
   @requires_v8
   def test_extended_const(self):
@@ -15042,11 +15088,11 @@ w:0,t:0x[0-9a-fA-F]+: formatted: 42
     # SUPPORT_LONGJMP by default because it uses a JS-based simulation of
     # longjmp.
     self.set_setting('PURE_WASI')
-    self.assert_fail([EMCC, test_file('core/test_longjmp.c')] + self.get_cflags(), 'error: longjmp support was disabled (SUPPORT_LONGJMP=0)')
+    self.assert_fail([EMCC, test_file('core/test_longjmp.c'), '-Wno-experimental'] + self.get_cflags(), 'error: longjmp support was disabled (SUPPORT_LONGJMP=0)')
 
     # When using Wasm exception, SUPPORT_LONGJMP defaults to 'wasm', which does
     # not use the JS-based support. This should succeed.
-    self.do_runf('core/test_longjmp.c', cflags=['-fwasm-exceptions'])
+    self.do_runf('core/test_longjmp.c', cflags=['-fwasm-exceptions', '-Wno-experimental'])
 
   def test_cpp_exception_tag(self):
     # Wasm EH throw/catch sites reference the `__cpp_exception` tag directly,
@@ -15196,6 +15242,42 @@ throw_tag:
     ''')
 
     self.do_runf('main.c', '')
+
+  @parameterized({
+    '': ([],),
+    'pthreads': (['-pthread'],),
+    'pthreads_dylink': (['-pthread', '-sMAIN_MODULE=2', '-Wno-experimental'],),
+    'wasm_workers': (['-sWASM_WORKERS'],),
+  })
+  def test_add_function_threads(self, args):
+    if '-pthread' in args:
+      self.require_pthreads()
+    self.set_setting('ALLOW_TABLE_GROWTH')
+    create_file('main.c', r'''
+      #include <emscripten.h>
+      #include <emscripten/console.h>
+
+      EM_JS_DEPS(deps, "$addFunction,$getWasmTableEntry");
+
+      void func() {}
+
+      int main() {
+        emscripten_err("start");
+        // A function that is already in the table gets no new slot and no
+        // warning.
+        EM_ASM({ addFunction(getWasmTableEntry($0)) }, func);
+        emscripten_err("existing");
+        EM_ASM({ addFunction(() => {}, 'v') });
+        emscripten_out("done");
+      }
+    ''')
+    warning = 'warning: addFunction is not supported with threads'
+    output = self.do_runf('main.c', 'done\n', cflags=args)
+    if args:
+      self.assertContained('start\nexisting\n' + warning, output)
+    else:
+      self.assertContained('start\nexisting\n', output)
+      self.assertNotContained(warning, output)
 
   @parameterized({
     '': ([],),
@@ -15819,8 +15901,14 @@ addToLibrary({
     self.run_process(['cargo', 'build'])
 
     # cargo copies only the .js and .wasm; the ESM support module and snippets
-    # stay in deps/, so run from there.
-    out_dir = 'target/wasm32-unknown-emscripten/debug/deps'
+    # stay in rustc's output directory (`deps/` before cargo 1.100, or
+    # `build/<pkg>/<hash>/out/` in cargo 1.100+), so run from there.
+    out_candidates = (
+      glob.glob('target/wasm32-unknown-emscripten/debug/deps/bindgen_greeter.js')
+      or glob.glob('target/wasm32-unknown-emscripten/debug/build/bindgen_greeter/*/out/bindgen_greeter.js')
+    )
+    self.assertEqual(len(out_candidates), 1, out_candidates)
+    out_dir = os.path.dirname(out_candidates[0])
     create_file(os.path.join(out_dir, 'run.mjs'), prelude + '''
       const greeting = new mod.Greeter('Hello').greet('world');
       if (greeting !== 'Hello, world!') throw new Error('unexpected greeting: ' + greeting);
@@ -16124,12 +16212,20 @@ addToLibrary({
     self.do_runf('main.c')
 
   @also_with_minimal_runtime
-  def test_getentropy(self):
+  @parameterized({
+    '': ([],),
+    'growable_arraybuffers': (['-sALLOW_MEMORY_GROWTH', '-sGROWABLE_ARRAYBUFFERS=2'],),
+  })
+  def test_getentropy(self, args):
     # Regression test for `getentropy`/`random_get` returning a spurious
     # non-zero (errno) result for small requests.  A single-byte buffer is the
     # important case: if the JS implementation returns the filled buffer rather
     # than the `0` success code, the buffer coerces to its (non-zero) byte value
     # and the call appears to fail.
+    # The growable_arraybuffers variant checks that a resizable heap works,
+    # since crypto.getRandomValues() rejects views of resizable ArrayBuffers.
+    if '-sGROWABLE_ARRAYBUFFERS=2' in args:
+      self.require_node_26()
     create_file('main.c', r'''
       #include <assert.h>
       #include <stdio.h>
@@ -16144,7 +16240,7 @@ addToLibrary({
         return 0;
       }
     ''')
-    self.do_runf('main.c', 'done\n')
+    self.do_runf('main.c', 'done\n', cflags=args)
 
   def test_em_js_bool_macro_expansion(self):
     # Normally macros like `true` and `false` are not expanded inside
@@ -16484,6 +16580,7 @@ console.log('OK');'''
 
   def test_setting_sets_validity(self):
     from tools.settings import (
+      COMPILE_ONLY_SETTINGS,
       COMPILE_TIME_SETTINGS,
       EXPERIMENTAL_SETTINGS,
       INTERNAL_SETTINGS,
@@ -16491,6 +16588,7 @@ console.log('OK');'''
       MEM_SIZE_SETTINGS,
       settings,
     )
+    self.assertTrue(COMPILE_ONLY_SETTINGS <= COMPILE_TIME_SETTINGS)
     setting_names = (
       COMPILE_TIME_SETTINGS
       | JS_ONLY_SETTINGS

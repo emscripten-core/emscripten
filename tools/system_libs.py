@@ -59,6 +59,18 @@ def glob_in_path(path: str, glob_pattern: str, excludes: set[str] = set()): # ru
   return sorted(f for f in files if os.path.basename(f) not in excludes)
 
 
+def relpath_if_possible(path, start):
+  """Like os.path.relpath, but returns None when there is no relative path.
+
+  On Windows there is no relative path between two different drives (for
+  example, when EM_CACHE is on another drive than Emscripten itself).
+  """
+  try:
+    return os.path.relpath(path, start)
+  except ValueError:
+    return None
+
+
 def get_base_cflags(build_dir, force_object_files=False, preprocess=True):
   # Always build system libraries with debug information.  Non-debug builds
   # will ignore this at link time because we link with `-strip-debug`.
@@ -77,10 +89,14 @@ def get_base_cflags(build_dir, force_object_files=False, preprocess=True):
     flags += ['-m64']
 
   source_dir = utils.path_from_root()
-  relative_source_dir = os.path.relpath(source_dir, build_dir)
-  flags += [f'-ffile-prefix-map={source_dir}={DETERMINISTIC_PREFIX}',
-            f'-ffile-prefix-map={relative_source_dir}={DETERMINISTIC_PREFIX}',
-            f'-fdebug-compilation-dir={DETERMINISTIC_PREFIX}']
+  flags += [f'-ffile-prefix-map={source_dir}={DETERMINISTIC_PREFIX}']
+  # If there is no relative path from the build dir to the source dir (they are
+  # on different drives on Windows), the compiler never sees one, so no
+  # mapping for it is needed.
+  relative_source_dir = relpath_if_possible(source_dir, build_dir)
+  if relative_source_dir:
+    flags += [f'-ffile-prefix-map={relative_source_dir}={DETERMINISTIC_PREFIX}']
+  flags += [f'-fdebug-compilation-dir={DETERMINISTIC_PREFIX}']
   return flags
 
 
@@ -362,6 +378,9 @@ class Library:
   # and left as None in an abstract library class, e.g. MTLibrary.
   name: str | None = None
 
+  # Experimental libs are not included in `embuilder build SYSTEM`
+  experimental = False
+
   # Set to true to prevent EMCC_FORCE_STDLIBS from linking this library.
   never_force = False
 
@@ -468,7 +487,7 @@ class Library:
       elif self.src_glob:
         return glob_in_path(self.src_dir, self.src_glob, self.src_glob_exclude)
 
-    raise NotImplementedError()
+    raise NotImplementedError
 
   def generate_ninja(self, build_dir, libname):
     ensure_sysroot()
@@ -527,8 +546,9 @@ class Library:
       elif batch_inputs:
         # Use relative paths to reduce the length of the command line.
         # This allows to avoid switching to a response file as often.
-        src = os.path.relpath(src, build_dir)
-        src = utils.normalize_path(src)
+        # Keep the absolute path when there is no relative one (different
+        # drives on Windows).
+        src = utils.normalize_path(relpath_if_possible(src, build_dir) or src)
         batches.setdefault(tuple(cmd), []).append(src)
       else:
         commands.append(cmd + [src, '-o', o])
@@ -1044,6 +1064,7 @@ class libnoexit(Library):
 
 class llvmlibc(DebugLibrary, AsanInstrumentedLibrary, MTLibrary):
   name = 'libllvmlibc'
+  experimental = True
   never_force = True
   includes = ['system/lib/llvm-libc']
   cflags = [
@@ -1059,6 +1080,7 @@ class llvmlibc(DebugLibrary, AsanInstrumentedLibrary, MTLibrary):
     # To Enable FMA, we need to set the following flags. But we can't really ship this in a default libc build.
     # Once llvm-libc gets used, we might need to have a FMA-enalbed flavor to enable these following flags.
     '-Wno-unused-variable',
+    '-Wno-unsequenced',
     '-mrelaxed-simd',
     '-ffp-contract=fast',
   ]
@@ -1429,7 +1451,7 @@ class libc(MuslInternalLibrary,
           'system.c',
         ])
 
-    if settings.MAIN_MODULE:
+    if settings.MAIN_MODULE or settings.SIDE_MODULE:
       libc_files += files_in_path(path='system/lib/libc', filenames=['dynlink.c'])
 
     libc_files += glob_in_path('system/lib/libc/compat', '*.c')
@@ -1911,8 +1933,8 @@ class libmimalloc(MTLibrary):
     '-DMI_LIBC_MUSL',
     # enable use of `__builtin_thread_pointer()`
     '-DMI_USE_BUILTIN_THREAD_POINTER',
-    # always use the page map when free-ing a pointer, as we don't support
-    # large OS aligned allocations well
+    # always use the page map in `mi_free()`, as we don't support large
+    # aligned allocations well (needed for aligned page metadata)
     '-DMI_FREE_USE_PAGEMAP=1',
     # to reduce code size, disable environ customization, profiling and
     # nonessential stats

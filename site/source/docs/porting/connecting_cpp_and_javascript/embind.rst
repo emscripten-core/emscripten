@@ -1034,8 +1034,25 @@ The calling JavaScript code will receive a typed array view into the emscripten 
    xhr.open('POST', /* ... */);
    xhr.send(myUint8Array);
 
-The typed array view will be of the appropriate matching type, such as Uint8Array
+The typed array view will be of the appropriate matching type, such as ``Uint8Array``
 for an ``unsigned char`` array or pointer.
+
+To expose an unsigned byte buffer as a ``Uint8ClampedArray`` (for example, to
+pass pixel data directly to ``new ImageData(clampedView, width, height)``
+without copying), use ``clamped_memory_view``:
+
+.. code:: cpp
+
+    val getClampedBytes() {
+        return val(clamped_memory_view(bufferLength, byteBuffer));
+    }
+
+.. note::
+   When building with pthreads (``-pthread`` / ``SharedArrayBuffer``), the HTML
+   specification forbids constructing ``new ImageData(clampedArray, width, height)``
+   from a ``Uint8ClampedArray`` backed by a ``SharedArrayBuffer``. In pthreads
+   builds, reuse an existing ``ImageData`` and copy pixels into it with
+   ``imageData.data.set(clampedView)``.
 
 
 .. _embind-val-guide:
@@ -1161,9 +1178,10 @@ Out of the box, *embind* provides converters for many standard C++ types:
 | ``emscripten::val`` | anything                                                           |
 +---------------------+--------------------------------------------------------------------+
 
-\*BigInt when MEMORY64 is used, Number otherwise.
+\*BigInt when building for wasm64 (``-m64``), Number otherwise.
 
-\*\*Requires BigInt support to be enabled with the `-sWASM_BIGINT` flag.
+\*\*Requires BigInt support, which is enabled by default (it is not available
+with ``-sWASM=0``).
 
 For convenience, *embind* provides factory functions to register
 ``std::vector<T, class Allocator=std::allocator<T>>`` (:cpp:func:`register_vector`), ``std::map<K, V, class Compare=std::less<K>, class Allocator=std::allocator<std::pair<const K, V>>>``

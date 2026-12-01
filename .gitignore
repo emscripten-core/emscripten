@@ -30,6 +30,9 @@ coverage.xml
 # Test output
 /out/
 
+# Bundled JS tools (created by ./bootstrap.py)
+/dist/
+
 # When updating the website we check it out here.
 /site/emscripten-site/
 
@@ -54,7 +57,6 @@ emprofile
 emranlib
 emrun
 emscan-deps
-emscons
 emsize
 emstrip
 emsymbolizer
@@ -79,7 +81,6 @@ emprofile.exe
 emranlib.exe
 emrun.exe
 emscan-deps.exe
-emscons.exe
 emsize.exe
 emstrip.exe
 emsymbolizer.exe

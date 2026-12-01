@@ -480,9 +480,7 @@ var SyscallsLibrary = {
     var name = {{{ makeGetValue('message', C_STRUCTS.msghdr.msg_name, '*') }}};
     var namelen = {{{ makeGetValue('message', C_STRUCTS.msghdr.msg_namelen, 'i32') }}};
     if (name) {
-      var info = getSocketAddress(name, namelen);
-      port = info.port;
-      addr = info.addr;
+      ({port, addr} = getSocketAddress(name, namelen));
     }
     // concatenate scatter-gather arrays into one message buffer
     var total = 0;
@@ -796,7 +794,7 @@ var SyscallsLibrary = {
       {{{ makeSetValue('dirp + pos', C_STRUCTS.dirent.d_off, '(idx + 1) * struct_size', 'i64') }}};
       {{{ makeSetValue('dirp + pos', C_STRUCTS.dirent.d_reclen, C_STRUCTS.dirent.__size__, 'i16') }}};
       {{{ makeSetValue('dirp + pos', C_STRUCTS.dirent.d_type, 'type', 'i8') }}};
-      stringToUTF8(name, dirp + pos + {{{ C_STRUCTS.dirent.d_name }}}, 256);
+      stringToUTF8(name, dirp + pos + {{{ C_STRUCTS.dirent.d_name }}}, NAME_MAX + 1);
       pos += struct_size;
     }
     FS.llseek(stream, idx * struct_size, SEEK_SET);

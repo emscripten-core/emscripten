@@ -7,13 +7,13 @@
 var LibraryWebGL2 = {
   glGetStringi: (name, index) => {
     if (GL.currentContext.version < 2) {
-      GL.recordError(0x502 /* GL_INVALID_OPERATION */); // Calling GLES3/WebGL2 function with a GLES2/WebGL1 context
+      GL.recordError(GL_INVALID_OPERATION); // Calling GLES3/WebGL2 function with a GLES2/WebGL1 context
       return 0;
     }
     var stringiCache = GL.stringiCache[name];
     if (stringiCache) {
       if (index < 0 || index >= stringiCache.length) {
-        GL.recordError(0x501/*GL_INVALID_VALUE*/);
+        GL.recordError(GL_INVALID_VALUE);
 #if GL_ASSERTIONS
         err(`GL_INVALID_VALUE in glGetStringi: index out of range (${index})!`);
 #endif
@@ -22,11 +22,11 @@ var LibraryWebGL2 = {
       return stringiCache[index];
     }
     switch (name) {
-      case 0x1F03 /* GL_EXTENSIONS */:
+      case GL_EXTENSIONS:
         var exts = webglGetExtensions().map(stringToNewUTF8);
         stringiCache = GL.stringiCache[name] = exts;
         if (index < 0 || index >= stringiCache.length) {
-          GL.recordError(0x501/*GL_INVALID_VALUE*/);
+          GL.recordError(GL_INVALID_VALUE);
 #if GL_ASSERTIONS
           err(`GL_INVALID_VALUE in glGetStringi: index out of range (${index}) in a call to GL_EXTENSIONS!`);
 #endif
@@ -34,7 +34,7 @@ var LibraryWebGL2 = {
         }
         return stringiCache[index];
       default:
-        GL.recordError(0x500/*GL_INVALID_ENUM*/);
+        GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
         err(`GL_INVALID_ENUM in glGetStringi: Unknown parameter ${name}!`);
 #endif
@@ -52,7 +52,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetInternalformativ(target=${target}, internalformat=${internalformat}, pname=${pname}, bufSize=${bufSize}, params=${params}): Function called with bufSize < 0!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
     if (!params) {
@@ -61,7 +61,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetInternalformativ(target=${target}, internalformat=${internalformat}, pname=${pname}, bufSize=${bufSize}, params=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -96,7 +96,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetBufferParameteri64v(target=${target}, value=${value}, data=0): Function called with null out data pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -111,7 +111,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetBufferSubData(target=${target}, offset=${offset}, size=${size}, data=0): Function called with null out data pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -218,7 +218,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetQueryiv(target=${target}, pname=${pname}, params=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -233,7 +233,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetQueryObjectuiv(id=${id}, pname=${pname}, params=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -322,7 +322,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetSamplerParameterfv(sampler=${sampler}, pname=${pname}, params=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -337,7 +337,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetSamplerParameteriv(sampler=${sampler}, pname=${pname}, params=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -412,7 +412,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetInteger(64)i_v(target=${target}, index=${index}, data=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -428,12 +428,12 @@ var LibraryWebGL2 = {
       case 'object':
         if (result === null) {
           switch (target) {
-            case 0x8C8F: // TRANSFORM_FEEDBACK_BUFFER_BINDING
-            case 0x8A28: // UNIFORM_BUFFER_BINDING
+            case GL_TRANSFORM_FEEDBACK_BUFFER_BINDING:
+            case GL_UNIFORM_BUFFER_BINDING:
               ret = 0;
               break;
             default: {
-              GL.recordError(0x500); // GL_INVALID_ENUM
+              GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
               err('GL_INVALID_ENUM in glGetInteger(64)i_v(' + target + ') and it returns null!');
 #endif
@@ -443,7 +443,7 @@ var LibraryWebGL2 = {
         } else if (result instanceof WebGLBuffer) {
           ret = result.name | 0;
         } else {
-          GL.recordError(0x500); // GL_INVALID_ENUM
+          GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
           err('GL_INVALID_ENUM in glGetInteger(64)i_v: Unknown object returned from WebGL getIndexedParameter(' + target + ')!');
 #endif
@@ -451,7 +451,7 @@ var LibraryWebGL2 = {
         }
         break;
       default:
-        GL.recordError(0x500); // GL_INVALID_ENUM
+        GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
         err('GL_INVALID_ENUM in glGetInteger(64)i_v: Native code calling glGetInteger(64)i_v(' + target + ') and it returns ' + result + ' of type ' + typeof(result) + '!');
 #endif
@@ -499,11 +499,11 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetUniformIndices(program=${program}, uniformCount=${uniformCount}, uniformNames=${uniformNames}, uniformIndices=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
     if (uniformCount > 0 && (uniformNames == 0 || uniformIndices == 0)) {
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -532,11 +532,11 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetActiveUniformsiv(program=${program}, uniformCount=${uniformCount}, uniformIndices=${uniformIndices}, pname=${pname}, params=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
     if (uniformCount > 0 && uniformIndices == 0) {
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -570,7 +570,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetActiveUniformBlockiv(program=${program}, uniformBlockIndex=${uniformBlockIndex}, pname=${pname}, params=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -579,7 +579,7 @@ var LibraryWebGL2 = {
 #endif
     program = GL.programs[program];
 
-    if (pname == 0x8A41 /* GL_UNIFORM_BLOCK_NAME_LENGTH */) {
+    if (pname == GL_UNIFORM_BLOCK_NAME_LENGTH) {
       var name = GLctx.getActiveUniformBlockName(program, uniformBlockIndex);
       {{{ makeSetValue('params', 0, 'name.length+1', 'i32') }}};
       return;
@@ -587,7 +587,7 @@ var LibraryWebGL2 = {
 
     var result = GLctx.getActiveUniformBlockParameter(program, uniformBlockIndex, pname);
     if (result === null) return; // If an error occurs, nothing should be written to params.
-    if (pname == 0x8A43 /*GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES*/) {
+    if (pname == GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES) {
       for (var i = 0; i < result.length; i++) {
         {{{ makeSetValue('params', 'i*4', 'result[i]', 'i32') }}};
       }
@@ -660,7 +660,7 @@ var LibraryWebGL2 = {
     if (!id) return;
     var sync = GL.syncs[id];
     if (!sync) { // glDeleteSync signals an error when deleting a nonexisting object, unlike some other GL delete functions.
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
     GLctx.deleteSync(sync);
@@ -672,13 +672,13 @@ var LibraryWebGL2 = {
     // WebGL2 vs GLES3 differences: in GLES3, the timeout parameter is a uint64, where 0xFFFFFFFFFFFFFFFFULL means GL_TIMEOUT_IGNORED.
     // In JS, there's no 64-bit value types, so instead timeout is taken to be signed, and GL_TIMEOUT_IGNORED is given value -1.
     // Inherently the value accepted in the timeout is lossy, and can't take in arbitrary u64 bit pattern (but most likely doesn't matter)
-    // See https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.15
+    // See https://registry.khronos.org/webgl/specs/latest/2.0/#5.15
     {{{ receiveI64ParamAsI53Unchecked('timeout'); }}}
     return GLctx.clientWaitSync(GL.syncs[sync], flags, timeout);
   },
 
   glWaitSync: (sync, flags, {{{ defineI64Param('timeout') }}}) => {
-    // See WebGL2 vs GLES3 difference on GL_TIMEOUT_IGNORED above (https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.15)
+    // See WebGL2 vs GLES3 difference on GL_TIMEOUT_IGNORED above (https://registry.khronos.org/webgl/specs/latest/2.0/#5.15)
     {{{ receiveI64ParamAsI53Unchecked('timeout'); }}}
     GLctx.waitSync(GL.syncs[sync], flags, timeout);
   },
@@ -691,7 +691,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetSynciv(sync=${sync}, pname=${pname}, bufSize=${bufSize}, length=${length}, values=${values}): Function called with bufSize < 0!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
     if (!values) {
@@ -700,7 +700,7 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetSynciv(sync=${sync}, pname=${pname}, bufSize=${bufSize}, length=${length}, values=0): Function called with null out pointer!`);
 #endif
-      GL.recordError(0x501 /* GL_INVALID_VALUE */);
+      GL.recordError(GL_INVALID_VALUE);
       return;
     }
 #endif
@@ -858,23 +858,23 @@ var LibraryWebGL2 = {
   },
 
   glProgramParameteri: (program, pname, value) => {
-    GL.recordError(0x500/*GL_INVALID_ENUM*/);
+    GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-    err('GL_INVALID_ENUM in glProgramParameteri: WebGL does not support binary shader formats! Calls to glProgramParameteri always fail. See https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_ENUM in glProgramParameteri: WebGL does not support binary shader formats! Calls to glProgramParameteri always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 
   glGetProgramBinary: (program, bufSize, length, binaryFormat, binary) => {
-    GL.recordError(0x502/*GL_INVALID_OPERATION*/);
+    GL.recordError(GL_INVALID_OPERATION);
 #if GL_ASSERTIONS
-    err('GL_INVALID_OPERATION in glGetProgramBinary: WebGL does not support binary shader formats! Calls to glGetProgramBinary always fail. See https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_OPERATION in glGetProgramBinary: WebGL does not support binary shader formats! Calls to glGetProgramBinary always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 
   glProgramBinary: (program, binaryFormat, binary, length) => {
-    GL.recordError(0x500/*GL_INVALID_ENUM*/);
+    GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-    err('GL_INVALID_ENUM in glProgramBinary: WebGL does not support binary shader formats! Calls to glProgramBinary always fail. See https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_ENUM in glProgramBinary: WebGL does not support binary shader formats! Calls to glProgramBinary always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 
@@ -888,8 +888,14 @@ var LibraryWebGL2 = {
   glVertexAttribIPointer: (index, size, type, stride, ptr) => {
 #if FULL_ES3
     var cb = GL.currentContext.clientBuffers[index];
+#if GL_TRACK_ERRORS
+    if (!cb) {
 #if GL_ASSERTIONS
-    assert(cb, index);
+      err(`GL_INVALID_VALUE in glVertexAttribIPointer(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})!`);
+#endif
+      GL.recordError(GL_INVALID_VALUE);
+      return;
+    }
 #endif
     if (!GLctx.currentArrayBufferBinding) {
       cb.size = size;
@@ -929,7 +935,7 @@ var LibraryWebGL2 = {
   glDrawArraysInstancedBaseInstance: 'glDrawArraysInstancedBaseInstanceWEBGL',
   glDrawArraysInstancedBaseInstanceANGLE: 'glDrawArraysInstancedBaseInstanceWEBGL',
 
-  glDrawElementsInstancedBaseVertexBaseInstanceWEBGL__sig: 'viiiiiii',
+  glDrawElementsInstancedBaseVertexBaseInstanceWEBGL__sig: 'viiipiii',
   glDrawElementsInstancedBaseVertexBaseInstanceWEBGL: (mode, count, type, offset, instanceCount, baseVertex, baseinstance) => {
     GLctx.dibvbi['drawElementsInstancedBaseVertexBaseInstanceWEBGL'](mode, count, type, offset, instanceCount, baseVertex, baseinstance);
   },
@@ -942,7 +948,7 @@ var LibraryWebGL2 = {
   emscripten_webgl_enable_WEBGL_draw_instanced_base_vertex_base_instance: (ctx) =>
     webgl_enable_WEBGL_draw_instanced_base_vertex_base_instance(GL.contexts[ctx].GLctx),
 
-  glMultiDrawArraysInstancedBaseInstanceWEBGL__sig: 'viiiiii',
+  glMultiDrawArraysInstancedBaseInstanceWEBGL__sig: 'vippppi',
   glMultiDrawArraysInstancedBaseInstanceWEBGL: (mode, firsts, counts, instanceCounts, baseInstances, drawCount) => {
     GLctx.mdibvbi['multiDrawArraysInstancedBaseInstanceWEBGL'](
       mode,
@@ -958,8 +964,12 @@ var LibraryWebGL2 = {
   },
   glMultiDrawArraysInstancedBaseInstanceANGLE: 'glMultiDrawArraysInstancedBaseInstanceWEBGL',
 
-  glMultiDrawElementsInstancedBaseVertexBaseInstanceWEBGL__sig: 'viiiiiiii',
+  glMultiDrawElementsInstancedBaseVertexBaseInstanceWEBGL__sig: 'vipippppi',
   glMultiDrawElementsInstancedBaseVertexBaseInstanceWEBGL: (mode, counts, type, offsets, instanceCounts, baseVertices, baseInstances, drawCount) => {
+#if MEMORY64
+    var stack = stackSave();
+    offsets = convertOffsets(offsets, drawCount);
+#endif
     GLctx.mdibvbi['multiDrawElementsInstancedBaseVertexBaseInstanceWEBGL'](
       mode,
       HEAP32,
@@ -974,6 +984,9 @@ var LibraryWebGL2 = {
       HEAPU32,
       {{{ getHeapOffset('baseInstances', 'i32') }}},
       drawCount);
+#if MEMORY64
+    stackRestore(stack);
+#endif
   },
   glMultiDrawElementsInstancedBaseVertexBaseInstanceANGLE: 'glMultiDrawElementsInstancedBaseVertexBaseInstanceWEBGL',
 

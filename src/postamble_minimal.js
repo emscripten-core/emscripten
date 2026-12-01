@@ -169,9 +169,9 @@ Module['wasm'] = base64Decode('<<< WASM_BINARY_DATA >>>');
 var wasmExports;
 #endif
 
-#if PTHREADS || WASM_WORKERS
 var wasmModule;
 
+#if PTHREADS || WASM_WORKERS
 function loadModule() {
   assignWasmImports();
 #endif
@@ -261,14 +261,15 @@ WebAssembly.instantiate(Module['wasm'], imports).then(/** @suppress {missingProp
   // In main thread, Module['wasm'] is either a typed array or a fetch stream.
   // In that case, 'output.instance' is the WebAssembly.Instance.
   wasmExports = (output.instance || output).exports;
-  // Stash the Wasm module for future worker creation.
   wasmModule = output.module || Module['wasm'];
 #elif MINIMAL_RUNTIME_STREAMING_WASM_COMPILATION
   // In MINIMAL_RUNTIME_STREAMING_WASM_COMPILATION mode, Module['wasm'] is the
   // compiled module so we just get the instance back.
   wasmExports = output.exports;
+  wasmModule = Module['wasm'];
 #else
   wasmExports = output.instance.exports;
+  wasmModule = output.module;
 #endif
 
 #if ASYNCIFY
@@ -347,4 +348,8 @@ null;
 
 #if MODULARIZE
 await instantiatePromise;
+#endif
+
+#if AUDIO_WORKLET && ASSERTIONS
+#include "audio_worklet_evaluated.js"
 #endif

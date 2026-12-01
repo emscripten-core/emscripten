@@ -795,9 +795,8 @@ addToLibrary({
     return str;
   },
 
-  $readSockaddr__deps: [
-    'ntohs'
-  ],
+  $readSockaddr__deps: ['ntohs'],
+  $readSockaddr__internal: true,
   $readSockaddr: (sa, salen) => {
     // family / port offsets are common to both sockaddr_in and sockaddr_in6
     var family = {{{ makeGetValue('sa', C_STRUCTS.sockaddr_in.sin_family, 'i16') }}};
@@ -851,9 +850,8 @@ addToLibrary({
     return { family: family, addr: addr, port: port };
   },
   $writeSockaddr__docs: '/** @param {number=} addrlen */',
-  $writeSockaddr__deps: [
-    'htons',
-  ],
+  $writeSockaddr__deps: ['htons'],
+  $writeSockaddr__internal: true,
   $writeSockaddr: (sa, family, addr, port, addrlen) => {
     switch (family) {
 #if NODERAWSOCKETS
@@ -918,6 +916,7 @@ addToLibrary({
   // we're generating fake IP addresses with lookup_name that we can
   // resolve later on with lookup_addr.
   // We do the aliasing in 172.29.*.*, giving us 65536 possibilities.
+  $DNS__internal: true,
   $DNS: {
     address_map: {
       id: 1,
@@ -978,7 +977,6 @@ addToLibrary({
     // hints are specified or ai_family set to AF_UNSPEC or ai_socktype or ai_protocol set to 0 then we
     // really should provide a linked list of suitable addrinfo values.
     var addrs = [];
-    var canon = null;
     var addr = 0;
     var port = 0;
     var flags = 0;
@@ -987,7 +985,7 @@ addToLibrary({
     var proto = 0;
     var ai, last;
 
-    function allocaddrinfo(family, type, proto, canon, addr, port) {
+    function allocaddrinfo(family, type, proto, addr, port) {
       var sa, salen, ai;
       var errno;
 
@@ -1007,7 +1005,8 @@ addToLibrary({
       {{{ makeSetValue('ai', C_STRUCTS.addrinfo.ai_family, 'family', 'i32') }}};
       {{{ makeSetValue('ai', C_STRUCTS.addrinfo.ai_socktype, 'type', 'i32') }}};
       {{{ makeSetValue('ai', C_STRUCTS.addrinfo.ai_protocol, 'proto', 'i32') }}};
-      {{{ makeSetValue('ai', C_STRUCTS.addrinfo.ai_canonname, 'canon', '*') }}};
+      // TODO: Support AI_CANONNAME. For now ai_canonname is always NULL.
+      {{{ makeSetValue('ai', C_STRUCTS.addrinfo.ai_canonname, '0', '*') }}};
       {{{ makeSetValue('ai', C_STRUCTS.addrinfo.ai_addr, 'sa', '*') }}};
       if (family === AF_INET6) {
         {{{ makeSetValue('ai', C_STRUCTS.addrinfo.ai_addrlen, C_STRUCTS.sockaddr_in6.__size__, 'i32') }}};
@@ -1027,7 +1026,7 @@ addToLibrary({
       if (typeof entries === 'number') return entries;
       var head = 0, prev = 0;
       for (var entry of entries) {
-        var ai = allocaddrinfo(entry.family, type, proto, null, entry.addr, port);
+        var ai = allocaddrinfo(entry.family, type, proto, entry.addr, port);
         if (prev) {
           {{{ makeSetValue('prev', C_STRUCTS.addrinfo.ai_next, 'ai', '*') }}};
         } else {
@@ -1108,7 +1107,7 @@ addToLibrary({
           addr = [0, 0, 0, _htonl(1)];
         }
       }
-      ai = allocaddrinfo(family, type, proto, null, addr, port);
+      ai = allocaddrinfo(family, type, proto, addr, port);
       {{{ makeSetValue('out', '0', 'ai', '*') }}};
       return 0;
     }
@@ -1141,7 +1140,7 @@ addToLibrary({
       }
     }
     if (addr != null) {
-      ai = allocaddrinfo(family, type, proto, node, addr, port);
+      ai = allocaddrinfo(family, type, proto, addr, port);
       {{{ makeSetValue('out', '0', 'ai', '*') }}};
       return 0;
     }
@@ -1179,7 +1178,7 @@ addToLibrary({
     } else if (family === AF_INET6) {
       addr = [0, 0, _htonl(0xffff), addr];
     }
-    ai = allocaddrinfo(family, type, proto, null, addr, port);
+    ai = allocaddrinfo(family, type, proto, addr, port);
     {{{ makeSetValue('out', '0', 'ai', '*') }}};
     return 0;
 #endif
@@ -1262,8 +1261,9 @@ addToLibrary({
 
   // Implement netdb.h protocol entry (getprotoent, getprotobyname, getprotobynumber, setprotoent, endprotoent)
   // http://pubs.opengroup.org/onlinepubs/9699919799/functions/getprotobyname.html
-  // The Protocols object holds our 'fake' protocols 'database'.
-  $Protocols: {
+  // The netdbProtocols object holds our 'fake' protocols 'database'.
+  $netdbProtocols__internal: true,
+  $netdbProtocols: {
     list: [],
     map: {}
   },
@@ -1300,8 +1300,7 @@ addToLibrary({
 
     // Populate the protocol 'database'. The entries are limited to tcp and udp, though it is fairly trivial
     // to add extra entries from /etc/protocols if desired - though not sure if that'd actually be useful.
-    var list = Protocols.list;
-    var map  = Protocols.map;
+    const {list, map} = netdbProtocols;
     if (!list.length) {
         var entry = allocprotoent('tcp', 6, ['TCP']);
         list.push(entry);
@@ -1322,10 +1321,10 @@ addToLibrary({
   getprotoent: (number) => {
     // struct protoent *getprotoent(void);
     // reads the  next  entry  from  the  protocols 'database' or return NULL if 'eof'
-    if (_setprotoent.index === Protocols.list.length) {
+    if (_setprotoent.index === netdbProtocols.list.length) {
       return 0;
     }
-    var result = Protocols.list[_setprotoent.index++];
+    var result = netdbProtocols.list[_setprotoent.index++];
     return result;
   },
 
@@ -1333,25 +1332,26 @@ addToLibrary({
     // struct protoent *getprotobyname(const char *);
     name = UTF8ToString(name);
     _setprotoent(true);
-    var result = Protocols.map[name];
+    var result = netdbProtocols.map[name];
     return result;
   },
 
   getprotobynumber: (number) => {
     // struct protoent *getprotobynumber(int proto);
     _setprotoent(true);
-    var result = Protocols.map[number];
+    var result = netdbProtocols.map[number];
     return result;
   },
 
 #endif // PROXY_POSIX_SOCKETS == 0
 
-  $timers: {},
+  $timers: new Map(),
+  $timers__internal: true,
 
   $clearTimers__internal: true,
   $clearTimers: () => {
-    for (var t of Object.values(timers)) {
-      clearTimeout(t.id);
+    for (var id of timers.values()) {
+      clearTimeout(id);
     }
   },
 
@@ -1366,9 +1366,9 @@ addToLibrary({
     dbg(`setitimer_js ${which} timeout=${timeout_ms}`);
 #endif
     // First, clear any existing timer.
-    if (timers[which]) {
-      clearTimeout(timers[which].id);
-      delete timers[which];
+    if (timers.has(which)) {
+      clearTimeout(timers.get(which));
+      timers.delete(which);
     }
 
     // A timeout of zero simply cancels the current timeout so we have nothing
@@ -1377,15 +1377,15 @@ addToLibrary({
 
     var id = setTimeout(() => {
 #if ASSERTIONS
-      assert(which in timers);
+      assert(timers.has(which));
 #endif
-      delete timers[which];
+      timers.delete(which);
 #if RUNTIME_DEBUG
       dbg(`itimer fired: ${which}`);
 #endif
       callUserCallback(__emscripten_timeout, which, _emscripten_get_now());
     }, timeout_ms);
-    timers[which] = { id, timeout_ms };
+    timers.set(which, id);
     return 0;
   },
 
@@ -1433,17 +1433,26 @@ addToLibrary({
   // Pthreads need their clocks synchronized to the execution of the main
   // thread, so, when using them, make sure to adjust all timings to the
   // respective time origins.
-  emscripten_get_now: () => performance.timeOrigin + performance.now(),
+  // performance.timeOrigin is read only once per thread: WebKit recomputes it
+  // on every access and the value can vary between reads, which would make
+  // emscripten_get_now() go backwards.
+  // https://bugs.webkit.org/show_bug.cgi?id=331772
+  $timeOrigin__internal: true,
+  $timeOrigin: '=performance.timeOrigin',
+  emscripten_get_now: () => timeOrigin + performance.now(),
 #else
 #if AUDIO_WORKLET // https://github.com/WebAudio/web-audio-api/issues/2413
   emscripten_get_now: `;
-    // AudioWorkletGlobalScope does not have performance.now()
+    // AudioWorkletGlobalScope on old browsers might not have performance.now()
     // (https://github.com/WebAudio/web-audio-api/issues/2527), so if building
-    // with
-    // Audio Worklets enabled, do a dynamic check for its presence.
+    // with Audio Worklets enabled, do a dynamic check for its presence.
     if (globalThis.performance?.now) {
 #if PTHREADS
-      _emscripten_get_now = () => performance.timeOrigin + performance.now();
+      // AudioWorkletGlobalScope does not have performance.timeOrigin
+      // (https://github.com/WebAudio/web-audio-api/issues/2715), so just use
+      // zero if not present, to avoid NaNs.
+      const timeOrigin = performance.timeOrigin ?? 0;
+      _emscripten_get_now = () => timeOrigin + performance.now();
 #else
       _emscripten_get_now = () => performance.now();
 #endif
@@ -1845,7 +1854,7 @@ addToLibrary({
     var func = getWasmTableEntry(ptr);
 #if JSPI
     if (promising) {
-      func = WebAssembly.promising(func);
+      func = Asyncify.makeAsyncFunction(func);
     }
 #endif
     var rtn = func(...args);
@@ -2089,11 +2098,9 @@ addToLibrary({
     }
   },
 
-  $maybeExit__deps: [
 #if PTHREADS
-    '_emscripten_thread_exit',
+  $maybeExit__deps: ['_emscripten_thread_exit'],
 #endif
-  ],
   $maybeExit: () => {
 #if EXIT_RUNTIME
     if (runtimeExited) {
@@ -2181,6 +2188,7 @@ addToLibrary({
 #endif
   },
 
+  _emscripten_fs_load_embedded_files__proxy: 'sync',
   _emscripten_fs_load_embedded_files: (ptr) => {
 #if RUNTIME_DEBUG
     dbg('preloading data files');
@@ -2284,9 +2292,7 @@ addToLibrary({
   $runDependencyWatcher: null,
 #endif
 
-  $addRunDependency__deps: [
-    '$removeRunDependency',
-  ],
+  $addRunDependency__deps: ['$removeRunDependency'],
   $addRunDependency: (id) => {
     if (!runDependencies) {
       dependenciesPromise = new Promise((resolve) => dependenciesPromiseResolve = resolve);

@@ -359,6 +359,9 @@ GLOBAL_BASE
 Where global data begins; the start of static memory.
 A GLOBAL_BASE of 1024 or above is useful for optimizing load/store offsets,
 as it enables the --low-memory-unused pass
+When the stack is placed first, which is the default in unoptimized builds
+and can be requested with ``-Wl,--stack-first``, the global data instead
+begins right after the stack, and this setting is ignored.
 
 Default value: 1024
 
@@ -1953,10 +1956,8 @@ in particular the 'unsafe-eval' and 'wasm-unsafe-eval' policies.
 
 When this flag is set, the following features (linker flags) are unavailable:
 
- - RELOCATABLE: the function loadDynamicLibrary would need to eval().
-
-and some features may fall back to slower code paths when they need to:
-Embind: uses eval() to jit functions for speed.
+ - -shared/-sSIDE_MODULE: the EM_ASM and EM_JS code of side modules would
+   need to be eval()'d when they are loaded at runtime.
 
 Additionally, the following Emscripten runtime functions are unavailable when
 DYNAMIC_EXECUTION=0 is set, and an attempt to call them will throw an exception:
@@ -2099,8 +2100,10 @@ WASM_ASYNC_COMPILATION
 ======================
 
 Whether to compile the wasm asynchronously, which is more efficient and does
-not block the main thread. This is currently required for all but the
-smallest modules to run in chrome.
+not block the main thread. Chrome refuses to synchronously compile modules
+larger than 8MB on the main thread (larger than 4KB in Chrome versions older
+than 115), so this is required for such modules to run in Chrome.
+(Firefox and Safari limit is 1GB)
 
 (This option was formerly called BINARYEN_ASYNC_COMPILATION)
 
@@ -2705,11 +2708,10 @@ Default value: true
 EMBIND_AOT
 ==========
 
-Embind specific: If enabled, generate Embind's JavaScript invoker functions
-at compile time and include them in the JS output file. When used with
-DYNAMIC_EXECUTION=0 this allows exported bindings to be just as fast as
-DYNAMIC_EXECUTION=1 mode, but without the need for eval(). If there are many
-bindings the JS output size may be larger though.
+Embind specific: If enabled, generate ES module exports for Embind bindings
+at compile time.
+Note: This setting is only meaningful when using ``WASM_ESM_INTEGRATION`` or
+``MODULARIZE=instance``.
 
 Default value: false
 
@@ -2812,11 +2814,8 @@ Default value: 0
 WASMFS
 ======
 
-ATTENTION [WIP]: Experimental feature. Please use at your own risk.
 This will eventually replace the current JS file system implementation.
 If set to 1, uses new filesystem implementation.
-
-.. note:: This is an experimental setting
 
 Default value: false
 
@@ -3211,8 +3210,7 @@ Use of the following settings will enable this settings since they
 depend on being able to define the memory in JavaScript:
 
 - -pthread
-- RELOCATABLE
-- ASYNCIFY_LAZY_LOAD_CODE
+- -sWASM_WORKERS
 - WASM2JS (WASM=0)
 
 Default value: false

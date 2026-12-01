@@ -282,6 +282,8 @@ var err = console.error.bind(console);
 var wasmBinary;
 
 // Wasm globals
+var wasmModule;
+
 //========================================
 // Runtime essentials
 //========================================
@@ -340,7 +342,6 @@ function initRuntime() {
   if (!Module["noFSInit"] && !FS.initialized) FS.init();
   TTY.init();
   // End ATINITS hooks
-  wasmExports["c"]();
   // Begin ATPOSTCTORS hooks
   FS.ignorePermissions = false;
 }
@@ -444,19 +445,11 @@ async function createWasm() {
     updateMemoryViews();
     return wasmExports;
   }
-  // Prefer streaming instantiation if available.
-  function receiveInstantiationResult(result) {
-    // 'result' is a ResultObject object which has both the module and instance.
-    // receiveInstance() will swap in the exports (to Module.asm) so they can be called
-    // TODO: Due to Closure regression https://github.com/google/closure-compiler/issues/3193, the above line no longer optimizes out down to the following line.
-    // When the regression is fixed, can restore the above PTHREADS-enabled path.
-    return receiveInstance(result["instance"]);
-  }
   var info = getWasmImports();
   wasmBinaryFile ??= findWasmBinary();
   var result = await instantiateAsync(wasmBinary, wasmBinaryFile, info);
-  var exports = receiveInstantiationResult(result);
-  return exports;
+  wasmModule = result.module;
+  return receiveInstance(result.instance);
 }
 
 // end include: preamble.js
@@ -843,6 +836,8 @@ const S_IFDIR = 16384;
 
 const S_IFLNK = 40960;
 
+const S_IRWXUGO = 511;
+
 var mmapAlloc = size => {
   abort();
 };
@@ -850,7 +845,7 @@ var mmapAlloc = size => {
 var MEMFS = {
   ops_table: null,
   mount(mount) {
-    return MEMFS.createNode(null, "/", S_IFDIR | 511, 0);
+    return MEMFS.createNode(null, "/", S_IFDIR | S_IRWXUGO, 0);
   },
   createNode(parent, name, mode, dev = undefined) {
     if (FS.isBlkdev(mode) || FS.isFIFO(mode)) {
@@ -1048,7 +1043,7 @@ var MEMFS = {
       return [ ".", "..", ...Object.keys(node.contents) ];
     },
     symlink(parent, newname, oldpath) {
-      var node = MEMFS.createNode(parent, newname, 511 | S_IFLNK, 0);
+      var node = MEMFS.createNode(parent, newname, S_IRWXUGO | S_IFLNK, 0);
       node.link = oldpath;
       return node;
     },
@@ -1144,6 +1139,8 @@ var MEMFS = {
   }
 };
 
+const NAME_MAX = 255;
+
 const O_ACCMODE = 2097155;
 
 const O_DIRECTORY = 65536;
@@ -1173,8 +1170,6 @@ const S_IFMT = 61440;
 const S_IFREG = 32768;
 
 const S_IFSOCK = 49152;
-
-const S_IRWXUGO = 511;
 
 const S_ISVTX = 512;
 
@@ -2074,24 +2069,24 @@ var FS = {
       ffree: FS.nextInode - 1,
       fsid: 42,
       flags: 2,
-      namelen: 255
+      namelen: NAME_MAX
     };
     if (node.node_ops.statfs) {
       Object.assign(rtn, node.node_ops.statfs(node.mount.opts.root));
     }
     return rtn;
   },
-  create(path, mode = 438) {
+  create(path, mode = S_IRUGO | S_IWUGO) {
     mode &= S_IALLUGO;
     mode |= S_IFREG;
     return FS.mknod(path, mode, 0);
   },
-  mkdir(path, mode = 511) {
+  mkdir(path, mode = S_IRWXUGO) {
     mode &= S_IRWXUGO | S_ISVTX;
     mode |= S_IFDIR;
     return FS.mknod(path, mode, 0);
   },
-  mkdirTree(path, mode = 511) {
+  mkdirTree(path, mode = S_IRWXUGO) {
     var dirs = path.split("/");
     var d = "";
     for (var dir of dirs) {
@@ -2108,7 +2103,7 @@ var FS = {
   mkdev(path, mode, dev = undefined) {
     if (typeof dev === "undefined") {
       dev = mode;
-      mode = 438;
+      mode = S_IRUGO | S_IWUGO;
     }
     mode |= S_IFCHR;
     return FS.mknod(path, mode, dev);
@@ -2427,7 +2422,7 @@ var FS = {
       dontFollow
     });
   },
-  open(path, flags, mode = 438) {
+  open(path, flags, mode = S_IRUGO | S_IWUGO) {
     if (path === "") {
       throw new FS.ErrnoError(ENOENT);
     }
@@ -2446,12 +2441,10 @@ var FS = {
       // noent_okay makes it so that if the final component of the path
       // doesn't exist, lookupPath returns `node: undefined`. `path` will be
       // updated to point to the target of all symlinks.
-      var lookup = FS.lookupPath(path, {
+      ({node, path} = FS.lookupPath(path, {
         follow: !(flags & O_NOFOLLOW),
         noent_okay: true
-      });
-      node = lookup.node;
-      path = lookup.path;
+      }));
     }
     // perhaps we need to create the node
     var created = false;
@@ -2468,7 +2461,7 @@ var FS = {
         // Ignore the permission bits here to ensure we can `open` this new
         // file below. We use chmod below to apply the permissions once the
         // file is open.
-        node = FS.mknod(path, mode | 511, 0);
+        node = FS.mknod(path, mode | S_IRWXUGO, 0);
         created = true;
       }
     }
@@ -2516,7 +2509,7 @@ var FS = {
       stream.stream_ops.open(stream);
     }
     if (created) {
-      FS.chmod(node, mode & 511);
+      FS.chmod(node, mode & S_IRWXUGO);
     }
     return stream;
   },
@@ -2736,7 +2729,7 @@ var FS = {
     FS.mkdir("/proc/self/fd");
     FS.mount({
       mount() {
-        var node = FS.createNode(proc_self, "fd", S_IFDIR | 511, S_IXUGO);
+        var node = FS.createNode(proc_self, "fd", S_IFDIR | S_IRWXUGO, S_IXUGO);
         node.stream_ops = {
           llseek: MEMFS.stream_ops.llseek
         };
@@ -3096,6 +3089,8 @@ var FS = {
 
 /** @type {!Uint8Array} */ var HEAPU8;
 
+var UTF8ToString_cache = {};
+
 /**
    * Given a pointer 'ptr' to a null-terminated UTF8-encoded string in the
    * emscripten HEAP, returns a copy of that string as a Javascript String object.
@@ -3108,7 +3103,22 @@ var FS = {
    *   string will cut short at that byte index.
    * @param {boolean=} ignoreNul - If true, the function will not stop on a NUL character.
    * @return {string}
-   */ var UTF8ToString = (ptr, maxBytesToRead, ignoreNul) => ptr ? UTF8ArrayToString(HEAPU8, ptr, maxBytesToRead, ignoreNul) : "";
+   */ var UTF8ToString = (ptr, maxBytesToRead, ignoreNul) => {
+  // Only cache full string reads (when maxBytesToRead is omitted).
+  // We use `== null` here since its shorter than `=== undefined`
+  var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 1038;
+  if (useCache) {
+    var rtn = UTF8ToString_cache[ptr];
+    if (rtn != null) {
+      return rtn;
+    }
+  }
+  var rtn = ptr ? UTF8ArrayToString(HEAPU8, ptr, maxBytesToRead, ignoreNul) : "";
+  if (useCache) {
+    UTF8ToString_cache[ptr] = rtn;
+  }
+  return rtn;
+};
 
 var SYSCALLS = {
   currentUmask: 18,
@@ -3297,7 +3307,7 @@ Module["FS_createLazyFile"] = FS_createLazyFile;
 var _main, memory, __indirect_function_table, wasmMemory;
 
 function assignWasmExports(wasmExports) {
-  _main = Module["_main"] = wasmExports["d"];
+  _main = Module["_main"] = wasmExports["c"];
   memory = wasmMemory = wasmExports["b"];
   __indirect_function_table = wasmExports["__indirect_function_table"];
 }
