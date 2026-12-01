@@ -20,6 +20,19 @@ var LibraryEmbindShared = {
 
   $throwBindingError: (message) => { throw new BindingError(message); },
 
+  $readStdString__internal: true,
+  $readStdString: (ptr, length) => {
+#if EMBIND_STD_STRING_IS_UTF8
+    return UTF8ToString(ptr, length, true);
+#else
+    var str = '';
+    for (var i = 0; i < length; ++i) {
+      str += String.fromCharCode(HEAPU8[ptr + i]);
+    }
+    return str;
+#endif
+  },
+
   // typeID -> { toWireType: ..., fromWireType: ... }
   $registeredTypes:  {},
 
