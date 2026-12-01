@@ -2,7 +2,7 @@
 
 Main project page: <https://emscripten.org>
 
-GitHub CI status: [![CircleCI](https://circleci.com/gh/emscripten-core/emscripten.svg?style=svg)](https://circleci.com/gh/emscripten-core/emscripten/tree/main)
+CI status: [![CircleCI](https://circleci.com/gh/emscripten-core/emscripten.svg?style=svg)](https://circleci.com/gh/emscripten-core/emscripten/tree/main) [![GitHub Actions](https://github.com/emscripten-core/emscripten/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/emscripten-core/emscripten/actions/workflows/ci.yml?query=branch%3Amain)
 
 Chromium builder status: [emscripten-releases](https://ci.chromium.org/p/emscripten-releases)
 
