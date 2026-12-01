@@ -10768,37 +10768,19 @@ T6:(else) !ASSERTIONS""", output)
 
   def test_html_preprocess_minimal_runtime(self):
     # With MINIMAL_RUNTIME it is a temporary copy of the shell file that gets
-    # preprocessed.  Verify that this copy is treated as HTML too, i.e. that
-    # `<style>` blocks are left alone, as in test_html_preprocess.
+    # preprocessed.  Verify that `<style>` blocks are left alone there too.
     create_file('shell.html', '''\
-<html>
-<head>
 <style>
-#results { color: white; margin: 25px;}
-#results h1, #results h3, .gold { color: #F59D46;  }
+#foo {}
 </style>
-</head>
-<body>
-<script>
 #if MINIMAL_RUNTIME
-var minimalRuntime = true;
-#else
-var minimalRuntime = false;
+minimal
 #endif
 {{{ DOWNLOAD_JS_AND_WASM_FILES }}}
-</script>
-</body>
-</html>
 ''')
     self.run_process([EMCC, test_file('hello_world.c'), '-o', 'out.html', '-sMINIMAL_RUNTIME', '--shell-file', 'shell.html'])
     output = read_file('out.html')
-    self.assertContained('''<style>
-#results { color: white; margin: 25px;}
-#results h1, #results h3, .gold { color: #F59D46;  }
-</style>''', output)
-    # Outside of the style block the shell file is still preprocessed.
-    self.assertContained('var minimalRuntime = true;', output)
-    self.assertNotContained('#if', output)
+    self.assertContained('<style>\n#foo {}\n</style>\nminimal\n', output)
 
   def test_shell_file_unused(self):
     create_file('foo.html', '')
