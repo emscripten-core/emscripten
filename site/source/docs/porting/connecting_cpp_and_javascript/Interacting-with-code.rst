@@ -147,17 +147,20 @@ parameters to pass to the function:
        Exporting functions allows you to continue to access them using the
        original name through the global ``Module`` object.
 
-   - The compiler will remove code it does not see is used, to improve code
-     size. If you use ``ccall`` in a place it sees, like code in a ``--pre-js``
-     or ``--post-js``, it will just work. If you use it in a place the compiler
-     didn't see, like another script tag on the HTML or in the JS console like
-     we did in this tutorial, then because of optimizations
-     and minification you should export ccall from the runtime, using
-     ``EXPORTED_RUNTIME_METHODS``, for example using
-     ``-sEXPORTED_RUNTIME_METHODS=ccall,cwrap``,
-     and call it on ``Module`` (which contains
-     everything exported, in a safe way that is not influenced by minification
-     or optimizations).
+   - ``ccall`` and ``cwrap`` are JS library functions, and are not included in
+     the output by default. Code in a ``--pre-js`` or ``--post-js`` file does
+     not automatically pull in library functions that it references, so even
+     there you need to include them explicitly:
+
+     - If you call ``ccall`` from code outside of the compiled output, like
+       another script tag on the HTML page or the JS console as in this
+       tutorial, export it from the runtime using ``EXPORTED_RUNTIME_METHODS``,
+       for example ``-sEXPORTED_RUNTIME_METHODS=ccall,cwrap``, and call it on
+       ``Module`` (which contains everything exported, in a safe way that is
+       not influenced by minification or optimizations).
+     - If you only call ``ccall`` from a ``--pre-js`` or ``--post-js`` file,
+       you can instead include it without exporting it, using
+       ``-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE='$ccall'``.
 
 
 Interacting with an API written in C/C++ from NodeJS
