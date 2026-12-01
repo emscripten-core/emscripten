@@ -54,8 +54,8 @@ public:
     std::unique_lock<std::mutex> lock(mutex);
     auto isTriggered = [&]() { return triggered; };
     bool notified = true;
-    // While the thread is waiting it could be canceled, so we are just 
-    // preventing the mutex to be locked forever after the thread has 
+    // While the thread is waiting it could be canceled, so we are just
+    // preventing the mutex to be locked forever after the thread has
     // been stopped
     pthread_cleanup_push([](void* m) { static_cast<std::mutex*>(m)->unlock(); },
                          &mutex);

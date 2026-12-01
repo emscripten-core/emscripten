@@ -7,16 +7,16 @@
 
 // Duplicate of test_select_blocking.c using poll() instead of select()
 
-#include <poll.h>
-#include <time.h>
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdio.h>
-#include <unistd.h>
+#include <poll.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
 
 #define TIMEOUT_MS 300
 // It is possible for the node timers (such as setTimeout or Atomics.wait) to wake up
@@ -115,7 +115,7 @@ void test_unblock_poll() {
   close(pipe_shared[0]); close(pipe_shared[1]);
 }
 
-void *close_after_sleep(void * arg) {
+void* close_after_sleep(void* arg) {
   sleep_ms(TIMEOUT_MS);
   close(pipe_shared[1]);
   return NULL;
@@ -146,7 +146,7 @@ void test_unblock_poll_on_close() {
   close(pipe_shared[0]);
 }
 
-void *read_after_sleep(void * arg) {
+void* read_after_sleep(void* arg) {
   char buf[8192];
   sleep_ms(TIMEOUT_MS);
   assert(read(pipe_shared[0], buf, sizeof(buf)) == (ssize_t)sizeof(buf));
@@ -187,7 +187,8 @@ void test_unblock_poll_on_writable() {
   assert(duration >= TIMEOUT_MS - TIMEOUT_MARGIN_MS);
 
   pthread_join(tid, NULL);
-  close(pipe_shared[0]); close(pipe_shared[1]);
+  close(pipe_shared[0]);
+  close(pipe_shared[1]);
 }
 
 int threads_running = 0;

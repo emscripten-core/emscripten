@@ -330,9 +330,7 @@ int _wasmfs_poll_wait(void* key, int ms) {
   return 0;
 }
 
-void _wasmfs_poll_notify(void* key) {
-  (void)key;
-}
+void _wasmfs_poll_notify(void* key) { (void)key; }
 
 // In the non-standalone build we define this helper function in JS to avoid
 // signature mismatch issues.

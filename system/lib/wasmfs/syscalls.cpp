@@ -1483,7 +1483,6 @@ int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
     }
   };
 
-
   if (timeout == 0) {
     return doPoll(fds, nfds);
   }
@@ -1521,7 +1520,7 @@ int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
 
   int nonzero;
   // If the thread is cancelled while it waits, this handler unregisters the
-  // waiter. There must be no return between the push and the pop, which is 
+  // waiter. There must be no return between the push and the pop, which is
   // why the loop breaks instead of returning.
   pthread_cleanup_push(PollRegistrations::unregisterOnCancel, &registrations);
   bool timedOut = false;
