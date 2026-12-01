@@ -57,7 +57,9 @@ public:
     SymlinkKind = 3
   };
 
-  // For notifying when `poll()` may change
+  // The queue is notified whenever this file's poll() result may change, or
+  // null if it never changes (so poll() does not need to wait on it). This is
+  // called without the file lock
   virtual WaitQueue* getWaitQueue() { return nullptr; }
 
   const FileKind kind;

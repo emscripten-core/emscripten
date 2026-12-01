@@ -225,6 +225,8 @@ weak double emscripten_date_now(void) {
   return clock_gettime_ms(CLOCK_REALTIME);
 }
 
+weak bool emscripten_is_main_browser_thread(void) { return true; }
+
 // C++ ABI
 
 #if EMSCRIPTEN_NOCATCH
@@ -327,7 +329,6 @@ int _wasmfs_poll_wait(void* key, int ms) {
 
 void _wasmfs_poll_notify(void* key) {
   (void)key;
-  return;
 }
 
 // In the non-standalone build we define this helper function in JS to avoid
@@ -343,8 +344,6 @@ int _setitimer_js(int which, double timeout) {
   errno = ENOTSUP;
   return -1;
 }
-
-weak int emscripten_is_main_browser_thread() { return true; }
 
 weak uintptr_t emscripten_stack_snapshot(void) {
   return 0;

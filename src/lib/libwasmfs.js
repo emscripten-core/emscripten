@@ -578,9 +578,9 @@ addToLibrary({
 
   _wasmfs_poll_wait__async: 'auto',
   _wasmfs_poll_wait: (key, ms, sync) => {
-  if (sync) {
-    return 0;
-  } else {
+    if (sync) {
+      return 0;
+    }
     return new Promise((resolve) => {
       var timer;
       if (ms >= 0) {
@@ -591,16 +591,15 @@ addToLibrary({
       }
       wasmFSPollWaiters[key] = {resolve, timer};
     });
-  }
   },
 
   _wasmfs_poll_notify: (key) => {
-  var entry = wasmFSPollWaiters[key];
-  if (!entry)
-    return;
-
-  delete wasmFSPollWaiters[key];
-  clearTimeout(entry.timer);
-  entry.resolve(1);
+    var entry = wasmFSPollWaiters[key];
+    if (!entry) {
+      return;
+    }
+    delete wasmFSPollWaiters[key];
+    clearTimeout(entry.timer);
+    entry.resolve(1);
   }
 });

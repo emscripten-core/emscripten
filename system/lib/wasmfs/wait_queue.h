@@ -66,6 +66,7 @@ private:
   std::mutex mutex;
   std::condition_variable cond;
   bool triggered = false;
+  // Only set once in `waitAsync`, never cleared afterward
   bool async = false;
 
   bool waitAsync(Deadline deadline) {
@@ -84,6 +85,21 @@ private:
         *deadline - std::chrono::steady_clock::now());
       ms = static_cast<int>(std::max<long long>(remaining.count(), 0));
     }
+    // Between `async = true` above and the JS registration in
+    // _wasmfs_poll_wait(), a notify cannot be lost:
+    //  - The notifier sets `triggered` under the waiter's mutex before it
+    //    proxies, and waitAsync() checks `triggered` under the same mutex
+    //    before waiting.
+    //  - Between that check and the JS registration, this thread takes no lock
+    //    and does not return to the event loop, so it cannot run a proxied
+    //    notify before the registration.
+    //  - A notify from this thread cannot happen in this window, because this
+    //    thread is busy running this code.
+    //
+    // The JS key in wasmFSPollWaiters is this PollWaiter's stack address,
+    // which a later poll() may reuse. So a late notify meant for an earlier
+    // poll() can wake us. But this is harmless because the loop in
+    // __syscall_poll() re-checks readiness and waits again if nothing is ready.
     int res = _wasmfs_poll_wait(this, ms);
 
     std::lock_guard<std::mutex> lock(mutex);
