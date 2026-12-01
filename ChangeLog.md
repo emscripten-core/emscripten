@@ -24,13 +24,6 @@ See docs/process.md for more on how version tagging works.
   deprecated in 6.0.11 (#27848). Projects using SCons with Emscripten can
   configure `CC`, `CXX`, `AR`, and `RANLIB` directly to use `emcc`, `em++`,
   `emar`, and `emranlib`. (See #27835)
-- Embind and Emval no longer use JavaScript destructor stacks to clean up
-  temporary wire objects (`value_object`, `value_array`, and `smart_ptr`
-  temporaries are now destroyed in C++ instead), removing `runDestructors`,
-  `emval_returnValue`, `_emval_run_destructors`, and `usesDestructor`. Custom
-  `--js-library` Embind types that previously pushed to the `destructors`
-  argument of `toWireType` should free wire temporaries in C++
-  `BindingType::fromWireType` instead.
 - The WebGL extensions `EXT_render_snorm`, `EXT_texture_mirror_clamp_to_edge`,
   `OES_sample_variables`, `OES_shader_multisample_interpolation`,
   `WEBGL_compressed_texture_pvrtc`, `WEBGL_render_shared_exponent` and
