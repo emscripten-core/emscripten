@@ -2095,7 +2095,7 @@ Struct
 
 .. c:type:: EmscriptenWebGLContextAttributes
 
-  Specifies `WebGL context creation parameters <http://www.khronos.org/registry/webgl/specs/latest/1.0/#5.2>`_.
+  Specifies `WebGL context creation parameters <https://registry.khronos.org/webgl/specs/latest/1.0/#5.2>`_.
 
   .. c:member:: bool alpha
 
@@ -2240,7 +2240,7 @@ Functions
 
 .. c:function:: EMSCRIPTEN_WEBGL_CONTEXT_HANDLE emscripten_webgl_create_context(const char *target, const EmscriptenWebGLContextAttributes *attributes)
 
-  Creates and returns a new `WebGL context <http://www.khronos.org/registry/webgl/specs/latest/1.0/#2.1>`_.
+  Creates and returns a new `WebGL context <https://registry.khronos.org/webgl/specs/latest/1.0/#2.1>`_.
 
   .. note::
 
@@ -2318,7 +2318,7 @@ Functions
   Enables the given extension on the given context.
 
   :param EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context: The WebGL context on which the extension is to be enabled.
-  :param extension: A string identifying the `WebGL extension <http://www.khronos.org/registry/webgl/extensions/>`_. For example "OES_texture_float".
+  :param extension: A string identifying the `WebGL extension <https://registry.khronos.org/webgl/extensions/>`_. For example "OES_texture_float".
   :type extension: const char*
   :returns: true if the given extension is supported by the context, and false if the extension was not available.
   :rtype: bool

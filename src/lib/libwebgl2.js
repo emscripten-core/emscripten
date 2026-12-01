@@ -672,13 +672,13 @@ var LibraryWebGL2 = {
     // WebGL2 vs GLES3 differences: in GLES3, the timeout parameter is a uint64, where 0xFFFFFFFFFFFFFFFFULL means GL_TIMEOUT_IGNORED.
     // In JS, there's no 64-bit value types, so instead timeout is taken to be signed, and GL_TIMEOUT_IGNORED is given value -1.
     // Inherently the value accepted in the timeout is lossy, and can't take in arbitrary u64 bit pattern (but most likely doesn't matter)
-    // See https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.15
+    // See https://registry.khronos.org/webgl/specs/latest/2.0/#5.15
     {{{ receiveI64ParamAsI53Unchecked('timeout'); }}}
     return GLctx.clientWaitSync(GL.syncs[sync], flags, timeout);
   },
 
   glWaitSync: (sync, flags, {{{ defineI64Param('timeout') }}}) => {
-    // See WebGL2 vs GLES3 difference on GL_TIMEOUT_IGNORED above (https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.15)
+    // See WebGL2 vs GLES3 difference on GL_TIMEOUT_IGNORED above (https://registry.khronos.org/webgl/specs/latest/2.0/#5.15)
     {{{ receiveI64ParamAsI53Unchecked('timeout'); }}}
     GLctx.waitSync(GL.syncs[sync], flags, timeout);
   },
@@ -860,21 +860,21 @@ var LibraryWebGL2 = {
   glProgramParameteri: (program, pname, value) => {
     GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-    err('GL_INVALID_ENUM in glProgramParameteri: WebGL does not support binary shader formats! Calls to glProgramParameteri always fail. See https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_ENUM in glProgramParameteri: WebGL does not support binary shader formats! Calls to glProgramParameteri always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 
   glGetProgramBinary: (program, bufSize, length, binaryFormat, binary) => {
     GL.recordError(GL_INVALID_OPERATION);
 #if GL_ASSERTIONS
-    err('GL_INVALID_OPERATION in glGetProgramBinary: WebGL does not support binary shader formats! Calls to glGetProgramBinary always fail. See https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_OPERATION in glGetProgramBinary: WebGL does not support binary shader formats! Calls to glGetProgramBinary always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 
   glProgramBinary: (program, binaryFormat, binary, length) => {
     GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-    err('GL_INVALID_ENUM in glProgramBinary: WebGL does not support binary shader formats! Calls to glProgramBinary always fail. See https://www.khronos.org/registry/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_ENUM in glProgramBinary: WebGL does not support binary shader formats! Calls to glProgramBinary always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 

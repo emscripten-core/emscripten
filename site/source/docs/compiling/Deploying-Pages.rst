@@ -135,7 +135,7 @@ When planning a testing matrix before pushing a site live, the following items c
 
 - Test that the page works well when put into a background tab. Use the ``blur``, ``focus`` and ``visibilitychange`` DOM events to react to page hide and show events. This is relevant in particular for applications that perform audio playback.
 
-- If the page uses WebGL, make sure that it is able to gracefully handle the WebGL context loss event. Use the `WebGL_lose_context <https://www.khronos.org/registry/webgl/extensions/WEBGL_lose_context/>`_ developer extension to programmatically trigger context loss events when testing.
+- If the page uses WebGL, make sure that it is able to gracefully handle the WebGL context loss event. Use the `WebGL_lose_context <https://registry.khronos.org/webgl/extensions/WEBGL_lose_context/>`_ developer extension to programmatically trigger context loss events when testing.
 
 - Verify that the page works as intended on displays with different ``window.devicePixelRatio`` (DPI) settings, in particular when using WebGL. See `Khronos.org: HandlingHighDPI <https://www.khronos.org/webgl/wiki/HandlingHighDPI>`_. On Windows and macOS, try changing the desktop display scaling setting to test different values of ``window.devicePixelRatio`` that the browser reports.
 
