@@ -72,7 +72,13 @@ EM_VAL _emval_new_u16string(const char16_t*);
 EM_VAL _emval_get_global(const char* name);
 EM_VAL _emval_get_module_property(const char* name);
 EM_VAL _emval_get_property(EM_VAL object, EM_VAL key);
+EM_VAL _emval_get_property_cstring(EM_VAL object, const char* key);
+EM_VAL _emval_get_property_std_string(EM_VAL object, const char* ptr, size_t len);
+EM_VAL _emval_get_property_number(EM_VAL object, double key);
 void _emval_set_property(EM_VAL object, EM_VAL key, EM_VAL value);
+void _emval_set_property_cstring(EM_VAL object, const char* key, EM_VAL value);
+void _emval_set_property_std_string(EM_VAL object, const char* key, const char* ptr, size_t len);
+void _emval_set_property_number(EM_VAL object, const char* key, double value);
 
 bool _emval_equals(EM_VAL first, EM_VAL second);
 bool _emval_strictly_equals(EM_VAL first, EM_VAL second);
@@ -102,6 +108,7 @@ bool _emval_is_number(EM_VAL object);
 bool _emval_is_string(EM_VAL object);
 bool _emval_in(EM_VAL item, EM_VAL object);
 bool _emval_delete(EM_VAL object, EM_VAL property);
+bool _emval_delete_cstring(EM_VAL object, const char* property);
 bool _emval_is_catchable_cpp_exception_object(EM_VAL object);
 [[noreturn]] bool _emval_throw(EM_VAL object);
 EM_VAL _emval_await(EM_VAL promise);
@@ -221,6 +228,29 @@ void writeGenericWireType(GenericWireType*& cursor, T wt) {
   cursor->w[0].u = static_cast<unsigned>(wt);
   ++cursor;
 }
+
+template<typename T>
+inline constexpr bool is_cstring_v =
+    std::is_same<std::remove_cv_t<T>, const char*>::value ||
+    (std::is_array<T>::value &&
+     std::is_same<std::remove_const_t<std::remove_extent_t<T>>, char>::value);
+
+// Matches the types registered as JS numbers (not BigInt) in bind.cpp.
+template<typename T>
+inline constexpr bool is_emval_js_number_v =
+    std::is_same<T, char>::value ||
+    std::is_same<T, signed char>::value ||
+    std::is_same<T, unsigned char>::value ||
+    std::is_same<T, signed short>::value ||
+    std::is_same<T, unsigned short>::value ||
+    std::is_same<T, signed int>::value ||
+    std::is_same<T, unsigned int>::value ||
+#ifndef __wasm64__
+    std::is_same<T, signed long>::value ||
+    std::is_same<T, unsigned long>::value ||
+#endif
+    std::is_same<T, float>::value ||
+    std::is_same<T, double>::value;
 
 inline void writeGenericWireTypes(GenericWireType*&) {
 }
@@ -493,17 +523,48 @@ public:
 
   template<typename T>
   val operator[](const T& key) const {
-    return val(internal::_emval_get_property(as_handle(), val_ref(key).as_handle()));
+    using Base = std::remove_cv_t<T>;
+    if constexpr (internal::is_cstring_v<T>) {
+      return val(internal::_emval_get_property_cstring(as_handle(), key));
+    } else if constexpr (std::is_same<Base, std::string>::value) {
+      return val(internal::_emval_get_property_std_string(as_handle(), key.data(), key.size()));
+    } else if constexpr (internal::is_emval_js_number_v<Base>) {
+      return val(internal::_emval_get_property_number(as_handle(), static_cast<double>(key)));
+    } else {
+      return val(internal::_emval_get_property(as_handle(), val_ref(key).as_handle()));
+    }
   }
 
   template<typename K, typename V, typename... Policies>
   void set(const K& key, const V& value, Policies... policies) {
-    internal::_emval_set_property(as_handle(), val_ref(key).as_handle(), val_ref(value, policies...).as_handle());
+    if constexpr (internal::is_cstring_v<K>) {
+      if constexpr (sizeof...(Policies) == 0) {
+        using BaseV = std::remove_cv_t<V>;
+        if constexpr (std::is_base_of<val, BaseV>::value) {
+          // Borrow directly so val_ref's template overload doesn't copy val subclasses.
+          internal::_emval_set_property_cstring(as_handle(), key, value.as_handle());
+          return;
+        } else if constexpr (std::is_same<BaseV, std::string>::value) {
+          internal::_emval_set_property_std_string(as_handle(), key, value.data(), value.size());
+          return;
+        } else if constexpr (internal::is_emval_js_number_v<BaseV>) {
+          internal::_emval_set_property_number(as_handle(), key, static_cast<double>(value));
+          return;
+        }
+      }
+      internal::_emval_set_property_cstring(as_handle(), key, val_ref(value, policies...).as_handle());
+    } else {
+      internal::_emval_set_property(as_handle(), val_ref(key).as_handle(), val_ref(value, policies...).as_handle());
+    }
   }
 
   template<typename T>
   bool delete_(const T& property) const {
-    return internal::_emval_delete(as_handle(), val_ref(property).as_handle());
+    if constexpr (internal::is_cstring_v<T>) {
+      return internal::_emval_delete_cstring(as_handle(), property);
+    } else {
+      return internal::_emval_delete(as_handle(), val_ref(property).as_handle());
+    }
   }
 
   template<typename... Args>

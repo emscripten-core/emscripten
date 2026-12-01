@@ -593,6 +593,32 @@ module({
             assert.equal(0, cm.count_emval_handles());
         });
 
+        test("direct property get/set/delete fast paths", function() {
+            var stdStringIsUTF8 = cm.getCompilerSetting('EMBIND_STD_STRING_IS_UTF8');
+            var dynKey = stdStringIsUTF8 ? "k\u20acy\0z" : "k\u00e9y\0z";
+            var dynVal = stdStringIsUTF8 ? "v\u20ac\0end" : "v\u00ff\0end";
+            var obj = { "2.5": "numprop" };
+            obj[dynKey] = "dyn_found";
+
+            var res = cm.emval_test_property_fast_paths(obj, dynKey, dynVal);
+            var isMemory64 = cm.getCompilerSetting('MEMORY64');
+            assert.equal("custom_val", obj.custom_val);
+            assert.equal(dynVal, obj.cstr);
+            assert.equal(0x80000000, obj.arrkey);
+            assert.equal(isMemory64 ? 0x80000000n : 0x80000000, obj.num_ulong);
+            assert.equal(3.5, obj.num_double);
+            assert.equal(true, obj.bool_val);
+            assert.equal(false, "fast_prop_sym" in obj);
+
+            assert.equal(dynVal, res.get_cstr);
+            assert.equal(0x80000000, res.get_arr);
+            assert.equal("sym_val", res.get_sym);
+            assert.equal(true, res.del_sym);
+            assert.equal("dyn_found", res.get_std_str);
+            assert.equal("numprop", res.get_num_key);
+            assert.equal(0, cm.count_emval_handles());
+        });
+
         test("void return converts to undefined", function() {
             assert.equal(undefined, cm.emval_test_return_void());
         });

@@ -223,10 +223,45 @@ var LibraryEmVal = {
     return Emval.toHandle(handle[key]);
   },
 
+  _emval_get_property_cstring: (handle, key) => {
+    handle = Emval.toValue(handle);
+    key = getStringOrSymbol(key);
+    return Emval.toHandle(handle[key]);
+  },
+
+  _emval_get_property_std_string: (handle, ptr, len) => {
+    handle = Emval.toValue(handle);
+    return Emval.toHandle(handle[readStdString(ptr, len)]);
+  },
+
+  _emval_get_property_number: (handle, key) => {
+    handle = Emval.toValue(handle);
+    return Emval.toHandle(handle[key]);
+  },
+
   _emval_set_property: (handle, key, value) => {
     handle = Emval.toValue(handle);
     key = Emval.toValue(key);
     value = Emval.toValue(value);
+    handle[key] = value;
+  },
+
+  _emval_set_property_cstring: (handle, key, value) => {
+    handle = Emval.toValue(handle);
+    key = getStringOrSymbol(key);
+    value = Emval.toValue(value);
+    handle[key] = value;
+  },
+
+  _emval_set_property_std_string: (handle, key, ptr, len) => {
+    handle = Emval.toValue(handle);
+    key = getStringOrSymbol(key);
+    handle[key] = readStdString(ptr, len);
+  },
+
+  _emval_set_property_number: (handle, key, value) => {
+    handle = Emval.toValue(handle);
+    key = getStringOrSymbol(key);
     handle[key] = value;
   },
 
@@ -352,6 +387,12 @@ var LibraryEmVal = {
   _emval_delete: (object, property) => {
     object = Emval.toValue(object);
     property = Emval.toValue(property);
+    return delete object[property];
+  },
+
+  _emval_delete_cstring: (object, property) => {
+    object = Emval.toValue(object);
+    property = getStringOrSymbol(property);
     return delete object[property];
   },
 
