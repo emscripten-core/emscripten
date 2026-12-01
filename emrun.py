@@ -965,6 +965,7 @@ def check_output(cmd, *args, **kwargs):
 # Returns a string with something like "AMD64, Intel(R) Core(TM) i5-2557M CPU @
 # 1.70GHz, Intel64 Family 6 Model 42 Stepping 7, GenuineIntel"
 def get_cpu_info():
+  cpu_name = 'Unknown'
   physical_cores = 1
   logical_cores = 1
   frequency = 0
@@ -991,6 +992,12 @@ def get_cpu_info():
         if 'model name' in line:
           cpu_name = re.sub(r'.*model name.*:', '', line, count=1).strip()
       lscpu = check_output(['lscpu'])
+      if cpu_name == 'Unknown':
+        # On ARM Linux, /proc/cpuinfo does not have a 'model name' field, but
+        # lscpu reports the CPU model, e.g. "Model name: Cortex-A76".
+        model_name = re.search(r'Model name:\s*(.*)', lscpu)
+        if model_name:
+          cpu_name = model_name.group(1).strip()
       frequency = math.ceil(float(re.search(r'CPU (max )?MHz: (.*)', lscpu).group(2).strip()))
       sockets = int(re.search(r'Socket\(s\): (.*)', lscpu).group(1).strip())
       physical_cores = sockets * int(re.search(r'Core\(s\) per socket: (.*)', lscpu).group(1).strip())
