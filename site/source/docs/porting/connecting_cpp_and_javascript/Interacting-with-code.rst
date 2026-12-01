@@ -341,10 +341,6 @@ See the :c:macro:`emscripten.h docs <EM_ASM_>` for more details.
    - See how ``{`` and ``}`` are used here to enclose the code. This is
      necessary to differentiate the code from the arguments passed later,
      which are the input values (this is how C macros work).
-   - When using the :c:macro:`EM_ASM` macro, ensure that you only use
-     single quotes('). Double quotes(") will cause a syntax error that
-     is not detected by the compiler and is only shown when looking at
-     a JavaScript console while running the offending code.
    - clang-format may clobber Javascript constructions, such as ``=>``
      turning to ``= >``. To avoid this, add to your ``.clang-format``:
      ``WhitespaceSensitiveMacros: ['EM_ASM', 'EM_JS', 'EM_ASM_INT', 'EM_ASM_DOUBLE', 'EM_ASM_PTR', 'MAIN_THREAD_EM_ASM', 'MAIN_THREAD_EM_ASM_INT', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_ASYNC_EM_ASM']``.
