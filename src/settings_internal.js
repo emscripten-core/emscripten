@@ -16,6 +16,10 @@
 // underscore.
 var WASM_EXPORTS = [];
 
+// Whether compiled code exports any mutable Wasm globals.  These are exported
+// to JS as WebAssembly.Global objects rather than as plain numbers.
+var HAS_MUTABLE_GLOBAL_EXPORTS = false;
+
 // An array of all symbols exported from all the side modules specified on the
 // command line.
 // These are raw symbol names and are not mangled to include the leading

@@ -153,8 +153,11 @@ def update_settings_glue(wasm_file, metadata, base_metadata):
 
   if base_metadata:
     settings.WASM_EXPORTS = base_metadata.all_exports
+    other_exports = base_metadata.other_exports
   else:
     settings.WASM_EXPORTS = metadata.all_exports
+    other_exports = metadata.other_exports
+  settings.HAS_MUTABLE_GLOBAL_EXPORTS = any(e.kind == webassembly.ExternType.GLOBAL and info.mutable for e, info in other_exports)
   if metadata.empty_ctors and not settings.EVAL_CTORS:
     # There are no static constructors to run, so there is no point in calling
     # `__wasm_call_ctors` from JS.  Unless the user asked for it to be exported,
