@@ -63,9 +63,32 @@ static em_task_queue zombie_list_head = {.mutex = PTHREAD_MUTEX_INITIALIZER,
                                          .zombie_prev = &zombie_list_head,
                                          .zombie_next = &zombie_list_head};
 
-static void em_task_queue_free(em_task_queue* queue) {
+bool em_task_queue_init(em_task_queue* queue, pthread_t thread) {
+  task* tasks = malloc(sizeof(task) * EM_TASK_QUEUE_INITIAL_CAPACITY);
+  if (tasks == NULL) {
+    return false;
+  }
+  *queue = (em_task_queue){.notification = NOTIFICATION_NONE,
+                           .mutex = PTHREAD_MUTEX_INITIALIZER,
+                           .processing = false,
+                           .thread = thread,
+                           .tasks = tasks,
+                           .capacity = EM_TASK_QUEUE_INITIAL_CAPACITY,
+                           .head = 0,
+                           .tail = 0,
+                           .zombie_prev = NULL,
+                           .zombie_next = NULL};
+  return true;
+}
+
+void em_task_queue_deinit(em_task_queue* queue) {
+  assert(queue->notification == NOTIFICATION_NONE);
   pthread_mutex_destroy(&queue->mutex);
   free(queue->tasks);
+}
+
+static void em_task_queue_free(em_task_queue* queue) {
+  em_task_queue_deinit(queue);
   free(queue);
 }
 
@@ -98,21 +121,10 @@ em_task_queue* em_task_queue_create(pthread_t thread) {
   if (queue == NULL) {
     return NULL;
   }
-  task* tasks = malloc(sizeof(task) * EM_TASK_QUEUE_INITIAL_CAPACITY);
-  if (tasks == NULL) {
+  if (!em_task_queue_init(queue, thread)) {
     free(queue);
     return NULL;
   }
-  *queue = (em_task_queue){.notification = NOTIFICATION_NONE,
-                           .mutex = PTHREAD_MUTEX_INITIALIZER,
-                           .processing = false,
-                           .thread = thread,
-                           .tasks = tasks,
-                           .capacity = EM_TASK_QUEUE_INITIAL_CAPACITY,
-                           .head = 0,
-                           .tail = 0,
-                           .zombie_prev = NULL,
-                           .zombie_next = NULL};
   return queue;
 }
 
