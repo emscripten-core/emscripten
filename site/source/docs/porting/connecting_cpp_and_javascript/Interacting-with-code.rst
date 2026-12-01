@@ -79,10 +79,9 @@ functions ``ccall`` and ``cwrap`` (otherwise, it will not include them).
 
 .. note::
 
-   `EXPORTED_FUNCTIONS` affects compilation to JavaScript. If you first compile to an object file,
-   then compile the object to JavaScript, you need that option on the second command. If you do
-   it all together as in the example here (source straight to JavaScript) then this just works,
-   of course.
+   :ref:`EXPORTED_FUNCTIONS` and :ref:`EXPORTED_RUNTIME_METHODS` are link-time
+   settings. That is, they only need to be passed on the command line that
+   outputs the final JavaScript or HTML.
 
 After compiling, you can call this function with :js:func:`cwrap` using the
 following JavaScript::
