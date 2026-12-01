@@ -27,7 +27,7 @@ The HTML5 specifications for APIs that are mapped by **html5.h** include:
   - `Pointer Lock Events for relative-mode mouse motion control <https://www.w3.org/TR/pointerlock/>`_.
   - `Vibration API for mobile device haptic vibration feedback control
     <https://www.w3.org/TR/vibration/>`_.
-  - `Page Visibility Events for power management control <https://www.w3.org/TR/page-visibility/>`_.
+  - `Page Visibility Events for power management control <https://html.spec.whatwg.org/multipage/interaction.html#page-visibility>`_.
   - `Touch Events <https://www.w3.org/TR/touch-events/>`_.
   - `Gamepad API <https://www.w3.org/TR/gamepad/>`_.
   - `Beforeunload event
@@ -1559,23 +1559,23 @@ Defines
 
 .. c:macro:: EMSCRIPTEN_EVENT_VISIBILITYCHANGE
 
-  Emscripten `visibilitychange <https://www.w3.org/TR/page-visibility>`__ event.
+  Emscripten `visibilitychange <https://html.spec.whatwg.org/multipage/indices.html#event-visibilitychange>`__ event.
 
 .. c:macro:: EMSCRIPTEN_VISIBILITY_HIDDEN
 
-  The document is `hidden <https://www.w3.org/TR/page-visibility/#pv-page-hidden>`_ (not visible).
+  The document is `hidden <https://html.spec.whatwg.org/multipage/interaction.html#page-visibility>`_ (not visible).
 
 .. c:macro:: EMSCRIPTEN_VISIBILITY_VISIBLE
 
-  The document is at least partially `visible <https://www.w3.org/TR/page-visibility/#pv-page-visible>`_.
+  The document is at least partially `visible <https://html.spec.whatwg.org/multipage/interaction.html#page-visibility>`_.
 
 .. c:macro:: EMSCRIPTEN_VISIBILITY_PRERENDER
 
-  The document is loaded off screen and not visible (`prerender <https://www.w3.org/TR/page-visibility/#pv-prerender>`_).
+  The document is loaded off screen and not visible (prerender). This is a legacy state that is no longer part of the specification, and is not reported by current browsers.
 
 .. c:macro:: EMSCRIPTEN_VISIBILITY_UNLOADED
 
-  The document is to be `unloaded <https://www.w3.org/TR/page-visibility/#pv-unloaded>`_.
+  The document is to be unloaded. This is a legacy state that is no longer part of the specification, and is not reported by current browsers.
 
 
 Struct
@@ -1583,7 +1583,7 @@ Struct
 
 .. c:type:: EmscriptenVisibilityChangeEvent
 
-  The event structure passed in the `visibilitychange <https://www.w3.org/TR/page-visibility/>`__ event.
+  The event structure passed in the `visibilitychange <https://html.spec.whatwg.org/multipage/indices.html#event-visibilitychange>`__ event.
 
   .. c:member:: bool hidden
 
@@ -1619,7 +1619,7 @@ Functions
 
 .. c:function:: EMSCRIPTEN_RESULT emscripten_set_visibilitychange_callback(void *userData, bool useCapture, em_visibilitychange_callback_func callback)
 
-  Registers a callback function for receiving the `visibilitychange <https://www.w3.org/TR/page-visibility/>`_ event.
+  Registers a callback function for receiving the `visibilitychange <https://html.spec.whatwg.org/multipage/indices.html#event-visibilitychange>`_ event.
 
   :param void* userData: |userData-parameter-doc|
   :param bool useCapture: |useCapture-parameter-doc|
