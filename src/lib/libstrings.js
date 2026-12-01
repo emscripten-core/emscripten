@@ -434,7 +434,7 @@ addToLibrary({
     var startIdx = {{{ getHeapOffset('ptr', 'u32') }}};
     // If maxBytesToRead is not passed explicitly, it will be undefined, and this
     // will always evaluate to true. This saves on code size.
-    for (var i = 0; !((i + 1) * 4 > maxBytesToRead); i++) {
+    for (var i = 0; !(i * 4 + 4 > maxBytesToRead); i++) {
       var utf32 = HEAPU32[startIdx + i];
       if (!utf32 && !ignoreNul) break;
       str += String.fromCodePoint(utf32);
