@@ -711,6 +711,14 @@ Here ``my_function`` is a C function that receives a single integer parameter
 (or a pointer, they are both just 32-bit integers for us) and returns an
 integer. This could be something like ``int my_function(char *buf)``.
 
+Note that ``_malloc``, ``_free``, ``HEAPU8`` and ``ccall`` are not exported on
+the ``Module`` object by default, so the example above needs to be built with
+them explicitly exported, for example:
+
+.. code-block:: bash
+
+   emcc example.c -sEXPORTED_FUNCTIONS=_my_function,_malloc,_free -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8
+
 The converse case of exporting allocated memory into JavaScript can be
 tricky when Wasm-based memory is allowed to **grow**, by compiling with
 ``-sALLOW_MEMORY_GROWTH``. Increasing the size of memory changes
