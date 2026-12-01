@@ -69,6 +69,9 @@ private:
   // Only set once in `waitAsync`, never cleared afterward
   bool async = false;
 
+  // Blocking is not allowed on the main thread, so we suspend the program
+  // through ASYNCIFY or JSPI instead. Without them, _wasmfs_poll_wait()
+  // returns 0 immediately and poll() does not wait.
   bool waitAsync(Deadline deadline) {
     {
       std::lock_guard<std::mutex> lock(mutex);

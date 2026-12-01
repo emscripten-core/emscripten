@@ -321,6 +321,9 @@ int _wasmfs_stdin_get_char(void) {
   return c;
 }
 
+// Standalone mode has no JS that could suspend the program, so this behaves
+// like a build without ASYNCIFY or JSPI, where poll() on the main thread times
+// out immediately instead of waiting.
 int _wasmfs_poll_wait(void* key, int ms) {
   (void)key;
   (void)ms;
