@@ -245,8 +245,8 @@ other general tips for using Emscripten:
   Emscripten. For example, if you want to better understand how the *emcc*
   ``--pre-js`` option works, search for ``--pre-js`` in the test suite: the test
   suite is extensive and there are likely to be at least some examples.
-- To learn how to use Emscripten in advanced ways, read :ref:`src/settings.js
-  <settings-js>` and :ref:`emcc <emccdoc>` which describe the compiler options,
+- To learn how to use Emscripten in advanced ways, read :ref:`settings-reference`
+  and :ref:`emcc <emccdoc>` which describe the compiler options,
   and :ref:`emscripten-h` for details on JavaScript-specific C APIs that your
   C/C++ programs can use when compiled with Emscripten.
 - Read the :ref:`FAQ`.
