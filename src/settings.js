@@ -254,7 +254,7 @@ var ALLOW_TABLE_GROWTH = false;
 // as it enables the --low-memory-unused pass
 // When the stack is placed first, which is the default in unoptimized builds
 // and can be requested with ``-Wl,--stack-first``, the global data instead
-// begins right after the stack, and the value of this setting is STACK_SIZE.
+// begins right after the stack, and this setting is ignored.
 var GLOBAL_BASE = 1024;
 
 // Where table slots (function addresses) are allocated.
