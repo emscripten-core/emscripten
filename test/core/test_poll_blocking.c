@@ -10,6 +10,8 @@
 #include <poll.h>
 #include <time.h>
 #include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -113,6 +115,81 @@ void test_unblock_poll() {
   close(pipe_shared[0]); close(pipe_shared[1]);
 }
 
+void *close_after_sleep(void * arg) {
+  sleep_ms(TIMEOUT_MS);
+  close(pipe_shared[1]);
+  return NULL;
+}
+
+// Check if poll unblocks when the write end of the pipe is closed, which makes
+// the read end readable (at EOF) and hung up.
+void test_unblock_poll_on_close() {
+  printf("test_unblock_poll_on_close\n");
+  struct timespec begin, end;
+  pthread_t tid;
+
+  assert(pipe(pipe_shared) == 0);
+
+  struct pollfd fds = {pipe_shared[0], POLLIN, 0};
+  clock_gettime(CLOCK_MONOTONIC, &begin);
+  assert(pthread_create(&tid, NULL, close_after_sleep, NULL) == 0);
+  assert(poll(&fds, 1, -1) == 1);
+  clock_gettime(CLOCK_MONOTONIC, &end);
+  assert(fds.revents & POLLIN);
+  assert(fds.revents & POLLHUP);
+
+  int64_t duration = timespec_delta_ms(&begin, &end);
+  printf(" -> duration: %lld ms\n", duration);
+  assert(duration >= TIMEOUT_MS - TIMEOUT_MARGIN_MS);
+
+  pthread_join(tid, NULL);
+  close(pipe_shared[0]);
+}
+
+void *read_after_sleep(void * arg) {
+  char buf[8192];
+  sleep_ms(TIMEOUT_MS);
+  assert(read(pipe_shared[0], buf, sizeof(buf)) == (ssize_t)sizeof(buf));
+  return NULL;
+}
+
+// Check if poll unblocks when a full pipe becomes writable again because the
+// other end reads from it.
+void test_unblock_poll_on_writable() {
+  printf("test_unblock_poll_on_writable\n");
+  struct timespec begin, end;
+  pthread_t tid;
+  char buf[4096] = {0};
+
+  assert(pipe(pipe_shared) == 0);
+
+  // Fill the pipe up to its capacity. The write end is non-blocking, so the
+  // write that does not fit fails with EAGAIN instead of blocking. The bound
+  // on the loop only avoids hanging if the pipe had no capacity limit.
+  assert(fcntl(pipe_shared[1], F_SETFL, O_NONBLOCK) == 0);
+  int written = 0;
+  for (int i = 0; i < 1000 && written >= 0; i++) {
+    written = write(pipe_shared[1], buf, sizeof(buf));
+  }
+  assert(written == -1 && errno == EAGAIN);
+
+  struct pollfd fds = {pipe_shared[1], POLLOUT, 0};
+  assert(poll(&fds, 1, 0) == 0);
+
+  clock_gettime(CLOCK_MONOTONIC, &begin);
+  assert(pthread_create(&tid, NULL, read_after_sleep, NULL) == 0);
+  assert(poll(&fds, 1, -1) == 1);
+  clock_gettime(CLOCK_MONOTONIC, &end);
+  assert(fds.revents & POLLOUT);
+
+  int64_t duration = timespec_delta_ms(&begin, &end);
+  printf(" -> duration: %lld ms\n", duration);
+  assert(duration >= TIMEOUT_MS - TIMEOUT_MARGIN_MS);
+
+  pthread_join(tid, NULL);
+  close(pipe_shared[0]); close(pipe_shared[1]);
+}
+
 int threads_running = 0;
 pthread_mutex_t running_lock = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t running_cv = PTHREAD_COND_INITIALIZER;
@@ -202,6 +279,8 @@ int main() {
   test_timeout_without_fds();
   test_timeout_with_fds_without_events();
   test_unblock_poll();
+  test_unblock_poll_on_close();
+  test_unblock_poll_on_writable();
   test_ready_fds();
   printf("done\n");
   return 0;
