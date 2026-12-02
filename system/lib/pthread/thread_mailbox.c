@@ -81,7 +81,6 @@ void _emscripten_thread_mailbox_shutdown(pthread_t thread) {
 
   // The mailbox is now empty and will not be accessed again after this point.
   pthread_mutex_destroy(&thread->mailbox.mutex);
-  thread->mailbox.notification = NOTIFICATION_NONE;
 }
 
 void _emscripten_thread_mailbox_init(pthread_t thread) {

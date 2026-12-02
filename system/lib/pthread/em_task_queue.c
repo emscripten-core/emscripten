@@ -169,6 +169,33 @@ static bool em_task_queue_grow(em_task_queue* queue) {
   return true;
 }
 
+// Not thread safe.
+static bool em_task_queue_is_empty(em_task_queue* queue) {
+  return queue->head == queue->tail;
+}
+
+// Not thread safe.
+static bool em_task_queue_is_full(em_task_queue* queue) {
+  return queue->head == (queue->tail + 1) % queue->capacity;
+}
+
+// Not thread safe. Returns true on success and false on failure.
+static bool em_task_queue_enqueue(em_task_queue* queue, task t) {
+  if (em_task_queue_is_full(queue) && !em_task_queue_grow(queue)) {
+    return false;
+  }
+  queue->tasks[queue->tail] = t;
+  queue->tail = (queue->tail + 1) % queue->capacity;
+  return true;
+}
+
+// Not thread safe. Assumes the queue is not empty.
+static task em_task_queue_dequeue(em_task_queue* queue) {
+  task t = queue->tasks[queue->head];
+  queue->head = (queue->head + 1) % queue->capacity;
+  return t;
+}
+
 void em_task_queue_execute(em_task_queue* queue) {
   DBG("em_task_queue_execute");
   queue->processing = true;
@@ -199,27 +226,13 @@ void em_task_queue_cancel(em_task_queue* queue) {
   }
   pthread_mutex_unlock(&queue->mutex);
   queue->processing = false;
-  // Any subsequent messages to this queue will require a new notification.
-  // Clearing the flag is safe here because there are no more outstanding
-  // references to the queue after thread shutdown. This must be the last
-  // access to the queue because cull_zombies may free it once the flag is
-  // cleared.
+  // Any subsequent messages to this queue (for example if a pthread struct is
+  // reused for a future thread, potentially on a different worker) will require
+  // a new notification. Clearing the flag is safe here because there are no
+  // more outstanding references to the queue after thread shutdown. This must
+  // be the last access to the queue because cull_zombies may free it once the
+  // flag is cleared.
   queue->notification = NOTIFICATION_NONE;
-}
-
-bool em_task_queue_enqueue(em_task_queue* queue, task t) {
-  if (em_task_queue_is_full(queue) && !em_task_queue_grow(queue)) {
-    return false;
-  }
-  queue->tasks[queue->tail] = t;
-  queue->tail = (queue->tail + 1) % queue->capacity;
-  return true;
-}
-
-task em_task_queue_dequeue(em_task_queue* queue) {
-  task t = queue->tasks[queue->head];
-  queue->head = (queue->head + 1) % queue->capacity;
-  return t;
 }
 
 void em_task_queue_receive(em_task_queue* queue) {
