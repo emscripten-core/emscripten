@@ -2,9 +2,9 @@
   "a.out.js": 19071,
   "a.out.js.gz": 8052,
   "a.out.nodebug.wasm": 133405,
-  "a.out.nodebug.wasm.gz": 50979,
+  "a.out.nodebug.wasm.gz": 50975,
   "total": 152476,
-  "total_gz": 59031,
+  "total_gz": 59027,
   "sent": [
     "__cxa_throw",
     "_abort_js",

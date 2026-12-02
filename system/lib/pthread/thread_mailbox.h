@@ -7,9 +7,22 @@
 
 #pragma once
 
-#include <em_task_queue.h>
 #include <pthread.h>
-#include <stdbool.h>
+
+#include "proxying_notification_state.h"
+
+struct em_task_queue;
+
+// Intrusive FIFO queue of `em_task_queue` instances with pending notifications
+// for a single thread, linked via `em_task_queue::mailbox_next`.
+typedef struct em_thread_mailbox {
+  // Flag encoding the state of notifications for this mailbox.
+  _Atomic notification_state notification;
+  // Protects access to `head` and `tail`.
+  pthread_mutex_t mutex;
+  struct em_task_queue* head;
+  struct em_task_queue* tail;
+} em_thread_mailbox;
 
 // Try to increment the refcount of the mailbox, ensuring it will stay open
 // until the refcount is decremented again. Returns 1 on success or 0 if the
@@ -19,17 +32,17 @@ int emscripten_thread_mailbox_ref(pthread_t thread);
 // Decrement the mailbox's refcount.
 void emscripten_thread_mailbox_unref(pthread_t thread);
 
-// Send a message to the given `thread`. This should only be called after
-// incrementing the mailbox refcount to ensure it stays open. The receiving
-// thread will receive the message the next time it returns to its event loop,
-// or if the target thread shuts down before then, the message's shutdown
-// handler will be called instead.
-void emscripten_thread_mailbox_send(pthread_t thread, task t);
+// Notify `thread`'s mailbox that `queue` has pending work. This should only be
+// called after incrementing the mailbox refcount to ensure it stays open, and
+// only when `queue` is not already present in the mailbox. The receiving thread
+// will process `queue` the next time it returns to its event loop, or if the
+// target thread shuts down before then, cancel `queue`'s tasks instead.
+void emscripten_thread_mailbox_send(pthread_t thread,
+                                    struct em_task_queue* queue);
 
 // Initialize the mailbox on a pthread struct. Called during `pthread_create`
-// and main thread initialization. Returns true on success and false on
-// allocation failure.
-bool _emscripten_thread_mailbox_init(pthread_t thread);
+// and main thread initialization.
+void _emscripten_thread_mailbox_init(pthread_t thread);
 
 void _emscripten_thread_mailbox_await(pthread_t thread);
 

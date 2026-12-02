@@ -45,6 +45,20 @@ void emscripten_thread_mailbox_unref(pthread_t thread) {
   }
 }
 
+static em_task_queue* mailbox_pop(em_thread_mailbox* mailbox) {
+  pthread_mutex_lock(&mailbox->mutex);
+  em_task_queue* queue = mailbox->head;
+  if (queue != NULL) {
+    mailbox->head = queue->mailbox_next;
+    if (mailbox->head == NULL) {
+      mailbox->tail = NULL;
+    }
+    queue->mailbox_next = NULL;
+  }
+  pthread_mutex_unlock(&mailbox->mutex);
+  return queue;
+}
+
 void _emscripten_thread_mailbox_shutdown(pthread_t thread) {
   assert(thread == pthread_self());
 
@@ -57,21 +71,28 @@ void _emscripten_thread_mailbox_shutdown(pthread_t thread) {
     count = thread->mailbox_refcount;
   }
 
-  // The mailbox is now closed. No more messages will be enqueued. Run the
-  // shutdown handler for any message already in the queue.
-  em_task_queue_cancel(&thread->mailbox);
+  // The mailbox is now closed. No more messages will be enqueued. Cancel any
+  // queued task queues after detaching them so `cull_zombies` cannot free a
+  // queue while it is still linked into the mailbox.
+  em_task_queue* queue;
+  while ((queue = mailbox_pop(&thread->mailbox)) != NULL) {
+    em_task_queue_cancel(queue);
+  }
 
   // The mailbox is now empty and will not be accessed again after this point.
-  em_task_queue_deinit(&thread->mailbox);
+  pthread_mutex_destroy(&thread->mailbox.mutex);
+  thread->mailbox.notification = NOTIFICATION_NONE;
 }
 
-bool _emscripten_thread_mailbox_init(pthread_t thread) {
-  if (!em_task_queue_init(&thread->mailbox, thread)) {
-    return false;
-  }
+void _emscripten_thread_mailbox_init(pthread_t thread) {
+  thread->mailbox = (em_thread_mailbox){
+    .notification = NOTIFICATION_NONE,
+    .mutex = PTHREAD_MUTEX_INITIALIZER,
+    .head = NULL,
+    .tail = NULL,
+  };
   thread->mailbox_refcount = 1;
   thread->waiting_async = 0;
-  return true;
 }
 
 // Internal function, called from runtime_pthread.js
@@ -83,9 +104,12 @@ void _emscripten_check_mailbox() {
   // any atexit functions were registered from a side module.
   DBG("_emscripten_check_mailbox");
   assert(pthread_self());
-  em_task_queue* mailbox = &pthread_self()->mailbox;
+  em_thread_mailbox* mailbox = &pthread_self()->mailbox;
   mailbox->notification = NOTIFICATION_RECEIVED;
-  em_task_queue_execute(mailbox);
+  em_task_queue* queue;
+  while ((queue = mailbox_pop(mailbox)) != NULL) {
+    em_task_queue_receive(queue);
+  }
   notification_state expected = NOTIFICATION_RECEIVED;
   atomic_compare_exchange_strong(
     &mailbox->notification, &expected, NOTIFICATION_NONE);
@@ -94,13 +118,20 @@ void _emscripten_check_mailbox() {
   __pthread_testcancel();
 }
 
-void emscripten_thread_mailbox_send(pthread_t thread, task t) {
+void emscripten_thread_mailbox_send(pthread_t thread, em_task_queue* queue) {
   assert(thread->mailbox_refcount > 0);
+  assert(queue->thread == thread);
+  assert(queue->notification == NOTIFICATION_PENDING);
 
   pthread_mutex_lock(&thread->mailbox.mutex);
-  if (!em_task_queue_enqueue(&thread->mailbox, t)) {
-    assert(0 && "No way to correctly recover from allocation failure");
+  assert(queue->mailbox_next == NULL);
+  if (thread->mailbox.tail != NULL) {
+    assert(thread->mailbox.tail != queue);
+    thread->mailbox.tail->mailbox_next = queue;
+  } else {
+    thread->mailbox.head = queue;
   }
+  thread->mailbox.tail = queue;
   pthread_mutex_unlock(&thread->mailbox.mutex);
 
   // If there is no pending notification for this mailbox, create one. If an old

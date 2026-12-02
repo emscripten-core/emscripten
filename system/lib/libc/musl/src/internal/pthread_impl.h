@@ -10,7 +10,6 @@
 #include "syscall.h"
 #include "atomic.h"
 #ifdef __EMSCRIPTEN__
-#include "em_task_queue.h"
 #include "thread_mailbox.h"
 #include "threading_internal.h"
 #include <emscripten/threading.h>
@@ -94,14 +93,14 @@ struct pthread {
 	// still require dynamic allocation.
 	void* tls_base;
 	// The lowest level of the proxying system. Other threads can enqueue
-	// messages on the mailbox and notify this thread to asynchronously
+	// task queues on the mailbox and notify this thread to asynchronously
 	// process them once it returns to its event loop. When this thread is
 	// shut down, the mailbox is closed (see below) to prevent further
-	// messages from being enqueued and all the remaining queued messages
-	// are dequeued and their shutdown handlers are executed. This allows
-	// other threads waiting for their messages to be processed to be
-	// notified that their messages will not be processed after all.
-	em_task_queue mailbox;
+	// messages from being enqueued and all the remaining queued task queues
+	// have their shutdown handlers executed. This allows other threads
+	// waiting for their messages to be processed to be notified that their
+	// messages will not be processed after all.
+	em_thread_mailbox mailbox;
 	// To ensure that no other thread is concurrently enqueueing a message
 	// when this thread shuts down, maintain an atomic refcount. Enqueueing
 	// threads atomically increment the count from a nonzero number to

@@ -42,6 +42,9 @@ typedef struct em_task_queue {
   int capacity;
   int head;
   int tail;
+  // Intrusive singly-linked list pointer used while this queue has a pending
+  // notification in `thread->mailbox`. Protected by `thread->mailbox.mutex`.
+  struct em_task_queue* mailbox_next;
   // Doubly linked list pointers for the zombie list. See em_task_queue.c for
   // details.
   struct em_task_queue* zombie_prev;
@@ -52,17 +55,12 @@ em_task_queue* em_task_queue_create(pthread_t thread);
 
 void em_task_queue_destroy(em_task_queue* queue);
 
-// In-place initialization and deinitialization variants for embedding an
-// `em_task_queue` directly in another struct. Unlike `em_task_queue_destroy`,
-// `em_task_queue_deinit` requires both that no notifications are pending
-// (`notification == NOTIFICATION_NONE`) and that no notifications can ever be
-// sent again, to avoid TOCTOU races.
-bool em_task_queue_init(em_task_queue* queue, pthread_t thread);
-
-void em_task_queue_deinit(em_task_queue* queue);
-
 // Execute tasks until an empty queue is observed. Internally locks the queue.
 void em_task_queue_execute(em_task_queue* queue);
+
+// Receive a mailbox notification for `queue`, executing its tasks and clearing
+// `notification` if no new work arrives in the meantime.
+void em_task_queue_receive(em_task_queue* queue);
 
 // Cancel all tasks in the queue. Internally locks the queue.
 void em_task_queue_cancel(em_task_queue* queue);

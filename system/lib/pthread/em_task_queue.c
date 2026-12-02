@@ -63,32 +63,11 @@ static em_task_queue zombie_list_head = {.mutex = PTHREAD_MUTEX_INITIALIZER,
                                          .zombie_prev = &zombie_list_head,
                                          .zombie_next = &zombie_list_head};
 
-bool em_task_queue_init(em_task_queue* queue, pthread_t thread) {
-  task* tasks = malloc(sizeof(task) * EM_TASK_QUEUE_INITIAL_CAPACITY);
-  if (tasks == NULL) {
-    return false;
-  }
-  *queue = (em_task_queue){.notification = NOTIFICATION_NONE,
-                           .mutex = PTHREAD_MUTEX_INITIALIZER,
-                           .processing = false,
-                           .thread = thread,
-                           .tasks = tasks,
-                           .capacity = EM_TASK_QUEUE_INITIAL_CAPACITY,
-                           .head = 0,
-                           .tail = 0,
-                           .zombie_prev = NULL,
-                           .zombie_next = NULL};
-  return true;
-}
-
-void em_task_queue_deinit(em_task_queue* queue) {
+static void em_task_queue_free(em_task_queue* queue) {
   assert(queue->notification == NOTIFICATION_NONE);
+  assert(queue->mailbox_next == NULL);
   pthread_mutex_destroy(&queue->mutex);
   free(queue->tasks);
-}
-
-static void em_task_queue_free(em_task_queue* queue) {
-  em_task_queue_deinit(queue);
   free(queue);
 }
 
@@ -121,10 +100,22 @@ em_task_queue* em_task_queue_create(pthread_t thread) {
   if (queue == NULL) {
     return NULL;
   }
-  if (!em_task_queue_init(queue, thread)) {
+  task* tasks = malloc(sizeof(task) * EM_TASK_QUEUE_INITIAL_CAPACITY);
+  if (tasks == NULL) {
     free(queue);
     return NULL;
   }
+  *queue = (em_task_queue){.notification = NOTIFICATION_NONE,
+                           .mutex = PTHREAD_MUTEX_INITIALIZER,
+                           .processing = false,
+                           .thread = thread,
+                           .tasks = tasks,
+                           .capacity = EM_TASK_QUEUE_INITIAL_CAPACITY,
+                           .head = 0,
+                           .tail = 0,
+                           .mailbox_next = NULL,
+                           .zombie_prev = NULL,
+                           .zombie_next = NULL};
   return queue;
 }
 
@@ -208,12 +199,11 @@ void em_task_queue_cancel(em_task_queue* queue) {
   }
   pthread_mutex_unlock(&queue->mutex);
   queue->processing = false;
-  // Any subsequent messages to this queue (for example if a pthread struct is
-  // reused for a future thread, potentially on a different worker) will require
-  // a new notification. Clearing the flag is safe here because in both the
-  // proxying queue and mailbox cases, there are no more outstanding references
-  // to the queue after thread shutdown. This must be the last access to the
-  // queue because cull_zombies may free it once the flag is cleared.
+  // Any subsequent messages to this queue will require a new notification.
+  // Clearing the flag is safe here because there are no more outstanding
+  // references to the queue after thread shutdown. This must be the last
+  // access to the queue because cull_zombies may free it once the flag is
+  // cleared.
   queue->notification = NOTIFICATION_NONE;
 }
 
@@ -232,19 +222,13 @@ task em_task_queue_dequeue(em_task_queue* queue) {
   return t;
 }
 
-static void receive_notification(void* arg) {
-  em_task_queue* tasks = arg;
-  tasks->notification = NOTIFICATION_RECEIVED;
-  em_task_queue_execute(tasks);
+void em_task_queue_receive(em_task_queue* queue) {
+  queue->notification = NOTIFICATION_RECEIVED;
+  em_task_queue_execute(queue);
   notification_state expected = NOTIFICATION_RECEIVED;
   atomic_compare_exchange_strong(
-    &tasks->notification, &expected, NOTIFICATION_NONE);
-  DBG("receive_notification done");
-}
-
-static void cancel_notification(void* arg) {
-  em_task_queue* tasks = arg;
-  em_task_queue_cancel(tasks);
+    &queue->notification, &expected, NOTIFICATION_NONE);
+  DBG("em_task_queue_receive done");
 }
 
 bool em_task_queue_send(em_task_queue* queue, task t) {
@@ -272,10 +256,7 @@ bool em_task_queue_send(em_task_queue* queue, task t) {
     return true;
   }
 
-  emscripten_thread_mailbox_send(queue->thread,
-                                 (task){.func = receive_notification,
-                                        .cancel = cancel_notification,
-                                        .arg = queue});
+  emscripten_thread_mailbox_send(queue->thread, queue);
   emscripten_thread_mailbox_unref(queue->thread);
   return true;
 }
