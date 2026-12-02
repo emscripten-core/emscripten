@@ -73,6 +73,17 @@ var LibraryDylink = {
     return true;
   },
 
+  // Asyncify wraps exports, and we need to look through those wrappers.
+  $unwrapAsyncifyExport__internal: true,
+  $unwrapAsyncifyExport: (func) => {
+#if ASYNCIFY
+    if (func.orig) {
+      return func.orig;
+    }
+#endif
+    return func;
+  },
+
   // Dynamic version of shared.py:make_invoke.  This is needed for invokes
   // that originate from side modules since these are not known at JS
   // generation time.
@@ -824,12 +835,7 @@ var LibraryDylink = {
         if (prop in wasmImports && !wasmImports[prop].stub) {
           // No stub needed, symbol already exists in symbol table
           var res = wasmImports[prop];
-#if ASYNCIFY
-          // Asyncify wraps exports, and we need to look through those wrappers.
-          if (res.orig) {
-            res = res.orig;
-          }
-#endif
+          res = unwrapAsyncifyExport(res);
           return res;
         }
         // Return a stub function that will resolve the symbol
@@ -1348,12 +1354,7 @@ var LibraryDylink = {
       dbg(`dlsym_js: ${symbol} getting table slot for: ${result}`);
 #endif
 
-#if ASYNCIFY
-      // Asyncify wraps exports, and we need to look through those wrappers.
-      if (result.orig) {
-        result = result.orig;
-      }
-#endif
+      result = unwrapAsyncifyExport(result);
       var addr = getFunctionAddress(result);
       if (addr) {
 #if DYLINK_DEBUG
