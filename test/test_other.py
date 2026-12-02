@@ -3665,6 +3665,19 @@ More info: https://emscripten.org
     self.do_runf('embind/test_return_value_policy.cpp', cflags=['-lembind'])
 
   @parameterized({
+    'function': ('FUNCTION',),
+    'method': ('METHOD',),
+    'class_function': ('CLASS_FUNCTION',),
+    'getter': ('GETTER',),
+    'getter_setter': ('GETTER_SETTER',),
+    'functor_getter': ('FUNCTOR_GETTER',),
+    'smart_ptr': ('SMART_PTR',),
+  })
+  def test_embind_return_value_policy_reference_by_value(self, variant):
+    self.assert_fail([EMXX, '-c', test_file('embind/test_return_value_policy_reference_by_value.cpp'), '-DTEST_' + variant],
+                     'return_value_policy::reference cannot be used when returning by value')
+
+  @parameterized({
     '': (),
     'no_dynamic': ('-sDYNAMIC_EXECUTION=0',),
     'wasm64': ('-m64', '-sDYNAMIC_EXECUTION=0'),
