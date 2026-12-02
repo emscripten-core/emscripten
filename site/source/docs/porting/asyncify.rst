@@ -366,6 +366,8 @@ asynchronous. Therefore, you must add ``sleep_for_seconds`` to the
 
     emcc main.cpp libsleep.wasm -O3 -sASYNCIFY -sASYNCIFY_IMPORTS=sleep_for_seconds -sMAIN_MODULE
 
+.. _asyncify_embind:
+
 Usage with Embind
 #################
 

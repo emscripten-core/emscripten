@@ -304,6 +304,35 @@ eventually also be disposed with :js:func:`delete()`:
     // (after 3000ms) refCount = 1
     // (after 5000ms) refCount = 0 -> object is deleted
 
+Other handle methods
+--------------------
+
+In addition to ``delete()`` and ``clone()``, every C++ object handle provides
+the following JavaScript methods:
+
+- ``isDeleted()`` returns ``true`` if this handle has already been deleted.
+- ``isAliasOf(other)`` returns ``true`` if ``other`` is a handle to the same
+  underlying C++ object (for example, a handle produced by ``clone()``, or a
+  handle to the same object through a base class).
+- ``deleteLater()`` schedules the handle to be deleted at a later time, and
+  returns the handle. Pending deletions are processed by the
+  ``flushPendingDeletes()`` function. To have the queue flushed automatically,
+  register a delay function with ``setDelayFunction(fn)``: when the first
+  handle is queued, *embind* calls ``fn(flushPendingDeletes)``, and ``fn`` is
+  expected to arrange for its argument to be called later.
+
+``flushPendingDeletes`` and ``setDelayFunction`` are not exported on the
+``Module`` object by default. Add them to :ref:`EXPORTED_RUNTIME_METHODS`
+to use them:
+
+.. code:: javascript
+
+    // Build with -sEXPORTED_RUNTIME_METHODS=setDelayFunction,flushPendingDeletes
+    Module.setDelayFunction((flush) => setTimeout(flush, 0));
+
+    var x = new Module.MyClass;
+    x.deleteLater(); // x will be deleted on the next event loop iteration.
+
 Value types
 ===========
 
@@ -769,6 +798,44 @@ are available.
 
 .. note:: *Embind* does not support this unless RTTI is enabled.
 
+Iterable classes
+----------------
+
+Bound classes that provide a size method and an element accessor method
+can be made iterable in JavaScript with :cpp:func:`class_::iterable`. The
+template argument is the element type, and the arguments name the two bound
+methods to use. This adds a ``[Symbol.iterator]`` method to the JavaScript
+prototype, so instances can be used with ``for...of``, ``Array.from()`` and
+the spread syntax:
+
+.. code:: cpp
+
+    class IntList {
+    public:
+      size_t size() const;
+      int at(size_t index) const;
+    };
+
+    EMSCRIPTEN_BINDINGS(iterable_example) {
+      class_<IntList>("IntList")
+        .constructor<>()
+        .function("size", &IntList::size)
+        .function("at", &IntList::at)
+        .iterable<int>("size", "at");
+    }
+
+.. code:: javascript
+
+    var list = new Module.IntList;
+    for (var value of list) {
+      console.log(value);
+    }
+    var array = Array.from(list);
+    list.delete();
+
+Vectors registered with :cpp:func:`register_vector` are iterable in the same
+way.
+
 
 Overloaded functions
 ====================
@@ -793,6 +860,24 @@ the appropriate signature.
             .function("foo_float", select_overload<void(float)const>(&HasOverloadedMethods::foo))
             ;
     }
+
+Asynchronous functions
+======================
+
+When building with :ref:`JSPI <asyncify section>`, a bound function or method
+that may suspend (for example by calling ``emscripten_sleep()`` or
+``val::await()``) must be marked with the ``emscripten::async()`` policy. The
+function then returns a ``Promise`` to JavaScript:
+
+.. code:: cpp
+
+    EMSCRIPTEN_BINDINGS(async_example) {
+      function("delayAndReturn", &delayAndReturn, emscripten::async());
+    }
+
+The ``async()`` policy is only supported with JSPI. With ``-sASYNCIFY``, do
+not use it: a bound function instead returns a ``Promise`` only if it actually
+suspended. See :ref:`asyncify_embind` for details.
 
 .. _embind-enums:
 
@@ -1182,7 +1267,11 @@ Out of the box, *embind* provides converters for many standard C++ types:
 +---------------------+--------------------------------------------------------------------+
 | ``std::string``     | ArrayBuffer, Uint8Array, Uint8ClampedArray, Int8Array, or String   |
 +---------------------+--------------------------------------------------------------------+
-| ``std::wstring``    | String (UTF-16 code units)                                         |
+| ``std::wstring``    | String (UTF-32 code units, as ``wchar_t`` is 4 bytes)              |
++---------------------+--------------------------------------------------------------------+
+| ``std::u16string``  | String (UTF-16 code units)                                         |
++---------------------+--------------------------------------------------------------------+
+| ``std::u32string``  | String (UTF-32 code units)                                         |
 +---------------------+--------------------------------------------------------------------+
 | ``emscripten::val`` | anything                                                           |
 +---------------------+--------------------------------------------------------------------+
@@ -1294,6 +1383,36 @@ The following JavaScript can be used to interact with the above C++.
     if (optional !== undefined) {
         console.log(optional);
     }
+
+When passing a ``std::optional<T>`` from JavaScript to C++, ``undefined``
+maps to ``std::nullopt``. Trailing ``std::optional`` parameters of a bound
+function may be omitted entirely when calling it from JavaScript, and
+``std::optional`` fields of a :cpp:class:`value_object` may be left out of the
+JavaScript object:
+
+.. code:: cpp
+
+    void setName(std::string first, std::optional<std::string> last);
+
+    struct Options {
+      int width;
+      std::optional<int> height;
+    };
+
+    EMSCRIPTEN_BINDINGS(optional_args) {
+      register_optional<std::string>();
+      register_optional<int>();
+      function("setName", &setName);
+      value_object<Options>("Options")
+        .field("width", &Options::width)
+        .field("height", &Options::height);
+    }
+
+.. code:: javascript
+
+    Module.setName("Alice");          // last == std::nullopt
+    Module.setName("Alice", "Smith");
+    Module.applyOptions({ width: 100 }); // height == std::nullopt
 
 
 TypeScript Definitions
