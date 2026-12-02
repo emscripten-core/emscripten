@@ -8047,16 +8047,17 @@ void* operator new(size_t size) {
     map_filename = map_referent + '.map'
 
     data = json.loads(utils.read_file(map_filename))
-    if hasattr(data, 'file'):
+    if 'file' in data:
       # the file attribute is optional, but if it is present it needs to refer
       # the output file.
       self.assertPathsIdentical(map_referent, data['file'])
     self.assertGreater(len(data['sources']), 1)
     self.assertContained('src.cpp', data['sources'])
     src_index = data['sources'].index('src.cpp')
-    if hasattr(data, 'sourcesContent'):
+    if data.get('sourcesContent'):
       # the sourcesContent attribute is optional, but if it is present it
-      # needs to contain valid source text.
+      # needs to contain valid source text. An empty list means no source
+      # text is embedded (the default), so there is nothing to compare.
       self.assertTextDataIdentical(src, data['sourcesContent'][src_index])
     mappings = json.loads(self.run_js(
       path_from_root('test/sourcemap2json.mjs'),
