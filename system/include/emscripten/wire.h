@@ -403,6 +403,10 @@ struct GenericBindingType {
 
     template<typename R>
     static WireType toWireType(R&& v, rvp::reference) {
+        // `v` binds to a temporary here when the bound function returns by
+        // value, in which case JS would be handed a dangling pointer.
+        static_assert(std::is_lvalue_reference<R>::value,
+            "return_value_policy::reference cannot be used when returning by value.");
         return &v;
     }
 
