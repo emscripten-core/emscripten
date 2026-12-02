@@ -8039,11 +8039,12 @@ void* operator new(size_t size) {
 
     self.emcc(os.path.abspath('src.cpp'), ['-o', out_filename])
     map_referent = out_filename if self.is_wasm2js() else wasm_filename
-    # after removing the @line and @sourceMappingURL comments, the build
-    # result should be identical to the non-source-mapped debug version.
-    # this is worth checking because the parser AST swaps strings for token
-    # objects when generating source maps, so we want to make sure the
-    # optimizer can deal with both types.
+    # -gsource-map should not change the generated JS: after removing the
+    # sourceMappingURL comment, the output should be identical to the
+    # non-source-mapped debug build.
+    source_mapped_file = read_file(out_filename)
+    source_mapped_file = re.sub(r' *//[@#].*$', '', source_mapped_file, flags=re.MULTILINE)
+    self.assertTextDataIdentical(no_maps_file, source_mapped_file)
     map_filename = map_referent + '.map'
 
     data = json.loads(utils.read_file(map_filename))
