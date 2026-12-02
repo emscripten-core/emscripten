@@ -89,12 +89,10 @@ object.
 .. important:: Always access objects through the :ref:`module` object, as
    shown above.
 
-   While the objects are also available in the global namespace by default,
-   there are cases where they will not be (for example, if you use the
-   :term:`closure compiler` to minify code or wrap compiled code in a
-   function to avoid polluting the global namespace). You can of course
-   use whatever name you like for the module by assigning it to a new
-   variable: ``var MyModuleName = Module;``.
+   *Embind* does not add the bound symbols to the global namespace, so e.g.
+   calling ``lerp()`` directly instead of ``Module.lerp()`` will not work.
+   You can of course use whatever name you like for the module by assigning
+   it to a new variable: ``var MyModuleName = Module;``.
 
 Binding libraries
 =================
