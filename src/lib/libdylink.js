@@ -163,6 +163,39 @@ var LibraryDylink = {
   $unresolvedSymbols__internal: true,
   $unresolvedSymbols: 'new Set()',
 
+  $exportToAddress__internal: true,
+  $exportToAddress: (value) => {
+    if (typeof value === 'function') {
+      return {{{ to64('addFunctionInternal(value)') }}};
+    }
+    return value.value;
+  },
+
+  $isGOTEntryDefined__internal: true,
+  $isGOTEntryDefined: (symName) => {
+    var entry = GOT[symName];
+    return entry && entry.value != UNDEFINED_ADDR;
+  },
+
+  // Returns the GOT entry (a `WebAssembly.Global`) for `symName`, creating it
+  // (with UNDEFINED_ADDR) if needed.
+  $getGOTEntry__internal: true,
+  $getGOTEntry: (symName) => {
+    var entry = GOT[symName];
+    if (!entry) {
+#if DYLINK_DEBUG == 2
+      dbg(`new GOT entry: ${symName}`);
+#endif
+      entry = GOT[symName] = new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true}, UNDEFINED_ADDR);
+    }
+    return entry;
+  },
+
+  $setGOTEntry__internal: true,
+  $setGOTEntry: (symName, addr) => {
+    getGOTEntry(symName).value = addr;
+  },
+
   // Proxy handler used for GOT.mem and GOT.func imports.  Each of these
   // imports is fulfilled dynamically via the `get` method of this proxy
   // handler.  We abuse the `target` of the Proxy in order to pass the set of
@@ -170,12 +203,8 @@ var LibraryDylink = {
   $GOTHandler__internal: true,
   $GOTHandler: {
     get(weakImports, symName) {
-      var rtn = GOT[symName];
-      if (!rtn) {
-#if DYLINK_DEBUG == 2
-        dbg(`new GOT entry: ${symName}`);
-#endif
-        rtn = GOT[symName] = new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true}, UNDEFINED_ADDR);
+      var rtn = getGOTEntry(symName);
+      if (rtn.value == UNDEFINED_ADDR) {
         unresolvedSymbols.add(symName);
       }
       if (!weakImports.has(symName)) {
@@ -247,17 +276,11 @@ var LibraryDylink = {
       }
 #endif
 
-      var existingEntry = GOT[symName] && GOT[symName].value != UNDEFINED_ADDR;
-      if (shouldReplace || !existingEntry) {
+      if (shouldReplace || !isGOTEntryDefined(symName)) {
 #if DYLINK_DEBUG == 2
         dbg(`updateGOT: before: ${symName} : ${GOT[symName]?.value}`);
 #endif
-        var newValue;
-        if (typeof value === 'function') {
-          newValue = {{{ to64('addFunctionInternal(value)') }}};
-        } else if (typeof value.value === POINTER_JS_TYPE) {
-          newValue = value;
-        } else {
+        if (typeof value !== 'function' && typeof value.value !== POINTER_JS_TYPE) {
           // The GOT can only contain addresses (i.e data addresses or function
           // addresses so we currently ignore other types export here.
 #if DYLINK_DEBUG
@@ -265,11 +288,11 @@ var LibraryDylink = {
 #endif
           continue;
         }
+        var newValue = exportToAddress(value);
 #if DYLINK_DEBUG == 2
         dbg(`updateGOT:  after: ${symName} : ${newValue} (${value})`);
 #endif
-        GOT[symName] ??= new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true});
-        GOT[symName].value = newValue;
+        setGOTEntry(symName, newValue);
       }
 #if DYLINK_DEBUG
       else if (GOT[symName].value != value) {
