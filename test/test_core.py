@@ -2283,8 +2283,6 @@ int main(int argc, char **argv) {
 
   @no_wasm2js('massive switches can break js engines')
   def test_bigswitch(self):
-    if not self.is_optimizing():
-      self.skipTest('nodejs takes ~4GB to compile this if the wasm is not optimized, which OOMs')
     self.set_setting('USE_SDL')
     self.do_runf('core/test_bigswitch.c', '''34962: GL_ARRAY_BUFFER (0x8892)
 26214: what?
@@ -2315,8 +2313,6 @@ Success!''')
   @no_ubsan('local count too large for VMs')
   @no_wasm2js('extremely deep nesting, hits stack limit on some VMs')
   def test_indirectbr_many(self):
-    if not self.is_optimizing():
-      self.skipTest('nodejs takes ~1.8GB to compile this if the wasm is not optimized, which can cause OOM on the test runners')
     self.do_core_test('test_indirectbr_many.c')
 
   def test_pack(self):
@@ -6276,8 +6272,8 @@ Module.onRuntimeInitialized = () => {
   def test_unistd_unlink(self):
     # symlinks on node.js on non-linux behave differently (e.g. on Windows they require administrative privileges)
     # so skip testing those bits on that combination.
-    if MACOS and any(arg in self.cflags for arg in ('-DNODEFS', '-DNODERAWFS')):
-      self.skipTest('only tested on linux')
+    if MACOS and '-DNODERAWFS' in self.cflags and self.get_setting('WASMFS'):
+      self.skipTest('wasmfs+noderawfs unlink fails on macOS (unlink.c:171)')
     if '-DNODEFS' in self.cflags:
       if WINDOWS:
         self.cflags += ['-DNO_SYMLINK=1']
