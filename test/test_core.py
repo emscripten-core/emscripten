@@ -2069,9 +2069,9 @@ int main(int argc, char **argv) {
 
   def test_em_js_address_taken(self):
     self.do_core_test('test_em_js_address_taken.c')
-    if self.check_dylink():
-      self.set_setting('MAIN_MODULE', 2)
-      self.do_core_test('test_em_js_address_taken.c')
+    self.check_dylink()
+    self.set_setting('MAIN_MODULE', 2)
+    self.do_core_test('test_em_js_address_taken.c')
 
   def test_runtime_stacksave(self):
     self.do_runf('core/test_runtime_stacksave.c', 'done\n')
