@@ -177,8 +177,7 @@ var LibraryDylink = {
     return entry && entry.value != UNDEFINED_ADDR;
   },
 
-  // Returns the GOT entry (a `WebAssembly.Global`) for `symName`, creating it
-  // (with UNDEFINED_ADDR) if needed.
+  // Returns the GOT entry for `symName`, creating it if needed.
   $getGOTEntry__internal: true,
   $getGOTEntry: (symName) => {
     var entry = GOT[symName];
