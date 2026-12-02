@@ -509,6 +509,10 @@ class Library:
         cmd += cflags
       cmd = self.customize_build_cmd(cmd, src)
 
+      # Normalize source path so that path separators are the same on all
+      # platforms (this means debug info is consistent on all platforms).
+      src = utils.normalize_path(src)
+
       object_basename = utils.unsuffixed_basename(src)
       o = os.path.join(build_dir, object_basename + '.o')
       if o.lower() in objects_lowercase:
@@ -524,7 +528,6 @@ class Library:
           o = os.path.join(build_dir, f'{object_basename}__{object_uuid}.o')
         commands.append(cmd + [src, '-o', o])
       elif batch_inputs:
-        src = utils.normalize_path(src)
         batches.setdefault(tuple(cmd), []).append(src)
       else:
         commands.append(cmd + [src, '-o', o])

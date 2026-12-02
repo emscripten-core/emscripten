@@ -10627,11 +10627,17 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
     self.assertIn(b'somewhere.com/hosted.wasm', read_binary('a.out.wasm'))
 
   @crossplatform
-  def test_dwarf_system_lib(self):
+  @parameterized({
+    '': ('1',),
+    'no_batch': ('0',),
+  })
+  def test_dwarf_system_lib(self, batch_build):
     if config.FROZEN_CACHE:
       self.skipTest("test doesn't work with frozen cache")
-    self.run_process([EMBUILDER, 'build', 'libemmalloc', '--force'])
-    libc = os.path.join(config.CACHE, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
+    cache_dir = os.path.abspath('cache')
+    with env_modify({'EMCC_BATCH_BUILD': batch_build, 'EM_CACHE': cache_dir}):
+      self.run_process([EMBUILDER, 'build', 'libemmalloc'])
+    libc = os.path.join(cache_dir, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
     self.assertExists(libc)
 
     dwdump = self.run_process(
