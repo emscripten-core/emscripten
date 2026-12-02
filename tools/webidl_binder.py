@@ -94,6 +94,7 @@ for thing in data:
 
 pre_c = ['''
 #include <emscripten.h>
+#include <stddef.h>
 #include <stdlib.h>
 
 EM_JS_DEPS(webidl_binder, "$intArrayFromString,$UTF8ToString,$alignMemory,$addOnInit,$hasOwn");

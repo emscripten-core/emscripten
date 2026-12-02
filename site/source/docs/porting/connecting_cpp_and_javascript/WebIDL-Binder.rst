@@ -413,7 +413,7 @@ When C++ code has a pointer to a ``Base`` instance and calls ``virtualFunc()``, 
 
 .. note::
 
-  - You *must* implement all the methods you mentioned in the IDL of the ``JSImplementation`` class (``ImplJS``) or compilation will fail with an error.
+  - You *must* implement all the methods you mentioned in the IDL of the ``JSImplementation`` class (``ImplJS``). This is not checked at compile time: if C++ code calls a method that the JavaScript object does not implement, a JavaScript exception is thrown at runtime (e.g. ``a JSImplementation must implement all functions, you forgot ImplJS::virtualFunc2.``).
   - You will also need to provide an interface definition for the ``Base`` class in the IDL file.
 
 Function overloads
