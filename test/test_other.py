@@ -89,7 +89,6 @@ from decorators import (
   is_slow_test,
   no_bun,
   no_deno,
-  no_mac,
   no_windows,
   only_windows,
   parameterize,
@@ -2404,7 +2403,6 @@ Module['postRun'] = () => {
       side = 'main.cpp'
       main = 'side.cpp'
     else:
-      self.skipTest('https://reviews.llvm.org/D128515')
       side = 'side.cpp'
       main = 'main.cpp'
     self.run_process([
@@ -5365,10 +5363,11 @@ int main() {
     ''')
     self.do_runf('src.c', 'read: 0\nfile size is 104\n')
 
-  @no_mac("TODO: investigate different Node FS semantics on Mac")
   @no_windows("TODO: investigate different Node FS semantics on Windows")
   @with_all_fs
   def test_unlink(self):
+    if MACOS and self.get_setting('WASMFS') and ('-DNODEFS' in self.cflags or '-DNODERAWFS' in self.cflags):
+      self.skipTest('TODO: wasmfs+nodefs/noderawfs unlink fails on macOS (test_unlink.cpp:45)')
     self.do_other_test('test_unlink.cpp')
 
   @crossplatform
@@ -5807,8 +5806,6 @@ __EMSCRIPTEN_MAJOR__ __EMSCRIPTEN_MINOR__ __EMSCRIPTEN_TINY__ EMSCRIPTEN_KEEPALI
 
   @crossplatform
   def test_strftime_zZ(self):
-    if MACOS:
-      self.skipTest('setting LC_ALL is not compatible with macOS python')
 
     tz_lang_infos = [
       {'env': {'LC_ALL': 'en_GB', 'TZ': 'Europe/London'}, 'expected_utc': 'UTC+0100'},
@@ -6444,9 +6441,8 @@ int main(void) {
   @crossplatform
   @requires_pthreads
   @flaky('https://github.com/emscripten-core/emscripten/issues/19683')
-  # The flakiness of this test is very high on macOS, and deno so just disable it
+  # The flakiness of this test is very high on deno so just disable it
   # completely in these cases.
-  @no_mac('https://github.com/emscripten-core/emscripten/issues/19683')
   @no_deno('https://github.com/emscripten-core/emscripten/issues/19683')
   def test_pthread_print_override_modularize(self):
     self.set_setting('EXPORT_NAME', 'Test')
@@ -14201,7 +14197,6 @@ void foo() {}
     self.do_runf_out_file('unistd/fstatfs.c', cflags=['-sASSERTIONS=2'])
 
   @no_windows("test is Linux-specific")
-  @no_mac("test is Linux-specific")
   @requires_node
   def test_unistd_close_noderawfs(self):
     self.set_setting('NODERAWFS')
@@ -14778,7 +14773,6 @@ int main() {
     ''')
     self.do_runf('test_em_js_deps.cpp')
 
-  @no_mac('https://github.com/emscripten-core/emscripten/issues/18175')
   @crossplatform
   def test_stack_overflow(self):
     self.set_setting('STACK_OVERFLOW_CHECK', 1)
