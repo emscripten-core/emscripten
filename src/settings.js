@@ -191,7 +191,7 @@ var MAXIMUM_MEMORY = 2147483648;
 // If false, we abort with an error if we try to allocate more memory than
 // we can (INITIAL_MEMORY). If true, we will grow the memory arrays at
 // runtime, seamlessly and dynamically.
-// See https://code.google.com/p/v8/issues/detail?id=3907 regarding
+// See https://crbug.com/v8/3907 regarding
 // memory growth performance in chrome.
 // Note that growing memory means we replace the JS typed array views, as
 // once created they cannot be resized. (In wasm we can grow the Memory, but
@@ -252,6 +252,9 @@ var ALLOW_TABLE_GROWTH = false;
 // Where global data begins; the start of static memory.
 // A GLOBAL_BASE of 1024 or above is useful for optimizing load/store offsets,
 // as it enables the --low-memory-unused pass
+// When the stack is placed first, which is the default in unoptimized builds
+// and can be requested with ``-Wl,--stack-first``, the global data instead
+// begins right after the stack, and this setting is ignored.
 var GLOBAL_BASE = 1024;
 
 // Where table slots (function addresses) are allocated.
@@ -504,7 +507,7 @@ var FULL_ES3 = false;
 
 // Includes code to emulate various desktop GL features. Incomplete but useful
 // in some cases, see
-// http://kripken.github.io/emscripten-site/docs/porting/multimedia_and_graphics/OpenGL-support.html
+// https://emscripten.org/docs/porting/multimedia_and_graphics/OpenGL-support.html
 var LEGACY_GL_EMULATION = false;
 
 // If you specified LEGACY_GL_EMULATION = 1 and only use fixed function pipeline
@@ -1210,7 +1213,8 @@ var EXPORT_NAME = 'Module';
 //
 // When this flag is set, the following features (linker flags) are unavailable:
 //
-//  - RELOCATABLE: the function loadDynamicLibrary would need to eval().
+//  - -shared/-sSIDE_MODULE: the EM_ASM and EM_JS code of side modules would
+//    need to be eval()'d when they are loaded at runtime.
 //
 // Additionally, the following Emscripten runtime functions are unavailable when
 // DYNAMIC_EXECUTION=0 is set, and an attempt to call them will throw an exception:
@@ -1893,8 +1897,7 @@ var PURE_WASI = false;
 // depend on being able to define the memory in JavaScript:
 //
 // - -pthread
-// - RELOCATABLE
-// - ASYNCIFY_LAZY_LOAD_CODE
+// - -sWASM_WORKERS
 // - WASM2JS (WASM=0)
 var IMPORTED_MEMORY = false;
 

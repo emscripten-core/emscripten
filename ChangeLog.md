@@ -20,6 +20,10 @@ See docs/process.md for more on how version tagging works.
 
 7.0.2 (in development)
 ----------------------
+- Removed built-in SCons support (`emscons` and `tools/scons`), which was
+  deprecated in 6.0.11 (#27848). Projects using SCons with Emscripten can
+  configure `CC`, `CXX`, `AR`, and `RANLIB` directly to use `emcc`, `em++`,
+  `emar`, and `emranlib`. (See #27835)
 - The WebGL extensions `EXT_render_snorm`, `EXT_texture_mirror_clamp_to_edge`,
   `OES_sample_variables`, `OES_shader_multisample_interpolation`,
   `WEBGL_compressed_texture_pvrtc`, `WEBGL_render_shared_exponent` and
@@ -35,6 +39,12 @@ See docs/process.md for more on how version tagging works.
   are now moved correctly into `-sLEGACY_GL_EMULATION` mode. In GLES and WebGL,
   use the correct API functions `glClearDepthf()` and `glDepthRangef()` instead.
   (#28379)
+- mimalloc was updated to 3.7.1. (#28399)
+- The `--emrun` linker flag can again be used together with `-sEXIT_RUNTIME=0`,
+  which was made an error in 3.1.74. `--emrun` still enables `EXIT_RUNTIME` by
+  default, but if it is explicitly disabled, the runtime is now kept alive
+  after `main()` returns. `emrun` then captures `stdout` and `stderr` as
+  before, but the page does not report an exit code to it. (#28407)
 
 7.0.1 - 11/21/26
 ----------------

@@ -29,7 +29,7 @@ extern "C" {
  *    site/source/docs/api_reference/html5.h.rst
  * You can also build docs locally as HTML or other formats in site/
  * An online HTML version (which may be of a different version of Emscripten)
- *    is up at http://kripken.github.io/emscripten-site/docs/api_reference/html5.h.html
+ *    is up at https://emscripten.org/docs/api_reference/html5.h.html
  */
 
 #define EMSCRIPTEN_EVENT_KEYPRESS               1

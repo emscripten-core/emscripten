@@ -170,7 +170,7 @@ def generate_minimal_runtime_html(target, js_target, target_basename):
     shell = shell.replace('{{{ DOWNLOAD_JS_AND_WASM_FILES }}}', generate_minimal_runtime_load_statement(target_basename))
 
   temp_files = shared.get_temp_files()
-  with temp_files.get_file(suffix='.js') as shell_temp:
+  with temp_files.get_file(suffix='.html') as shell_temp:
     utils.write_file(shell_temp, shell)
     shell = building.read_and_preprocess(shell_temp)
 

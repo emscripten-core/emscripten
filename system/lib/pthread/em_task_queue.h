@@ -52,6 +52,15 @@ em_task_queue* em_task_queue_create(pthread_t thread);
 
 void em_task_queue_destroy(em_task_queue* queue);
 
+// In-place initialization and deinitialization variants for embedding an
+// `em_task_queue` directly in another struct. Unlike `em_task_queue_destroy`,
+// `em_task_queue_deinit` requires both that no notifications are pending
+// (`notification == NOTIFICATION_NONE`) and that no notifications can ever be
+// sent again, to avoid TOCTOU races.
+bool em_task_queue_init(em_task_queue* queue, pthread_t thread);
+
+void em_task_queue_deinit(em_task_queue* queue);
+
 // Execute tasks until an empty queue is observed. Internally locks the queue.
 void em_task_queue_execute(em_task_queue* queue);
 

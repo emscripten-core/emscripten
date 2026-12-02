@@ -9,10 +9,13 @@ that the compiled code can be used in a natural way by "normal"
 JavaScript. *Embind* also supports :ref:`calling JavaScript classes
 from C++ <embind-val-guide>`.
 
-Embind has support for binding most C++ constructs, including those
-introduced in C++11 and C++14. Its only significant limitation is
-that it does not currently support :ref:`raw pointers with complicated
-lifetime semantics <embind-raw-pointers>`.
+Embind has support for binding most C++11, C++14 and C++17 constructs (such
+as ``std::optional``). Its only significant limitation is that it does not
+currently support :ref:`raw pointers with complicated lifetime semantics
+<embind-raw-pointers>`.
+
+.. note:: *Embind* requires C++17 or newer since Emscripten 4.0.20. This is
+   the compiler's default language standard.
 
 This article shows how to use :cpp:func:`EMSCRIPTEN_BINDINGS` blocks to
 create bindings for functions, classes, value types, pointers (including
@@ -54,7 +57,7 @@ the simple C++ ``lerp()`` :cpp:func:`function` to JavaScript.
     }
 
 To compile the above example using *embind*, we invoke *emcc* with the
-:ref:`bind <emcc-bind>` option::
+``-lembind`` option, which links in the *embind* library::
 
    emcc -lembind -o quick_example.js quick_example.cpp
 
@@ -783,7 +786,7 @@ the appropriate signature.
         void foo(float f) const;
     };
 
-    EMSCRIPTEN_BINDING(overloads) {
+    EMSCRIPTEN_BINDINGS(overloads) {
         class_<HasOverloadedMethods>("HasOverloadedMethods")
             .function("foo", select_overload<void()>(&HasOverloadedMethods::foo))
             .function("foo_int", select_overload<void(int)>(&HasOverloadedMethods::foo))
@@ -933,8 +936,9 @@ To expose a C++ :cpp:func:`constant` to JavaScript, simply write:
 Class Properties
 ================
 
-.. warning:: By default ``property()`` bindings to objects use
-    ``return_value_policy::copy`` which can very easily lead to memory leaks
+.. warning:: By default (when no :ref:`return value policy
+    <embind-object-ownership>` is specified) ``property()`` bindings to objects
+    return a copy of the object, which can very easily lead to memory leaks
     since each access to the property will create a new object that must be
     deleted. Alternatively, use ``return_value_policy::reference``, so a new
     object is not allocated and changes to the object will be reflected in the
@@ -968,11 +972,12 @@ Class properties can be defined several ways as seen below.
             // Same as above, but this will return a copy and the object must be deleted or it will
             // leak!
             .property("locationCopy", &Person::location)
-            // Bind using a only getter method for read only access.
-            .property("readOnlyLocation", &Person::getLocation, return_value_policy::reference())
-            // Bind using a getter and setter method.
-            .property("getterAndSetterLocation", &Person::getLocation, &Person::setLocation,
-                      return_value_policy::reference());
+            // Bind using only a getter method for read only access. getLocation() returns
+            // by value, so return_value_policy::reference() cannot be used here and each
+            // access returns a copy that must be deleted.
+            .property("readOnlyLocation", &Person::getLocation)
+            // Bind using a getter and setter method. This also returns a copy.
+            .property("getterAndSetterLocation", &Person::getLocation, &Person::setLocation);
         class_<Point>("Point")
             .property("x", &Point::x)
             .property("y", &Point::y);
@@ -989,8 +994,12 @@ Class properties can be defined several ways as seen below.
             console.log(locationCopy.x); // 99
             // Important: delete any copies!
             locationCopy.delete();
-            console.log(person.readOnlyLocation.x); // 42
-            console.log(person.getterAndSetterLocation.x); // 42
+            let readOnlyLocation = person.readOnlyLocation;
+            console.log(readOnlyLocation.x); // 42
+            readOnlyLocation.delete();
+            let getterAndSetterLocation = person.getterAndSetterLocation;
+            console.log(getterAndSetterLocation.x); // 42
+            getterAndSetterLocation.delete();
             person.delete();
         );
     }
@@ -1178,9 +1187,10 @@ Out of the box, *embind* provides converters for many standard C++ types:
 | ``emscripten::val`` | anything                                                           |
 +---------------------+--------------------------------------------------------------------+
 
-\*BigInt when MEMORY64 is used, Number otherwise.
+\*BigInt when building for wasm64 (``-m64``), Number otherwise.
 
-\*\*Requires BigInt support to be enabled with the `-sWASM_BIGINT` flag.
+\*\*Requires BigInt support, which is enabled by default (it is not available
+with ``-sWASM=0``).
 
 For convenience, *embind* provides factory functions to register
 ``std::vector<T, class Allocator=std::allocator<T>>`` (:cpp:func:`register_vector`), ``std::map<K, V, class Compare=std::less<K>, class Allocator=std::allocator<std::pair<const K, V>>>``

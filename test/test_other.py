@@ -3,8 +3,6 @@
 # University of Illinois/NCSA Open Source License.  Both these licenses can be
 # found in the LICENSE file.
 
-# ruff: file-ignore[multiple-spaces-before-keyword]
-
 import errno
 import glob
 import hashlib
@@ -115,7 +113,6 @@ from decorators import (
 )
 
 from tools import building, cache, config, response_file, shared, utils, webassembly
-from tools.building import get_building_env
 from tools.link import binary_encode
 from tools.system_libs import DETERMINISTIC_PREFIX
 from tools.utils import (
@@ -262,11 +259,6 @@ def requires_tool(tool, env_name=None):
 def requires_ninja(func):
   assert callable(func)
   return requires_tool('ninja')(func)
-
-
-def requires_scons(func):
-  assert callable(func)
-  return requires_tool('scons')(func)
 
 
 def requires_rust(func):
@@ -1355,6 +1347,44 @@ f.close()
     self.run_process(cmd + ['-O2'])
     self.assert_fail(cmd + ['-fsanitize=address'], 'error: --stack-first is not compatible with asan')
     self.assert_fail(cmd + ['-sGLOBAL_BASE=1024'], 'error: --stack-first is not compatible with -sGLOBAL_BASE')
+
+  @parameterized({
+    # In an unoptimized build the stack comes first, and the static data is
+    # placed right after it.
+    '': ([],),
+    'stack_size': (['-sSTACK_SIZE=1mb'],),
+    'no_stack_first': (['-Wl,--no-stack-first'],),
+    'user_global_base': (['-sGLOBAL_BASE=4096'],),
+    # In an optimized build the static data comes first.
+    'O2': (['-O2'],),
+    'O2_stack_first': (['-O2', '-Wl,--stack-first'],),
+  })
+  def test_global_base(self, args):
+    # Verify that the value of the GLOBAL_BASE setting, as seen by JS library
+    # code, is the address where the linker placed the static data.
+    create_file('lib.js', '''
+      addToLibrary({
+        get_global_base__sig: 'p',
+        get_global_base: () => {{{ GLOBAL_BASE }}},
+      });
+    ''')
+    create_file('main.c', r'''
+      #include <stdio.h>
+
+      extern char __global_base;
+
+      void* get_global_base(void);
+
+      int main() {
+        if (get_global_base() != (void*)&__global_base) {
+          printf("GLOBAL_BASE is %p, but __global_base is %p\n", get_global_base(), (void*)&__global_base);
+          return 1;
+        }
+        puts("ok");
+        return 0;
+      }
+    ''')
+    self.do_runf('main.c', 'ok\n', cflags=['--js-library=lib.js'] + args)
 
   def test_side_module_global_base(self):
     expected = 'emcc: error: GLOBAL_BASE is not compatible with SIDE_MODULE'
@@ -3415,85 +3445,6 @@ More info: https://emscripten.org
 
       self.clear()
 
-  @requires_scons
-  @with_env_modify({'EMSCRIPTEN_ROOT': path_from_root()})
-  def test_scons(self):
-    # this test copies the site_scons directory alongside the test
-    copytree(test_file('scons/simple'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-    proc = self.run_process(['scons'], stderr=PIPE)
-    self.assertContained('emscripten: warning: SCons integration is deprecated', proc.stderr)
-    output = self.run_js('scons_integration.js', assert_returncode=5)
-    self.assertContained('If you see this - the world is all right!', output)
-
-  @requires_scons
-  @with_env_modify({
-    'EMSCRIPTEN_ROOT': path_from_root(),
-    'EMSCONS_PKG_CONFIG_LIBDIR': '/pkg/config/libdir',
-    'EMSCONS_PKG_CONFIG_PATH': '/pkg/config/path',
-  })
-  def test_scons_env(self):
-    # this test copies the site_scons directory alongside the test
-    copytree(test_file('scons/env'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-
-    expected_to_propagate = json.dumps({
-      'CC': path_from_root('emcc'),
-      'CXX': path_from_root('em++'),
-      'AR': path_from_root('emar'),
-      'RANLIB': path_from_root('emranlib'),
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': '/pkg/config/libdir',
-        'PKG_CONFIG_PATH': '/pkg/config/path',
-      },
-    })
-
-    self.run_process(['scons', '--expected-env', expected_to_propagate])
-
-  @requires_scons
-  def test_scons_env_no_emscons(self):
-    copytree(test_file('scons/env'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-
-    expected_to_propagate = json.dumps({
-      'CC': 'emcc',
-      'CXX': 'em++',
-      'AR': 'emar',
-      'RANLIB': 'emranlib',
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': None,
-        'PKG_CONFIG_PATH': None,
-      },
-    })
-
-    self.run_process(['scons', '--expected-env', expected_to_propagate])
-
-  @requires_scons
-  def test_emscons(self):
-    copytree(test_file('scons/simple'), '.')
-    proc = self.run_process([path_from_root('emscons'), 'scons'], stderr=PIPE)
-    self.assertContained('emscons: warning: emscons is deprecated', proc.stderr)
-    output = self.run_js('scons_integration.js', assert_returncode=5)
-    self.assertContained('If you see this - the world is all right!', output)
-
-  @requires_scons
-  def test_emscons_env(self):
-    copytree(test_file('scons/env'), '.')
-
-    building_env = get_building_env()
-    expected_to_propagate = json.dumps({
-      'CC': path_from_root('emcc'),
-      'CXX': path_from_root('em++'),
-      'AR': path_from_root('emar'),
-      'RANLIB': path_from_root('emranlib'),
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': building_env['PKG_CONFIG_LIBDIR'],
-        'PKG_CONFIG_PATH': building_env['PKG_CONFIG_PATH'],
-      },
-    })
-
-    self.run_process([path_from_root('emscons'), 'scons', '--expected-env', expected_to_propagate])
-
   @crossplatform
   @requires_tool('meson')
   @requires_ninja
@@ -5042,6 +4993,18 @@ int main() {
   def test_no_exit_runtime_strict(self):
     self.do_other_test('test_no_exit_runtime_strict.c', cflags=['-sSTRICT'])
 
+  @parameterized({
+    '': ([], True),
+    'exit_runtime': (['-sEXIT_RUNTIME'], True),
+    'no_exit_runtime': (['-sEXIT_RUNTIME=0'], False),
+  })
+  def test_emrun_exit_runtime(self, args, expect_exit):
+    # --emrun enables EXIT_RUNTIME by default, so that the page can report its
+    # exit code to emrun, but EXIT_RUNTIME can still be explicitly disabled.
+    self.run_process([EMCC, test_file('core/test_atexit.c'), '--emrun'] + args)
+    output = self.run_js('a.out.js')
+    self.assertContainedIf('B\nA\n', output, expect_exit)
+
   def test_extra_opt_levels(self):
     # Opt levels that we don't tend to test elsewhere
     for opt in ('-Og', '-Ofast'):
@@ -6497,7 +6460,7 @@ int main(void) {
       main();
     ''')
 
-    self.emcc('main.c', ['-o' 'test.js'])
+    self.emcc('main.c', ['-o', 'test.js'])
     output = self.run_js('main.js')
     self.assertNotContained('Hello, world!', output)
     self.assertContained('Hello, earth!', output)
@@ -7937,10 +7900,10 @@ addToLibrary({
     'O2': (['-O2'], 137000),
     'emmalloc': (['-sMALLOC=emmalloc'], 185000),
     'dlmalloc': (['-sMALLOC=dlmalloc'], 191000),
-    'mimalloc': (['-sMALLOC=mimalloc'], 261000),
+    'mimalloc': (['-sMALLOC=mimalloc'], 272000),
     'emmalloc_O2': (['-sMALLOC=emmalloc', '-O2'], 131000),
     'dlmalloc_O2': (['-sMALLOC=dlmalloc', '-O2'], 137000),
-    'mimalloc_O2': (['-sMALLOC=mimalloc', '-O2'], 201000),
+    'mimalloc_O2': (['-sMALLOC=mimalloc', '-O2'], 212000),
   })
   # This test verifies the output code size of the different -sMALLOC= modes.
   def test_malloc_size(self, args, max_size):
@@ -8719,6 +8682,39 @@ int main() {
       int main() {}
     ''')
     self.do_runf('src.cpp', 'constructing A!\nconstructing B!\n', cflags=args)
+
+  @also_with_minimal_runtime
+  def test_empty_ctors(self):
+    # The linker generates the `__wasm_call_ctors` function even for a program
+    # that has no static constructors.  The JS code should not call such an
+    # empty function.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O1'])
+    self.assertNotContained('__wasm_call_ctors', read_file('hello_world.js'))
+
+    # In builds that run metadce the function is then removed from the wasm
+    # file as well.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O3', '--profiling-funcs'])
+    self.assertNotIn('$__wasm_call_ctors', self.parse_wasm('hello_world.wasm')[2])
+
+    # The function is kept if it was explicitly exported.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O3', '--profiling-funcs', '-sEXPORTED_FUNCTIONS=_main,___wasm_call_ctors'])
+    self.assertIn('$__wasm_call_ctors', self.parse_wasm('hello_world.wasm')[2])
+
+    # Static constructors still get called.
+    create_file('ctor.c', r'''
+      #include <stdio.h>
+
+      __attribute__((constructor)) void ctor() {
+        puts("ctor");
+      }
+
+      int main() {
+        puts("main");
+        return 0;
+      }
+    ''')
+    self.do_runf('ctor.c', 'ctor\nmain\n', cflags=['-O1'])
+    self.assertContained('__wasm_call_ctors', read_file('ctor.js'))
 
   # test debug info and debuggability of JS output
   @crossplatform
@@ -10808,6 +10804,22 @@ T4:ASSERTIONS > 1
 T5:ASSERTIONS
 T6:(else) !ASSERTIONS""", output)
 
+  def test_html_preprocess_minimal_runtime(self):
+    # With MINIMAL_RUNTIME it is a temporary copy of the shell file that gets
+    # preprocessed.  Verify that `<style>` blocks are left alone there too.
+    create_file('shell.html', '''\
+<style>
+#foo {}
+</style>
+#if MINIMAL_RUNTIME
+minimal
+#endif
+{{{ DOWNLOAD_JS_AND_WASM_FILES }}}
+''')
+    self.run_process([EMCC, test_file('hello_world.c'), '-o', 'out.html', '-sMINIMAL_RUNTIME', '--shell-file', 'shell.html'])
+    output = read_file('out.html')
+    self.assertContained('<style>\n#foo {}\n</style>\nminimal\n', output)
+
   def test_shell_file_unused(self):
     create_file('foo.html', '')
     expected = 'emcc: error: --shell-file ignored when not generating html output [-Wunused-command-line-argument] [-Werror]'
@@ -12404,6 +12416,10 @@ int main(void) {
     self.set_setting('PTHREADS_DEBUG')
     self.set_setting('ASYNCIFY')
     self.do_other_test('test_pthread_asyncify.c')
+
+  @requires_pthreads
+  def test_pthread_create_nomem(self):
+    self.do_other_test('test_pthread_create_nomem.c', cflags=['-sABORTING_MALLOC=0'])
 
   @requires_pthreads
   def test_pthread_reuse(self):
@@ -16196,12 +16212,20 @@ addToLibrary({
     self.do_runf('main.c')
 
   @also_with_minimal_runtime
-  def test_getentropy(self):
+  @parameterized({
+    '': ([],),
+    'growable_arraybuffers': (['-sALLOW_MEMORY_GROWTH', '-sGROWABLE_ARRAYBUFFERS=2'],),
+  })
+  def test_getentropy(self, args):
     # Regression test for `getentropy`/`random_get` returning a spurious
     # non-zero (errno) result for small requests.  A single-byte buffer is the
     # important case: if the JS implementation returns the filled buffer rather
     # than the `0` success code, the buffer coerces to its (non-zero) byte value
     # and the call appears to fail.
+    # The growable_arraybuffers variant checks that a resizable heap works,
+    # since crypto.getRandomValues() rejects views of resizable ArrayBuffers.
+    if '-sGROWABLE_ARRAYBUFFERS=2' in args:
+      self.require_node_26()
     create_file('main.c', r'''
       #include <assert.h>
       #include <stdio.h>
@@ -16216,7 +16240,7 @@ addToLibrary({
         return 0;
       }
     ''')
-    self.do_runf('main.c', 'done\n')
+    self.do_runf('main.c', 'done\n', cflags=args)
 
   def test_em_js_bool_macro_expansion(self):
     # Normally macros like `true` and `false` are not expanded inside

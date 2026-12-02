@@ -5880,6 +5880,10 @@ got: 10
     self.cflags += ['--embed-file', test_file('test_utf8_bench.txt') + '@/utf8_corpus.txt']
     self.do_runf('test_utf8_bench.c', 'done\n')
 
+  @with_both_text_decoder
+  def test_utf_partial_code_unit(self):
+    self.do_core_test('test_utf_partial_code_unit.c')
+
   # Test that invalid character in UTF8 does not cause decoding to crash.
   @with_both_text_decoder
   @also_with_minimal_runtime
@@ -9551,10 +9555,6 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @requires_pthreads
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_pthread_dylink_main_module_1(self):
-    # TODO: For some reason, -lhtml5 must be passed in -sSTRICT mode, but can NOT
-    # be passed when not compiling in -sSTRICT mode. That does not seem intentional?
-    if self.get_setting('STRICT'):
-      self.cflags += ['-lhtml5']
     self.set_setting('MAIN_MODULE')
     self.do_runf('hello_world.c', cflags=['-Wno-experimental', '-pthread'])
 
@@ -9709,10 +9709,6 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @needs_dylink
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_gl_main_module(self):
-    # TODO: For some reason, -lGL must be passed in -sSTRICT mode, but can NOT
-    # be passed when not compiling in -sSTRICT mode. That does not seem intentional?
-    if self.get_setting('STRICT'):
-      self.cflags += ['-lGL']
     self.set_setting('MAIN_MODULE')
     self.do_runf('core/test_gl_get_proc_address.c', cflags=['-sGL_ENABLE_GET_PROC_ADDRESS'])
 
@@ -9923,7 +9919,7 @@ int main() {
 
   @no_modularize_instance('uses Module object directly')
   def test_emscripten_async_load_script(self):
-    create_file('script1.js', 'Module._set(456);''')
+    create_file('script1.js', 'Module._set(456);')
     create_file('file1.txt', 'first')
     create_file('file2.txt', 'second')
     # `--from-emcc` needed here otherwise the output defines `var Module =` which will shadow the

@@ -56,8 +56,8 @@ notifications from the program to be calls to ``alert()``.
    ``Module`` — this is done automatically for a ``--pre-js`` file.
 
 When generating HTML, Emscripten creates a ``Module`` object with default
-methods (see `src/shell.html
-<https://github.com/emscripten-core/emscripten/blob/1.29.12/src/shell.html#L1220>`_).
+methods (see `html/shell.html
+<https://github.com/emscripten-core/emscripten/blob/main/html/shell.html>`_).
 In this case you should again use ``--pre-js``, but this time you add properties
 to the *existing* ``Module`` object, for example:
 
@@ -252,7 +252,7 @@ Other methods
   callback to provide the contents of the data files back to the file loading
   scripts. The return value of this callback should be an Arraybuffer with the
   contents of the downloaded file data. See file
-  ``test/manual_download_data.html`` and the test
+  ``test/browser/test_manual_download_data.html`` and the test
   ``browser.test_preload_file_with_manual_data_download`` for an example.
 
 .. js:function:: Module.instantiateWasm
@@ -286,7 +286,7 @@ Other methods
   This won't work with ``-sWASM_ASYNC_COMPILATION=0`` or with pthreads but in
   other cases this results in the default loading behavior.
 
-  See the file ``test/manual_wasm_instantiate.html`` and the test
+  See the file ``test/test_manual_wasm_instantiate.html`` and the test
   ``browser.test_manual_wasm_instantiate`` for an example of how this construct
   works in action.
 

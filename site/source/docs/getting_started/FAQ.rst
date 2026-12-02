@@ -418,10 +418,9 @@ compiled code. While this does minimize code size, it can remove functions that
 you plan to call yourself (outside of the compiled code).
 
 To make sure a C function remains available to be called from normal JavaScript,
-it must be added to the `EXPORTED_FUNCTIONS
-<https://github.com/emscripten-core/emscripten/blob/1.29.12/src/settings.js#L388>`_
-using the *emcc* command line. For example, to prevent functions ``my_func()``
-and ``main()`` from being removed/renamed, run *emcc* with: ::
+it must be added to :ref:`EXPORTED_FUNCTIONS` using the *emcc* command line.
+For example, to prevent functions ``my_func()`` and ``main()`` from being
+removed/renamed, run *emcc* with: ::
 
   emcc -sEXPORTED_FUNCTIONS=_main,_my_func  ...
 
@@ -655,11 +654,11 @@ On Linux and Mac macOS, you can just do ``NODE_JS = ['/path/to/node',
 How do I pass int64_t and uint64_t values from js into Wasm functions?
 ======================================================================
 
-If you build using the `-sWASM_BIGINT` flag, then `int64_t` and `uint64_t` will
-be represented as `bigint` values in JS. Without the `-sWASM_BIGINT` flag, the
-values will be represented as `number` in JS which can't represent int64s, so
-what happens is that in exported functions (that you can call from JS) we
-"legalize" the types, by turning an i64 argument into two i32s (low and high
+By default, `int64_t` and `uint64_t` are represented as `bigint` values in JS.
+When targeting JavaScript instead of Wasm (`-sWASM=0`), BigInt integration is
+not available, and the values will be represented as `number` in JS which can't
+represent int64s, so what happens is that in exported functions (that you can
+call from JS) we "legalize" the types, by turning an i64 argument into two i32s (low and high
 bits), and an i64 return value becomes an i32, and you can access the high bits
 by calling a helper function called getTempRet0.
 
@@ -672,8 +671,8 @@ means the code is in the global scope. So multiple such modules on the same page
 can't work.
 
 But by putting each module in a function scope, that problem is avoided.
-Emscripten even has a compile flag for this, ``MODULARIZE``, useful in
-conjunction with ``EXPORT_NAME`` (details in settings.js).
+Emscripten even has a compile flag for this, :ref:`MODULARIZE`, useful in
+conjunction with :ref:`EXPORT_NAME`.
 
 However, there are still some issues if the same Module object (that defines the
 canvas, text output area, etc.) is used among separate modules. By default
@@ -694,9 +693,9 @@ programs, which can run modularly as described above.
 Can I build JavaScript that only runs on the Web?
 =================================================
 
-Yes, you can use the `ENVIRONMENT` option in ``settings.js``. For example,
-building with ``emcc -sENVIRONMENT=web`` will emit code that only runs on the
-Web, and does not include support code for Node.js and other environments.
+Yes, you can use the :ref:`ENVIRONMENT` option. For example, building with
+``emcc -sENVIRONMENT=web`` will emit code that only runs on the Web, and does
+not include support code for Node.js and other environments.
 
 This can be useful to reduce code size, and also works around issues like the
 Node.js support code using ``require()``, which Webpack will process and include

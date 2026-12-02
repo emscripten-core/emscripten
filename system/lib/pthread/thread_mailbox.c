@@ -9,6 +9,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 
 #include "em_task_queue.h"
 #include "pthread_impl.h"
@@ -58,16 +59,19 @@ void _emscripten_thread_mailbox_shutdown(pthread_t thread) {
 
   // The mailbox is now closed. No more messages will be enqueued. Run the
   // shutdown handler for any message already in the queue.
-  em_task_queue_cancel(thread->mailbox);
+  em_task_queue_cancel(&thread->mailbox);
 
   // The mailbox is now empty and will not be accessed again after this point.
-  em_task_queue_destroy(thread->mailbox);
+  em_task_queue_deinit(&thread->mailbox);
 }
 
-void _emscripten_thread_mailbox_init(pthread_t thread) {
-  thread->mailbox = em_task_queue_create(thread);
+bool _emscripten_thread_mailbox_init(pthread_t thread) {
+  if (!em_task_queue_init(&thread->mailbox, thread)) {
+    return false;
+  }
   thread->mailbox_refcount = 1;
   thread->waiting_async = 0;
+  return true;
 }
 
 // Internal function, called from runtime_pthread.js
@@ -79,9 +83,9 @@ void _emscripten_check_mailbox() {
   // any atexit functions were registered from a side module.
   DBG("_emscripten_check_mailbox");
   assert(pthread_self());
-  em_task_queue* mailbox = pthread_self()->mailbox;
+  em_task_queue* mailbox = &pthread_self()->mailbox;
   mailbox->notification = NOTIFICATION_RECEIVED;
-  em_task_queue_execute(pthread_self()->mailbox);
+  em_task_queue_execute(mailbox);
   notification_state expected = NOTIFICATION_RECEIVED;
   atomic_compare_exchange_strong(
     &mailbox->notification, &expected, NOTIFICATION_NONE);
@@ -93,18 +97,18 @@ void _emscripten_check_mailbox() {
 void emscripten_thread_mailbox_send(pthread_t thread, task t) {
   assert(thread->mailbox_refcount > 0);
 
-  pthread_mutex_lock(&thread->mailbox->mutex);
-  if (!em_task_queue_enqueue(thread->mailbox, t)) {
+  pthread_mutex_lock(&thread->mailbox.mutex);
+  if (!em_task_queue_enqueue(&thread->mailbox, t)) {
     assert(0 && "No way to correctly recover from allocation failure");
   }
-  pthread_mutex_unlock(&thread->mailbox->mutex);
+  pthread_mutex_unlock(&thread->mailbox.mutex);
 
   // If there is no pending notification for this mailbox, create one. If an old
   // notification is currently being processed, it may or may not execute the
   // new work. In case it does not, the new notification will ensure the work is
   // still executed.
   notification_state previous =
-    atomic_exchange(&thread->mailbox->notification, NOTIFICATION_PENDING);
+    atomic_exchange(&thread->mailbox.notification, NOTIFICATION_PENDING);
   if (previous != NOTIFICATION_PENDING) {
     if (thread->waiting_async) {
       __builtin_wasm_memory_atomic_notify((int*)thread, -1);
