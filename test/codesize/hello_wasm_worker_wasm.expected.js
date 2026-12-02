@@ -1,4 +1,4 @@
-var c = Module, d = !!globalThis.WorkerGlobalScope, e = globalThis.name == "em-ww", f, g, B, p, C, m, D, u;
+var c = self.Module, d = !!globalThis.WorkerGlobalScope, e = globalThis.name == "em-ww", f, g, B, p, C, m, D, u;
 
 e && (onmessage = a => {
     onmessage = null;

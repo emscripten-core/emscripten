@@ -29,6 +29,12 @@ var Module = globalThis.{{{ EXPORT_NAME }}} || {};
 #else
 var Module = {{{ EXPORT_NAME }}};
 #endif
+
+#if PTHREADS
+// The Module object provided by the shell html does not exist in the scope of
+// a pthread Worker, which loads this same script, so create one there.
+Module ||= {};
+#endif
 #endif // !MODULARIZE
 
 #if ENVIRONMENT_MAY_BE_NODE

@@ -4686,6 +4686,8 @@ Module["preRun"] = () => {
     '': (['-sRUNTIME_DEBUG'],),
     'modularize': (['-sMODULARIZE', '-sEXPORT_NAME=MyModule'],),
     'O3': (['-O3'],),
+    'O3_web': (['-O3', '-sENVIRONMENT=web'],),
+    'O3_web_no_closure': (['-O3', '-sENVIRONMENT=web', '--closure=0'],),
     'O3_modularize': (['-O3', '-sMODULARIZE', '-sEXPORT_NAME=MyModule'],),
     'O3_modularize_MINIMAL_RUNTIME_2': (['-O3', '-sMODULARIZE', '-sEXPORT_NAME=MyModule', '-sMINIMAL_RUNTIME=2'],),
   })
@@ -5091,8 +5093,12 @@ Module["preRun"] = () => {
 
   # Tests the hello_wasm_worker.c documentation example code.
   @also_with_minimal_runtime
-  def test_wasm_worker_hello(self):
-    self.btest_exit('wasm_worker/hello_wasm_worker.c', cflags=['-sWASM_WORKERS', '-sENVIRONMENT=web'])
+  @parameterized({
+    '': ([],),
+    'closure': (['--closure=1'],),
+  })
+  def test_wasm_worker_hello(self, args):
+    self.btest_exit('wasm_worker/hello_wasm_worker.c', cflags=['-sWASM_WORKERS', '-sENVIRONMENT=web'] + args)
 
   @requires_es6_workers
   def test_wasm_worker_hello_export_es6(self):

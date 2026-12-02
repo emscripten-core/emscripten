@@ -2502,6 +2502,8 @@ def module_export_name_substitution():
     # On the web, with MINIMAL_RUNTIME, the Module object is always provided
     # via the shell html in order to provide the .wasm content.
     replacement = settings.EXPORT_NAME
+    if settings.PTHREADS or settings.WASM_WORKERS:
+      replacement = f'self.{settings.EXPORT_NAME}'
   else:
     replacement = f"typeof {settings.EXPORT_NAME} !== 'undefined' ? {settings.EXPORT_NAME} : {{}}"
   new_src = re.sub(r'{\s*[\'"]?__EMSCRIPTEN_PRIVATE_MODULE_EXPORT_NAME_SUBSTITUTION__[\'"]?:\s*1\s*}', replacement, src)
