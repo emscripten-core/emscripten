@@ -54,7 +54,7 @@ the simple C++ ``lerp()`` :cpp:func:`function` to JavaScript.
     }
 
 To compile the above example using *embind*, we invoke *emcc* with the
-:ref:`bind <emcc-bind>` option::
+``-lembind`` option, which links in the *embind* library::
 
    emcc -lembind -o quick_example.js quick_example.cpp
 
