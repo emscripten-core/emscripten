@@ -206,21 +206,34 @@ var LibraryDylink = {
   },
 
 #if PTHREADS
-  // Called on the main thread once the main module is instantiated, before
-  // updateGOT.  Records the table slots of the main module's exported
-  // functions.  Workers receive them in the `load` message and start
-  // functionsInTableMap with just those, instead of walking the whole table
-  // (see getFunctionAddress).
+  // Called once the main module is instantiated, before updateGOT.  Unless
+  // functionsInTableMap is created up front like this, the first call to
+  // getFunctionAddress walks the whole table, creating a JS function object
+  // for every entry, which every worker would then keep for its lifetime.
+  // The dynamic linker only looks up the main module's exported functions, so
+  // the main thread records their table slots and workers start
+  // functionsInTableMap with just those.  Side modules add their own slots
+  // when they are loaded.
   // As a consequence, addFunction in a worker on a main-module function that
   // is in the table but not exported gives it a new slot (ASSERTIONS=2 reports
   // this).
-  $initMainModuleExportSlots__internal: true,
-  $initMainModuleExportSlots: (exports) => {
-    mainModuleExportSlots = [];
-    for (var value of Object.values(exports)) {
-      var addr = typeof value == 'function' && getFunctionAddress(value);
-      if (addr) {
-        mainModuleExportSlots.push(addr);
+  $initFunctionsInTableMap__internal: true,
+  $initFunctionsInTableMap: (exports) => {
+    if (!ENVIRONMENT_IS_PTHREAD) {
+      mainModuleExportSlots = [];
+      for (var value of Object.values(exports)) {
+        var addr = typeof value == 'function' && getFunctionAddress(value);
+        if (addr) {
+          mainModuleExportSlots.push(addr);
+        }
+      }
+    } else {
+#if ASSERTIONS
+      assert(mainModuleExportSlots);
+#endif
+      functionsInTableMap = new WeakMap();
+      for (var slot of mainModuleExportSlots) {
+        functionsInTableMap.set(getWasmTableEntry(slot), slot);
       }
     }
   },
@@ -873,12 +886,6 @@ var LibraryDylink = {
         // to new workers when they are created.
         sharedModules[libName] = module;
       }
-#if ASSERTIONS
-      // Workers start functionsInTableMap with just the main module's slots
-      // (see getFunctionAddress), so it must exist by the time a side module
-      // adds its own.
-      assert(!ENVIRONMENT_IS_PTHREAD || functionsInTableMap);
-#endif
 #endif
       // add new entries to functionsInTableMap
       updateTableMap(tableBase, metadata.tableSize);

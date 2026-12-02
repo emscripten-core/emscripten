@@ -15,7 +15,7 @@ var sharedModules = {};
 
 // Table slots of the main module's exported functions.  Recorded by the main
 // thread and shared with all new workers via the initial `load` message (see
-// initMainModuleExportSlots).
+// initFunctionsInTableMap).
 var mainModuleExportSlots;
 #endif
 
