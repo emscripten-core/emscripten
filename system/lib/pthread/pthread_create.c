@@ -216,10 +216,7 @@ int __pthread_create(pthread_t* restrict res,
   // Check that we didn't use more data than we allocated.
   assert(offset <= (uintptr_t)block + size);
 
-  if (!_emscripten_thread_mailbox_init(new)) {
-    emscripten_builtin_free(block);
-    return EAGAIN;
-  }
+  _emscripten_thread_mailbox_init(new);
 
 #ifndef NDEBUG
   _emscripten_thread_profiler_init(new);

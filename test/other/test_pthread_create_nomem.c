@@ -35,13 +35,15 @@ int main() {
   assert(rtn == EAGAIN);
   assert(t == 0);
 
-  // The thread block fits, but the mailbox allocation fails.
+  // The thread block fits, and the mailbox does not allocate dynamically, so
+  // pthread_create succeeds even when malloc fails.
   fail_malloc = true;
   rtn = pthread_create(&t, NULL, thread_main, NULL);
   fail_malloc = false;
   printf("mailbox: %s\n", strerror(rtn));
-  assert(rtn == EAGAIN);
-  assert(t == 0);
+  assert(rtn == 0);
+  assert(t != 0);
+  pthread_join(t, NULL);
 
   printf("done\n");
   return 0;
