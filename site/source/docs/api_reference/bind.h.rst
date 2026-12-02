@@ -1,23 +1,23 @@
 .. _bind-h:
 
-===========================
-bind.h (under-construction)
-===========================
+======
+bind.h
+======
 
-The C++ APIs in `bind.h <https://github.com/emscripten-core/emscripten/blob/main/system/include/emscripten/bind.h>`_ define
+The C++ APIs in `bind.h`_ define the *Embind* functions, classes and macros
+that are used to expose C++ functions, classes, value types, enums and
+constants to JavaScript.
 
 Guide documentation for this API can be found in :ref:`Embind`.
+
+.. _bind.h: https://github.com/emscripten-core/emscripten/blob/main/system/include/emscripten/bind.h
 
 .. contents:: Table of Contents
     :local:
     :depth: 1
 
-How to use this API
-===================
-
-
 Defines
--------
+=======
 
 
 .. cpp:namespace: emscripten
@@ -477,11 +477,10 @@ Classes
       A typedef of ``BaseSpecifier`` (a typename for the class).
 
 
-   .. cpp:type:: HELPNEEDEDHERE
+   .. cpp:function:: class_() = delete
 
-      ::
-
-         class_() = delete;
+      The default constructor is deleted: a ``class_`` must always be
+      constructed with a name (see below).
 
 
    .. cpp:function:: explicit class_(const char* name)
