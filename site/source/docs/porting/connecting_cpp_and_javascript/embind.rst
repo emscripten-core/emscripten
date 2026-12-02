@@ -1181,8 +1181,9 @@ Out of the box, *embind* provides converters for many standard C++ types:
 
 \*BigInt when building for wasm64 (``-m64``), Number otherwise.
 
-\*\*Requires BigInt support, which is enabled by default (it is not available
-with ``-sWASM=0``).
+\*\*Requires BigInt support, which is enabled by default. It is not available
+when building with Wasm2JS, i.e. with ``-sWASM=0`` or ``-sWASM=2`` (the latter
+disables BigInt support for the whole build, including the Wasm output).
 
 For convenience, *embind* provides factory functions to register
 ``std::vector<T, class Allocator=std::allocator<T>>`` (:cpp:func:`register_vector`), ``std::map<K, V, class Compare=std::less<K>, class Allocator=std::allocator<std::pair<const K, V>>>``
