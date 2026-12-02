@@ -91,46 +91,65 @@ select_overload and select_const
 ======================================
 
 
-.. cpp:function:: typename std::add_pointer<Signature>::type select_overload(typename std::add_pointer<Signature>::type fn)
+.. cpp:function:: Signature* select_overload(Signature* fn)
 
    .. code-block:: cpp
 
       // Prototype
       template<typename Signature>
-      typename std::add_pointer<Signature>::type select_overload(typename std::add_pointer<Signature>::type fn)
+      Signature* select_overload(Signature* fn)
 
-   :param typename std\:\:add_pointer<Signature>::type fn:
+   Selects a specific overload of an overloaded free function by explicitly
+   specifying its ``Signature`` template argument, e.g.
+   ``select_overload<int(int)>(&foo)``.
 
-.. cpp:function:: typename internal::MemberFunctionType<ClassType, Signature>::type select_overload()
+   :param Signature* fn: Pointer to the function overload to select.
+   :returns: ``fn``, as a pointer to a function of type ``Signature``.
+
+.. cpp:function:: auto select_overload(Signature (ClassType::*fn)) -> decltype(fn)
 
    .. code-block:: cpp
 
       // Prototype
       template<typename Signature, typename ClassType>
-      typename internal::MemberFunctionType<ClassType, Signature>::type select_overload(Signature (ClassType::*fn))
+      auto select_overload(Signature (ClassType::*fn)) -> decltype(fn)
 
-   :param Signature (ClassType::\*fn):
+   Selects a specific overload of an overloaded member function, e.g.
+   ``select_overload<void(int)>(&MyClass::foo)``.
 
-.. cpp:function:: auto select_const()
+   :param Signature (ClassType::\*fn): Pointer to the member function overload to select.
+   :returns: ``fn``, as a pointer to a member function of ``ClassType`` with type ``Signature``.
+
+.. cpp:function:: auto select_const(ReturnType (ClassType::*method)(Args...) const) -> decltype(method)
 
    .. code-block:: cpp
 
       // Prototype
       template<typename ClassType, typename ReturnType, typename... Args>
-      auto select_const(ReturnType (ClassType::*method)(Args...) const)
+      auto select_const(ReturnType (ClassType::*method)(Args...) const) -> decltype(method)
 
-   :param ReturnType (ClassType::\*method)(Args...) const:
+   Selects the ``const`` overload of a member function that has both
+   ``const`` and non-``const`` overloads with the same parameters.
+
+   :param ReturnType (ClassType::\*method)(Args...) const: Pointer to the ``const`` member function to select.
+   :returns: ``method``.
 
 
-.. cpp:function:: typename internal::CalculateLambdaSignature<LambdaType>::type optional_override(const LambdaType& fp)
+.. cpp:function:: internal::LambdaSignature<LambdaType>* optional_override(const LambdaType& fp)
 
    .. code-block:: cpp
 
       // Prototype
       template<typename LambdaType>
-      typename internal::CalculateLambdaSignature<LambdaType>::type optional_override(const LambdaType& fp)
+      internal::LambdaSignature<LambdaType>* optional_override(const LambdaType& fp)
 
-   :param const LambdaType& fp:
+   Converts a captureless lambda into a plain function pointer, so that it can
+   be passed to functions such as :cpp:func:`function` or
+   :cpp:func:`class_::function`. ``internal::LambdaSignature<LambdaType>`` is
+   the function type of the lambda's ``operator()`` (see `bind.h`_).
+
+   :param const LambdaType& fp: A captureless lambda.
+   :returns: ``fp``, converted to a function pointer.
 
 
 Functions
