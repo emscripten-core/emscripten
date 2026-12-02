@@ -9,10 +9,13 @@ that the compiled code can be used in a natural way by "normal"
 JavaScript. *Embind* also supports :ref:`calling JavaScript classes
 from C++ <embind-val-guide>`.
 
-Embind has support for binding most C++ constructs, including those
-introduced in C++11 and C++14. Its only significant limitation is
-that it does not currently support :ref:`raw pointers with complicated
-lifetime semantics <embind-raw-pointers>`.
+Embind has support for binding most C++11, C++14 and C++17 constructs (such
+as ``std::optional``). Its only significant limitation is that it does not
+currently support :ref:`raw pointers with complicated lifetime semantics
+<embind-raw-pointers>`.
+
+.. note:: *Embind* requires C++17 or newer since Emscripten 4.0.20. This is
+   the compiler's default language standard.
 
 This article shows how to use :cpp:func:`EMSCRIPTEN_BINDINGS` blocks to
 create bindings for functions, classes, value types, pointers (including
