@@ -344,12 +344,12 @@ Consider the example below:
             .field("age", &PersonRecord::age)
             ;
 
-	value_object<ArrayInStruct>("ArrayInStruct")
+        value_object<ArrayInStruct>("ArrayInStruct")
             .field("field", &ArrayInStruct::field) // Need to register the array type
             ;
 
-	// Register std::array<int, 2> because ArrayInStruct::field is interpreted as such
-	value_array<std::array<int, 2>>("array_int_2")
+        // Register std::array<int, 2> because ArrayInStruct::field is interpreted as such
+        value_array<std::array<int, 2>>("array_int_2")
             .element(index<0>())
             .element(index<1>())
             ;
@@ -498,6 +498,7 @@ themselves using a factory function. For example:
 .. code:: cpp
 
    class MyClass {
+   public:
      virtual void someFunction() = 0;
    };
    MyClass* makeMyClass(int, float); //Factory function.
@@ -512,7 +513,7 @@ themselves using a factory function. For example:
 The two constructors present *exactly the same interface* for constructing
 the object in JavaScript. Continuing the example above:
 
-.. code-block:: cpp
+.. code-block:: javascript
 
    var instance = new MyClass(10, 15.5);
    // instance is backed by a raw pointer to a MyClass in the Emscripten heap
@@ -749,7 +750,7 @@ If a C++ class is polymorphic (that is, it has a virtual method), then
 
 .. code:: cpp
 
-    class Base { virtual ~Base() {} }; // the virtual makes Base and Derived polymorphic
+    class Base { public: virtual ~Base() {} }; // the virtual makes Base and Derived polymorphic
     class Derived : public Base {};
     Base* getDerivedInstance() {
         return new Derived;
@@ -931,8 +932,6 @@ To expose a C++ :cpp:func:`constant` to JavaScript, simply write:
 ``SOME_CONSTANT`` can have any type known to *embind*.
 
 
-.. _embind-memory-view:
-
 Class Properties
 ================
 
@@ -1003,6 +1002,8 @@ Class properties can be defined several ways as seen below.
             person.delete();
         );
     }
+
+.. _embind-memory-view:
 
 Memory views
 ============
@@ -1304,7 +1305,7 @@ Generating
 
 Embind supports generating TypeScript definition files from :cpp:func:`EMSCRIPTEN_BINDINGS`
 blocks. To generate **.d.ts** files invoke *emcc* with the
-:ref:`embind-emit-tsd <emcc-emit-tsd>` option::
+:ref:`--emit-tsd <emcc-emit-tsd>` option::
 
    emcc -lembind quick_example.cpp --emit-tsd interface.d.ts
 
