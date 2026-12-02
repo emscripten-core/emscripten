@@ -254,8 +254,13 @@ scope when they're declared with a `using` keyword:
     using x = new Module.MyClass;
     x.method();
 
-At the moment of writing, this proposal is natively supported in
-Chromium-based browsers as well as Babel and TypeScript via transpilation.
+Embind registers ``delete()`` as the ``[Symbol.dispose]()`` method of each
+bound class, but only if ``Symbol.dispose`` is defined by the JavaScript
+runtime. Native support for the ``using`` keyword varies between JavaScript
+engines; see the `browser compatibility table`_ on MDN for current status. In
+environments without native support, code can be transpiled with tools such as
+Babel or TypeScript, provided that a ``Symbol.dispose`` polyfill is loaded
+before the Emscripten module JavaScript is loaded.
 
 Embind also supports `finalizers`_, which were added in ECMAScript 2021 under a
 `FinalizationRegistry`_ API. Unlike the `using` keyword, finalizers are not
@@ -1381,3 +1386,4 @@ real-world applications has proved to be more than acceptable.
 .. _embind_tsgen.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/other/embind_tsgen.cpp
 .. _embind_tsgen.d.ts: https://github.com/emscripten-core/emscripten/blob/main/test/other/embind_tsgen.d.ts
 .. _Explicit Resource Management: https://tc39.es/proposal-explicit-resource-management/
+.. _browser compatibility table: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/using#browser_compatibility
