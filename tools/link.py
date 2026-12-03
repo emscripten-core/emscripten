@@ -1212,10 +1212,9 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
      not settings.ENVIRONMENT_MAY_BE_SHELL:
     default_setting('TEXTDECODER', 2)
 
-  # If set to 1, we will run the autodebugger (the automatic debugging tool, see
-  # tools/autodebugger).  Note that this will disable inclusion of libraries. This
-  # is useful because including dlmalloc makes it hard to compare native and js
-  # builds
+  # If set, we will run the autodebugger (the automatic debugging tool, which
+  # instruments the wasm using binaryen passes; see src/lib/libautodebug.js for
+  # the logging functions that the instrumented code calls).
   if os.environ.get('EMCC_AUTODEBUG'):
     settings.AUTODEBUG = 1
 
@@ -1282,6 +1281,8 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
       settings.INCLUDE_FULL_LIBRARY = 1
     # Called from preamble.js once the main module is instantiated.
     settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE += ['$loadDylibs']
+    if settings.PTHREADS:
+      settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE += ['$initFunctionsInTableMap']
     # `__stack_pointer` is exported for PIC side modules. `__heap_base` is used
     # by `$getMemory` in `libdylink.js` (cannot be in `$getMemory__deps` because
     # `wasm-ld` processes stub library dependencies before synthesizing optional
@@ -1663,12 +1664,20 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
     # (because stack overflows will trap rather than corrupting data).
     settings.STACK_FIRST = True
 
-  if '--stack-first' in linker_args:
-    settings.STACK_FIRST = True
-    if settings.USE_ASAN:
-      exit_with_error('--stack-first is not compatible with asan')
-    if 'GLOBAL_BASE' in user_settings:
-      exit_with_error('--stack-first is not compatible with -sGLOBAL_BASE')
+  # The position of the stack can also be chosen explicitly using linker flags.
+  # As in the linker itself, the last one wins.
+  stack_first_args = [arg for arg in linker_args if arg in {'--stack-first', '--no-stack-first'}]
+  if stack_first_args:
+    settings.STACK_FIRST = stack_first_args[-1] == '--stack-first'
+    if settings.STACK_FIRST:
+      if settings.USE_ASAN:
+        exit_with_error('--stack-first is not compatible with asan')
+      if 'GLOBAL_BASE' in user_settings:
+        exit_with_error('--stack-first is not compatible with -sGLOBAL_BASE')
+
+  if settings.STACK_FIRST:
+    # The static data comes right after the stack.
+    settings.GLOBAL_BASE = settings.STACK_SIZE
 
   set_max_memory()
 
@@ -2498,6 +2507,8 @@ def module_export_name_substitution():
     # On the web, with MINIMAL_RUNTIME, the Module object is always provided
     # via the shell html in order to provide the .wasm content.
     replacement = settings.EXPORT_NAME
+    if settings.PTHREADS or settings.WASM_WORKERS:
+      replacement = f'self.{settings.EXPORT_NAME}'
   else:
     replacement = f"typeof {settings.EXPORT_NAME} !== 'undefined' ? {settings.EXPORT_NAME} : {{}}"
   new_src = re.sub(r'{\s*[\'"]?__EMSCRIPTEN_PRIVATE_MODULE_EXPORT_NAME_SUBSTITUTION__[\'"]?:\s*1\s*}', replacement, src)
@@ -2517,7 +2528,7 @@ def generate_traditional_runtime_html(target, js_target, wasm_target):
 
   shell = building.read_and_preprocess(options.shell_html)
   if '{{{ SCRIPT }}}' not in shell:
-    exit_with_error('HTML shell must contain {{{ SCRIPT }}}, see src/shell.html for an example')
+    exit_with_error('HTML shell must contain {{{ SCRIPT }}}, see html/shell.html for an example')
 
   if settings.SINGLE_FILE:
     js_contents = script.inline or ''
@@ -2691,7 +2702,7 @@ def map_to_js_libs(library_name):
     'GL': ['libwebgl.js', 'libhtml5_webgl.js'],
     'webgl.js': ['libwebgl.js', 'libhtml5_webgl.js'],
     'GLESv2': ['libwebgl.js'],
-    # N.b. there is no GLESv3 to link to (note [f] in https://www.khronos.org/registry/implementers_guide.html)
+    # N.b. there is no GLESv3 to link to (note [f] in https://registry.khronos.org/implementers_guide.html)
     'GLEW': ['libglew.js'],
     'glfw': ['libglfw.js'],
     'glfw3': ['libglfw.js'],

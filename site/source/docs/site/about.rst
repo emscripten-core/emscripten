@@ -4,7 +4,7 @@
 About this site
 ===============
 
-The site is built using `Sphinx <https://www.sphinx-doc.org/en/master/>`_ (7.4.7), the open source tool used to create the official Python documentation and many other sites. This is a very mature and stable tool, and was selected for, among other reasons, its support for defining API items and linking to them from code.
+The site is built using `Sphinx <https://www.sphinx-doc.org/en/master/>`_ (8.1.3), the open source tool used to create the official Python documentation and many other sites. This is a very mature and stable tool, and was selected for, among other reasons, its support for defining API items and linking to them from code.
 
 The site uses the `Shibuya theme <https://shibuya.lepture.com/>`_.
 
@@ -66,7 +66,7 @@ The site can be built from source by running ``make html`` from source the ``ems
 Writing and updating articles
 =============================
 
-.. note:: Sphinx is `well documented <http://sphinx-doc.org/latest/index.html>`_. This section only attempts to highlight specific styles and features used on this site.
+.. note:: Sphinx is `well documented`_. This section only attempts to highlight specific styles and features used on this site.
 
   The :ref:`building-the-site` section explains how to find the sources for articles and build the site.
 
@@ -165,3 +165,5 @@ Site license
 ============
 
 The site is licensed under the same :ref:`emscripten-license` as the rest of Emscripten. Contributors to the site should add themselves to :ref:`emscripten-authors`.
+
+.. _well documented: https://www.sphinx-doc.org/en/master/

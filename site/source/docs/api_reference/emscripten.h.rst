@@ -198,7 +198,7 @@ Defines
 .. c:macro:: EM_ASM_PTR(code, ...)
 
   Similar to :c:macro:`EM_ASM_INT` but for a pointer-sized return values.
-  When building with ``-sMEMORY64`` this results in i64 return value, otherwise
+  When building for wasm64 (``-m64``) this results in i64 return value, otherwise
   it results in an i32 return value.
 
   Strings can be returned back to C from JavaScript, but one needs to be careful
@@ -463,8 +463,8 @@ Functions
      timing mode for the current thread, call the function
      :c:func:`emscripten_set_main_loop_timing` after setting up the main loop.
 
-  .. note:: Currently, using `the new Wasm exception handling
-     <https://emscripten.org/docs/porting/exceptions.html#webassembly-exception-handling-proposal>`_
+  .. note:: Currently, using :ref:`the new Wasm exception handling
+     <webassembly-exception-handling-based-support>`
      and ``simulate_infinite_loop`` == true at the same time does not work yet in
      C++ projects that have objects with destructors on the stack at the time of
      the call.

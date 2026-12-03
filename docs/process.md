@@ -95,7 +95,8 @@ conforms to this style.  See [`pyproject.toml`][pyproject.toml] for more details
 #### Static Type Checking
 
 We are beginning to use python3's type annotation syntax, along with the `mypy`
-tool to check python types statically.  See [`.mypy`][mypy] for more details.
+tool to check python types statically.  See the `[tool.mypy]` section of
+[`pyproject.toml`][pyproject.toml] for more details.
 
 The goal is to one day check all type by running `mypy` with
 `--disallow-untyped-defs`, but this is happening incrementally over time.
@@ -387,7 +388,6 @@ decide collectively to abandon the deprecation, or to delay it.
 [emscripten_tags]: https://github.com/emscripten-core/emscripten/tags
 [clang-format]: https://github.com/emscripten-core/emscripten/blob/main/.clang-format
 [pyproject.toml]: https://github.com/emscripten-core/emscripten/blob/main/pyproject.toml
-[mypy]: https://github.com/emscripten-core/emscripten/blob/main/.mypy
 [update_website]: https://github.com/emscripten-core/emscripten/blob/main/tools/maint/update_website.py
 [llvm_repo]: https://github.com/llvm/llvm-project
 [llvm_emscripten_fork]: https://github.com/emscripten-core/llvm-project

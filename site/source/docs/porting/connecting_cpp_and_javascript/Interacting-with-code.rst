@@ -40,9 +40,9 @@ to more detailed information.
    related manners, see the :ref:`file-system-overview`.
 
 .. note:: Before you can call your code, the runtime environment may need
-   to load a memory initialization file, preload files, or
-   do other asynchronous operations depending on optimization
-   and build settings.
+   to asynchronously load and compile the WebAssembly module, preload
+   files, or do other asynchronous operations depending on build
+   settings.
    See :ref:`faq-when-safe-to-call-compiled-functions` in the FAQ.
 
 
@@ -79,10 +79,9 @@ functions ``ccall`` and ``cwrap`` (otherwise, it will not include them).
 
 .. note::
 
-   `EXPORTED_FUNCTIONS` affects compilation to JavaScript. If you first compile to an object file,
-   then compile the object to JavaScript, you need that option on the second command. If you do
-   it all together as in the example here (source straight to JavaScript) then this just works,
-   of course.
+   :ref:`EXPORTED_FUNCTIONS` and :ref:`EXPORTED_RUNTIME_METHODS` are link-time
+   settings. That is, they only need to be passed on the command line that
+   outputs the final JavaScript or HTML.
 
 After compiling, you can call this function with :js:func:`cwrap` using the
 following JavaScript::
@@ -93,10 +92,19 @@ following JavaScript::
 
 The first parameter is the name of the function to be wrapped, the second is
 the return type of the function (or a JavaScript `null` value if there isn't one), and the third is an array of parameter
-types (which may be omitted if there are no parameters). The types are
-"number" (for a JavaScript number corresponding to a C integer, float, or general
-pointer), "string" (for a JavaScript string that corresponds to a C ``char*`` that represents a string) or
-"array" (for a JavaScript array or typed array that corresponds to a C array; for typed arrays, it must be a Uint8Array or Int8Array).
+types (which may be omitted if there are no parameters). The types are:
+
+- ``"number"``: a JavaScript number corresponding to a C integer or float.
+- ``"string"``: a JavaScript string that corresponds to a C ``char*`` that
+  represents a string.
+- ``"array"``: a JavaScript array or typed array that corresponds to a C array.
+  For typed arrays, it must be a ``Uint8Array`` or ``Int8Array``.
+- ``"boolean"``: a C ``bool``. A return value is converted to a JavaScript
+  ``true``/``false``.
+- ``"pointer"``: a C pointer. Unlike ``"number"``, this lets pointers be passed
+  and returned as JavaScript numbers when building for wasm64 with ``-m64``,
+  where they are BigInts at the Wasm boundary, and returns pointers as unsigned
+  numbers when more than 2GB of memory can be addressed.
 
 You can run this yourself by first opening the generated page
 **function.html** in a web browser (nothing will happen on page
@@ -147,17 +155,20 @@ parameters to pass to the function:
        Exporting functions allows you to continue to access them using the
        original name through the global ``Module`` object.
 
-   - The compiler will remove code it does not see is used, to improve code
-     size. If you use ``ccall`` in a place it sees, like code in a ``--pre-js``
-     or ``--post-js``, it will just work. If you use it in a place the compiler
-     didn't see, like another script tag on the HTML or in the JS console like
-     we did in this tutorial, then because of optimizations
-     and minification you should export ccall from the runtime, using
-     ``EXPORTED_RUNTIME_METHODS``, for example using
-     ``-sEXPORTED_RUNTIME_METHODS=ccall,cwrap``,
-     and call it on ``Module`` (which contains
-     everything exported, in a safe way that is not influenced by minification
-     or optimizations).
+   - ``ccall`` and ``cwrap`` are JS library functions, and are not included in
+     the output by default. Code in a ``--pre-js`` or ``--post-js`` file does
+     not automatically pull in library functions that it references, so even
+     there you need to include them explicitly:
+
+     - If you call ``ccall`` from code outside of the compiled output, like
+       another script tag on the HTML page or the JS console as in this
+       tutorial, export it from the runtime using ``EXPORTED_RUNTIME_METHODS``,
+       for example ``-sEXPORTED_RUNTIME_METHODS=ccall,cwrap``, and call it on
+       ``Module`` (which contains everything exported, in a safe way that is
+       not influenced by minification or optimizations).
+     - If you only call ``ccall`` from a ``--pre-js`` or ``--post-js`` file,
+       you can instead include it without exporting it, using
+       ``-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE='$ccall'``.
 
 
 Interacting with an API written in C/C++ from NodeJS
@@ -233,7 +244,7 @@ The parameters you pass to and receive from functions need to be primitive value
   - JavaScript string ``someString`` can be converted to a ``char *`` using ``ptr = stringToNewUTF8(someString)``.
 
     .. note:: The conversion to a pointer allocates memory, which needs to be
-      freed up via a call to ``free(ptr)`` afterwards (``_free`` in JavaScript side) -
+      freed up via a call to ``free(ptr)`` afterwards (``_free`` in JavaScript side).
   - ``char *`` received from C/C++ can be converted to a JavaScript string using :js:func:`UTF8ToString`.
 
     There are other convenience functions for converting strings and encodings
@@ -253,10 +264,10 @@ running the script using :c:func:`emscripten_run_script` or writing
 The most direct, but slightly slower, way is to use
 :c:func:`emscripten_run_script`. This effectively runs the specified
 JavaScript code from C/C++ using ``eval()``. For example, to call the
-browser's ``alert()`` function with the text 'hi', you would call the
-following JavaScript:
+browser's ``alert()`` function with the text 'hi', you would write the
+following C code:
 
-.. code-block:: javascript
+.. code-block:: c
 
    emscripten_run_script("alert('hi')");
 
@@ -323,7 +334,7 @@ received: 100`` and then ``101``::
    }, 100);
    printf("%d\n", x);
 
-See the :c:macro:`emscripten.h docs <EM_ASM_>` for more details.
+See the :c:macro:`emscripten.h docs <EM_ASM>` for more details.
 
 .. note::
 
@@ -331,20 +342,16 @@ See the :c:macro:`emscripten.h docs <EM_ASM_>` for more details.
      or pointer type using the appropriate macro :c:macro:`EM_ASM_INT`,
      :c:macro:`EM_ASM_DOUBLE` or :c:macro:`EM_ASM_PTR`.
      (:c:macro:`EM_ASM_PTR` is the same as :c:macro:`EM_ASM_INT` unless
-     ``MEMORY64`` is used, so is mostly needed in code that wants to be
-     compatible with ``MEMORY64``).
+     building for wasm64 (``-m64``), so is mostly needed in code that wants
+     to be compatible with wasm64).
    - The input values appear as ``$0``, ``$1``, etc.
    - ``return`` is used to provide the value sent from JavaScript back to C.
    - See how ``{`` and ``}`` are used here to enclose the code. This is
      necessary to differentiate the code from the arguments passed later,
      which are the input values (this is how C macros work).
-   - When using the :c:macro:`EM_ASM` macro, ensure that you only use
-     single quotes('). Double quotes(") will cause a syntax error that
-     is not detected by the compiler and is only shown when looking at
-     a JavaScript console while running the offending code.
    - clang-format may clobber Javascript constructions, such as ``=>``
      turning to ``= >``. To avoid this, add to your ``.clang-format``:
-     ``WhitespaceSensitiveMacros: ['EM_ASM', 'EM_JS', 'EM_ASM_INT', 'EM_ASM_DOUBLE', 'EM_ASM_PTR', 'MAIN_THREAD_EM_ASM', 'MAIN_THREAD_EM_ASM_INT', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_ASYNC_EM_ASM']``.
+     ``WhitespaceSensitiveMacros: ['EM_ASM', 'EM_JS', 'EM_ASM_INT', 'EM_ASM_DOUBLE', 'EM_ASM_PTR', 'MAIN_THREAD_EM_ASM', 'MAIN_THREAD_EM_ASM_INT', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_EM_ASM_PTR', 'MAIN_THREAD_ASYNC_EM_ASM', 'EM_ASYNC_JS']``.
      Or, turn `clang-format off`_ by writing ``// clang-format off``
      before the ``EM_ASM`` section and ``// clang-format on`` after it.
 
@@ -367,7 +374,7 @@ The `core JS library`_ files are where you will find Emscripten internals. For
 example, parts of Emscripten's *libc* are implemented there. You can also put
 the JavaScript implementation in your own library file and add it using the
 :ref:`emcc option <emcc-js-library>` ``--js-library``. See `test_jslib`_ in
-**test/test_other.py** for a complete working example, including the syntax you
+`test/test_core.py`_ for a complete working example, including the syntax you
 should use inside the JavaScript library file.
 
 As a simple example, consider the case where you have some C code like this:
@@ -391,7 +398,7 @@ As a simple example, consider the case where you have some C code like this:
       }
 
 Then you can implement ``my_js`` in JavaScript by simply adding the
-implementation to **library.js** (or your own file). Like our other
+implementation to `libcore.js`_ (or your own file). Like our other
 examples of calling JavaScript from C, the example below just creates
 a dialog box using a simple ``alert()`` function.
 
@@ -477,7 +484,7 @@ output file. For the example above this code will be emitted.
 .. code-block:: javascript
 
      function _good_02() {
-       _good_o2 = document.querySelector.bind(document);
+       _good_02 = document.querySelector.bind(document);
      }
 
      function _good_03() {
@@ -506,41 +513,37 @@ various methods to the functions we actually want.
 
   addToLibrary({
     $method_support: {},
-    $method_support__postset: [
-      '(function() {                                  ',
-      '  var SomeLib = function() {                   ',
-      '    this.callCount = 0;                        ',
-      '  };                                           ',
-      '                                               ',
-      '  SomeLib.prototype.getCallCount = function() {',
-      '    return this.callCount;                     ',
-      '  };                                           ',
-      '                                               ',
-      '  SomeLib.prototype.process = function() {     ',
-      '    ++this.callCount;                          ',
-      '  };                                           ',
-      '                                               ',
-      '  SomeLib.prototype.reset = function() {       ',
-      '    this.callCount = 0;                        ',
-      '  };                                           ',
-      '                                               ',
-      '  var inst = new SomeLib();                    ',
-      '  _method_01 = inst.getCallCount.bind(inst);   ',
-      '  _method_02 = inst.process.bind(inst);        ',
-      '  _method_03 = inst.reset.bind(inst);          ',
-      '}());                                          ',
-    ].join('\n'),
+    $method_support__postset: `
+      (function() {
+        var SomeLib = function() {
+          this.callCount = 0;
+        };
+
+        SomeLib.prototype.getCallCount = function() {
+          return this.callCount;
+        };
+
+        SomeLib.prototype.process = function() {
+          ++this.callCount;
+        };
+
+        SomeLib.prototype.reset = function() {
+          this.callCount = 0;
+        };
+
+        var inst = new SomeLib();
+        _method_01 = inst.getCallCount.bind(inst);
+        _method_02 = inst.process.bind(inst);
+        _method_03 = inst.reset.bind(inst);
+      }());
+    `,
     method_01: function() {},
     method_01__deps: ['$method_support'],
     method_02: function() {},
-    method_01__deps: ['$method_support'],
+    method_02__deps: ['$method_support'],
     method_03: function() {},
-    method_01__deps: ['$method_support'],
+    method_03__deps: ['$method_support'],
    });
-
-Note: If you are using node 4.1 or newer you can use multi-line strings.
-They are only used at compile time not runtime so output will still run in
-ES5 based environments.
 
 Another option is to put most of your code in an object, not
 a function,
@@ -574,13 +577,13 @@ a function,
     method_01: function() {},
     method_01__deps: ['$method_support'],
     method_02: function() {},
-    method_01__deps: ['$method_support'],
+    method_02__deps: ['$method_support'],
     method_03: function() {},
-    method_01__deps: ['$method_support'],
+    method_03__deps: ['$method_support'],
    });
 
 
-See the `library_*.js`_ files for other examples.
+See the `lib*.js`_ files for other examples.
 
 .. note::
 
@@ -600,6 +603,32 @@ See the `library_*.js`_ files for other examples.
    - A library symbol can use ``__force: true`` to be included even when it is
      not referenced, and ``__export: true`` to be exported when included. Use
      both decorators to unconditionally include and export a symbol.
+   - Other decorators that can be attached to a library symbol ``foo`` include:
+
+     - ``foo__sig: 'iip'``: the Wasm function signature of the symbol (see
+       :ref:`interacting-with-code-function-signatures`). Required for some
+       features, such as ``__i53abi``, ``__async`` variants and dynamic linking.
+     - ``foo__proxy: 'sync'``: in multithreaded builds, proxy calls of the
+       function to the main browser thread. The value can be ``'sync'``,
+       ``'async'`` or ``'none'`` (see :doc:`../pthreads`).
+     - ``foo__async: 'auto'``: marks the function as asynchronous, i.e. it may
+       return a Promise that Asyncify/JSPI will wait on (see
+       :ref:`marking_async_functions`).
+     - ``foo__docs: '/** ... */'``: a JSDoc comment emitted before the
+       symbol, used e.g. by Closure Compiler and for TypeScript definition
+       generation with ``--emit-tsd``.
+     - ``$foo__internal: true``: marks the symbol as an internal helper of the
+       system libraries. User libraries that depend on such symbols get a
+       warning, since they are not a stable API.
+     - ``foo__noleakcheck: true``: in ASan/LSan builds, memory allocated while
+       the function is running is not reported as leaked.
+     - ``$foo__const: true``: emit a non-function symbol as a JavaScript
+       ``const`` instead of a ``var``. A plain string value is emitted as a
+       string literal; prefix it with ``=`` to emit it as a JavaScript
+       expression instead.
+
+     See `src/utility.mjs`_ for the full list of supported decorators, and
+     `src/jsifier.mjs`_ for how they are processed.
 
 
 .. _interacting-with-code-call-function-pointers-from-c:
@@ -612,7 +641,8 @@ function pointer. Passing that integer to C code then lets it call that value
 as a function pointer, and the JavaScript function you sent to ``addFunction``
 will be called.
 
-See `test_add_function in test/test_core.py`_ for an example.
+See `test/interop/test_add_function.cpp`_ (run by ``test_add_js_function`` in
+`test/test_other.py`_) for an example.
 
 You should build with ``-sALLOW_TABLE_GROWTH`` to allow new functions to be
 added to the table. Otherwise by default the table has a fixed size.
@@ -641,7 +671,8 @@ function, and remaining characters are for parameter types.
    - ``'j'``: 64-bit integer type (see note below)
    - ``'f'``: 32-bit float type
    - ``'d'``: 64-bit float type
-   - ``'p'``: 32-bit or 64-bit pointer (MEMORY64)
+   - ``'p'``: pointer (32-bit, or 64-bit when building for wasm64 with ``-m64``)
+   - ``'e'``: externref (an opaque JavaScript value, ``__externref_t`` in C)
 
 For example, if you add a function that takes an integer and does not return
 anything, the signature is ``'vi'``.
@@ -683,7 +714,8 @@ LLVM IR type, one of ``i8``, ``i16``, ``i32``, ``i64``, ``float``,
 ``double`` or a pointer type like ``i8*`` (or just ``*``).
 
 There are examples of these functions being used in the tests — see
-`test/core/test_utf.in`_ and `test/test_core.py`_.
+`test/core/test_utf.c`_ and `test/core/test_getValue_setValue.cpp`_ (run by
+``test_utf`` and ``test_getValue_setValue`` in `test/test_core.py`_).
 
 .. note:: This is a lower-level operation than :js:func:`ccall` and
    :js:func:`cwrap` — we *do* need to care what specific type (e.g.
@@ -709,6 +741,14 @@ to process the data, and finally frees the buffer.
 Here ``my_function`` is a C function that receives a single integer parameter
 (or a pointer, they are both just 32-bit integers for us) and returns an
 integer. This could be something like ``int my_function(char *buf)``.
+
+Note that ``_malloc``, ``_free``, ``HEAPU8`` and ``ccall`` are not exported on
+the ``Module`` object by default, so the example above needs to be built with
+them explicitly exported, for example:
+
+.. code-block:: bash
+
+   emcc example.c -sEXPORTED_FUNCTIONS=_my_function,_malloc,_free -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8
 
 The converse case of exporting allocated memory into JavaScript can be
 tricky when Wasm-based memory is allowed to **grow**, by compiling with
@@ -843,12 +883,16 @@ or compile the same binding code to both Node.js native addon and WebAssembly,
 you can give it a try. See `Emnapi documentation`_ for more details.
 
 .. _core JS library: https://github.com/emscripten-core/emscripten/blob/main/src/lib/
-.. _test_jslib: https://github.com/emscripten-core/emscripten/blob/4.0.9/test/test_core.py#L6261
-.. _tools/system_libs.py: https://github.com/emscripten-core/emscripten/blob/main/tools/system_libs.py
-.. _library_\*.js: https://github.com/emscripten-core/emscripten/tree/main/src
-.. _test_add_function in test/test_core.py: https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L6237
-.. _test/core/test_utf.in: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.in
-.. _test/test_core.py: https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_core.py#L4597
+.. _libcore.js: https://github.com/emscripten-core/emscripten/blob/main/src/lib/libcore.js
+.. _src/utility.mjs: https://github.com/emscripten-core/emscripten/blob/main/src/utility.mjs
+.. _src/jsifier.mjs: https://github.com/emscripten-core/emscripten/blob/main/src/jsifier.mjs
+.. _test_jslib: https://github.com/emscripten-core/emscripten/blob/7.0.1/test/test_core.py#L6472
+.. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
+.. _test/interop/test_add_function.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/interop/test_add_function.cpp
+.. _test/test_other.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_other.py
+.. _test/core/test_utf.c: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.c
+.. _test/core/test_getValue_setValue.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_getValue_setValue.cpp
+.. _test/test_core.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_core.py
 .. _Box2D: https://github.com/kripken/box2d.js/#box2djs
 .. _Bullet: https://github.com/kripken/ammo.js/#ammojs
 .. _clang-format off: https://clang.llvm.org/docs/ClangFormatStyleOptions.html#disabling-formatting-on-a-piece-of-code

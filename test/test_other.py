@@ -3,8 +3,6 @@
 # University of Illinois/NCSA Open Source License.  Both these licenses can be
 # found in the LICENSE file.
 
-# ruff: file-ignore[multiple-spaces-before-keyword]
-
 import errno
 import glob
 import hashlib
@@ -91,7 +89,6 @@ from decorators import (
   is_slow_test,
   no_bun,
   no_deno,
-  no_mac,
   no_windows,
   only_windows,
   parameterize,
@@ -115,7 +112,6 @@ from decorators import (
 )
 
 from tools import building, cache, config, response_file, shared, utils, webassembly
-from tools.building import get_building_env
 from tools.link import binary_encode
 from tools.system_libs import DETERMINISTIC_PREFIX
 from tools.utils import (
@@ -262,11 +258,6 @@ def requires_tool(tool, env_name=None):
 def requires_ninja(func):
   assert callable(func)
   return requires_tool('ninja')(func)
-
-
-def requires_scons(func):
-  assert callable(func)
-  return requires_tool('scons')(func)
 
 
 def requires_rust(func):
@@ -1356,6 +1347,44 @@ f.close()
     self.assert_fail(cmd + ['-fsanitize=address'], 'error: --stack-first is not compatible with asan')
     self.assert_fail(cmd + ['-sGLOBAL_BASE=1024'], 'error: --stack-first is not compatible with -sGLOBAL_BASE')
 
+  @parameterized({
+    # In an unoptimized build the stack comes first, and the static data is
+    # placed right after it.
+    '': ([],),
+    'stack_size': (['-sSTACK_SIZE=1mb'],),
+    'no_stack_first': (['-Wl,--no-stack-first'],),
+    'user_global_base': (['-sGLOBAL_BASE=4096'],),
+    # In an optimized build the static data comes first.
+    'O2': (['-O2'],),
+    'O2_stack_first': (['-O2', '-Wl,--stack-first'],),
+  })
+  def test_global_base(self, args):
+    # Verify that the value of the GLOBAL_BASE setting, as seen by JS library
+    # code, is the address where the linker placed the static data.
+    create_file('lib.js', '''
+      addToLibrary({
+        get_global_base__sig: 'p',
+        get_global_base: () => {{{ GLOBAL_BASE }}},
+      });
+    ''')
+    create_file('main.c', r'''
+      #include <stdio.h>
+
+      extern char __global_base;
+
+      void* get_global_base(void);
+
+      int main() {
+        if (get_global_base() != (void*)&__global_base) {
+          printf("GLOBAL_BASE is %p, but __global_base is %p\n", get_global_base(), (void*)&__global_base);
+          return 1;
+        }
+        puts("ok");
+        return 0;
+      }
+    ''')
+    self.do_runf('main.c', 'ok\n', cflags=['--js-library=lib.js'] + args)
+
   def test_side_module_global_base(self):
     expected = 'emcc: error: GLOBAL_BASE is not compatible with SIDE_MODULE'
     self.assert_fail([EMCC, test_file('hello_world.c'), '-Werror', '-sGLOBAL_BASE=1024', '-sSIDE_MODULE'], expected)
@@ -2374,7 +2403,6 @@ Module['postRun'] = () => {
       side = 'main.cpp'
       main = 'side.cpp'
     else:
-      self.skipTest('https://reviews.llvm.org/D128515')
       side = 'side.cpp'
       main = 'main.cpp'
     self.run_process([
@@ -3415,85 +3443,6 @@ More info: https://emscripten.org
 
       self.clear()
 
-  @requires_scons
-  @with_env_modify({'EMSCRIPTEN_ROOT': path_from_root()})
-  def test_scons(self):
-    # this test copies the site_scons directory alongside the test
-    copytree(test_file('scons/simple'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-    proc = self.run_process(['scons'], stderr=PIPE)
-    self.assertContained('emscripten: warning: SCons integration is deprecated', proc.stderr)
-    output = self.run_js('scons_integration.js', assert_returncode=5)
-    self.assertContained('If you see this - the world is all right!', output)
-
-  @requires_scons
-  @with_env_modify({
-    'EMSCRIPTEN_ROOT': path_from_root(),
-    'EMSCONS_PKG_CONFIG_LIBDIR': '/pkg/config/libdir',
-    'EMSCONS_PKG_CONFIG_PATH': '/pkg/config/path',
-  })
-  def test_scons_env(self):
-    # this test copies the site_scons directory alongside the test
-    copytree(test_file('scons/env'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-
-    expected_to_propagate = json.dumps({
-      'CC': path_from_root('emcc'),
-      'CXX': path_from_root('em++'),
-      'AR': path_from_root('emar'),
-      'RANLIB': path_from_root('emranlib'),
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': '/pkg/config/libdir',
-        'PKG_CONFIG_PATH': '/pkg/config/path',
-      },
-    })
-
-    self.run_process(['scons', '--expected-env', expected_to_propagate])
-
-  @requires_scons
-  def test_scons_env_no_emscons(self):
-    copytree(test_file('scons/env'), '.')
-    copytree(path_from_root('tools/scons/site_scons'), 'site_scons')
-
-    expected_to_propagate = json.dumps({
-      'CC': 'emcc',
-      'CXX': 'em++',
-      'AR': 'emar',
-      'RANLIB': 'emranlib',
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': None,
-        'PKG_CONFIG_PATH': None,
-      },
-    })
-
-    self.run_process(['scons', '--expected-env', expected_to_propagate])
-
-  @requires_scons
-  def test_emscons(self):
-    copytree(test_file('scons/simple'), '.')
-    proc = self.run_process([path_from_root('emscons'), 'scons'], stderr=PIPE)
-    self.assertContained('emscons: warning: emscons is deprecated', proc.stderr)
-    output = self.run_js('scons_integration.js', assert_returncode=5)
-    self.assertContained('If you see this - the world is all right!', output)
-
-  @requires_scons
-  def test_emscons_env(self):
-    copytree(test_file('scons/env'), '.')
-
-    building_env = get_building_env()
-    expected_to_propagate = json.dumps({
-      'CC': path_from_root('emcc'),
-      'CXX': path_from_root('em++'),
-      'AR': path_from_root('emar'),
-      'RANLIB': path_from_root('emranlib'),
-      'ENV': {
-        'PKG_CONFIG_LIBDIR': building_env['PKG_CONFIG_LIBDIR'],
-        'PKG_CONFIG_PATH': building_env['PKG_CONFIG_PATH'],
-      },
-    })
-
-    self.run_process([path_from_root('emscons'), 'scons', '--expected-env', expected_to_propagate])
-
   @crossplatform
   @requires_tool('meson')
   @requires_ninja
@@ -3712,6 +3661,19 @@ More info: https://emscripten.org
 
   def test_embind_return_value_policy(self):
     self.do_runf('embind/test_return_value_policy.cpp', cflags=['-lembind'])
+
+  @parameterized({
+    'function': ('FUNCTION',),
+    'method': ('METHOD',),
+    'class_function': ('CLASS_FUNCTION',),
+    'getter': ('GETTER',),
+    'getter_setter': ('GETTER_SETTER',),
+    'functor_getter': ('FUNCTOR_GETTER',),
+    'smart_ptr': ('SMART_PTR',),
+  })
+  def test_embind_return_value_policy_reference_by_value(self, variant):
+    self.assert_fail([EMXX, '-c', test_file('embind/test_return_value_policy_reference_by_value.cpp'), '-DTEST_' + variant],
+                     'return_value_policy::reference cannot be used when returning by value')
 
   @parameterized({
     '': (),
@@ -5401,10 +5363,11 @@ int main() {
     ''')
     self.do_runf('src.c', 'read: 0\nfile size is 104\n')
 
-  @no_mac("TODO: investigate different Node FS semantics on Mac")
   @no_windows("TODO: investigate different Node FS semantics on Windows")
   @with_all_fs
   def test_unlink(self):
+    if MACOS and self.get_setting('WASMFS') and ('-DNODEFS' in self.cflags or '-DNODERAWFS' in self.cflags):
+      self.skipTest('TODO: wasmfs+nodefs/noderawfs unlink fails on macOS (test_unlink.cpp:45)')
     self.do_other_test('test_unlink.cpp')
 
   @crossplatform
@@ -5843,8 +5806,6 @@ __EMSCRIPTEN_MAJOR__ __EMSCRIPTEN_MINOR__ __EMSCRIPTEN_TINY__ EMSCRIPTEN_KEEPALI
 
   @crossplatform
   def test_strftime_zZ(self):
-    if MACOS:
-      self.skipTest('setting LC_ALL is not compatible with macOS python')
 
     tz_lang_infos = [
       {'env': {'LC_ALL': 'en_GB', 'TZ': 'Europe/London'}, 'expected_utc': 'UTC+0100'},
@@ -6480,9 +6441,8 @@ int main(void) {
   @crossplatform
   @requires_pthreads
   @flaky('https://github.com/emscripten-core/emscripten/issues/19683')
-  # The flakiness of this test is very high on macOS, and deno so just disable it
+  # The flakiness of this test is very high on deno so just disable it
   # completely in these cases.
-  @no_mac('https://github.com/emscripten-core/emscripten/issues/19683')
   @no_deno('https://github.com/emscripten-core/emscripten/issues/19683')
   def test_pthread_print_override_modularize(self):
     self.set_setting('EXPORT_NAME', 'Test')
@@ -6509,7 +6469,7 @@ int main(void) {
       main();
     ''')
 
-    self.emcc('main.c', ['-o' 'test.js'])
+    self.emcc('main.c', ['-o', 'test.js'])
     output = self.run_js('main.js')
     self.assertNotContained('Hello, world!', output)
     self.assertContained('Hello, earth!', output)
@@ -8732,6 +8692,39 @@ int main() {
     ''')
     self.do_runf('src.cpp', 'constructing A!\nconstructing B!\n', cflags=args)
 
+  @also_with_minimal_runtime
+  def test_empty_ctors(self):
+    # The linker generates the `__wasm_call_ctors` function even for a program
+    # that has no static constructors.  The JS code should not call such an
+    # empty function.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O1'])
+    self.assertNotContained('__wasm_call_ctors', read_file('hello_world.js'))
+
+    # In builds that run metadce the function is then removed from the wasm
+    # file as well.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O3', '--profiling-funcs'])
+    self.assertNotIn('$__wasm_call_ctors', self.parse_wasm('hello_world.wasm')[2])
+
+    # The function is kept if it was explicitly exported.
+    self.do_runf('hello_world.c', 'Hello, world!\n', cflags=['-O3', '--profiling-funcs', '-sEXPORTED_FUNCTIONS=_main,___wasm_call_ctors'])
+    self.assertIn('$__wasm_call_ctors', self.parse_wasm('hello_world.wasm')[2])
+
+    # Static constructors still get called.
+    create_file('ctor.c', r'''
+      #include <stdio.h>
+
+      __attribute__((constructor)) void ctor() {
+        puts("ctor");
+      }
+
+      int main() {
+        puts("main");
+        return 0;
+      }
+    ''')
+    self.do_runf('ctor.c', 'ctor\nmain\n', cflags=['-O1'])
+    self.assertContained('__wasm_call_ctors', read_file('ctor.js'))
+
   # test debug info and debuggability of JS output
   @crossplatform
   def test_binaryen_debug(self):
@@ -10643,11 +10636,17 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
     self.assertIn(b'somewhere.com/hosted.wasm', read_binary('a.out.wasm'))
 
   @crossplatform
-  def test_dwarf_system_lib(self):
+  @parameterized({
+    '': ('1',),
+    'no_batch': ('0',),
+  })
+  def test_dwarf_system_lib(self, batch_build):
     if config.FROZEN_CACHE:
       self.skipTest("test doesn't work with frozen cache")
-    self.run_process([EMBUILDER, 'build', 'libemmalloc', '--force'])
-    libc = os.path.join(config.CACHE, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
+    cache_dir = os.path.abspath('cache')
+    with env_modify({'EMCC_BATCH_BUILD': batch_build, 'EM_CACHE': cache_dir}):
+      self.run_process([EMBUILDER, 'build', 'libemmalloc'])
+    libc = os.path.join(cache_dir, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
     self.assertExists(libc)
 
     dwdump = self.run_process(
@@ -10819,6 +10818,22 @@ T3:(else) ASSERTIONS >= 2
 T4:ASSERTIONS > 1
 T5:ASSERTIONS
 T6:(else) !ASSERTIONS""", output)
+
+  def test_html_preprocess_minimal_runtime(self):
+    # With MINIMAL_RUNTIME it is a temporary copy of the shell file that gets
+    # preprocessed.  Verify that `<style>` blocks are left alone there too.
+    create_file('shell.html', '''\
+<style>
+#foo {}
+</style>
+#if MINIMAL_RUNTIME
+minimal
+#endif
+{{{ DOWNLOAD_JS_AND_WASM_FILES }}}
+''')
+    self.run_process([EMCC, test_file('hello_world.c'), '-o', 'out.html', '-sMINIMAL_RUNTIME', '--shell-file', 'shell.html'])
+    output = read_file('out.html')
+    self.assertContained('<style>\n#foo {}\n</style>\nminimal\n', output)
 
   def test_shell_file_unused(self):
     create_file('foo.html', '')
@@ -12416,6 +12431,10 @@ int main(void) {
     self.set_setting('PTHREADS_DEBUG')
     self.set_setting('ASYNCIFY')
     self.do_other_test('test_pthread_asyncify.c')
+
+  @requires_pthreads
+  def test_pthread_create_nomem(self):
+    self.do_other_test('test_pthread_create_nomem.c', cflags=['-sABORTING_MALLOC=0'])
 
   @requires_pthreads
   def test_pthread_reuse(self):
@@ -14178,7 +14197,6 @@ void foo() {}
     self.do_runf_out_file('unistd/fstatfs.c', cflags=['-sASSERTIONS=2'])
 
   @no_windows("test is Linux-specific")
-  @no_mac("test is Linux-specific")
   @requires_node
   def test_unistd_close_noderawfs(self):
     self.set_setting('NODERAWFS')
@@ -14755,7 +14773,6 @@ int main() {
     ''')
     self.do_runf('test_em_js_deps.cpp')
 
-  @no_mac('https://github.com/emscripten-core/emscripten/issues/18175')
   @crossplatform
   def test_stack_overflow(self):
     self.set_setting('STACK_OVERFLOW_CHECK', 1)

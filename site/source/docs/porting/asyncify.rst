@@ -366,6 +366,8 @@ asynchronous. Therefore, you must add ``sleep_for_seconds`` to the
 
     emcc main.cpp libsleep.wasm -O3 -sASYNCIFY -sASYNCIFY_IMPORTS=sleep_for_seconds -sMAIN_MODULE
 
+.. _asyncify_embind:
+
 Usage with Embind
 #################
 
@@ -587,5 +589,6 @@ Some minor differences include:
  * The Emterpreter had "yielding" as a concept, but it isn't needed in Asyncify.
    You can replace ``emscripten_sleep_with_yield()`` calls with ``emscripten_sleep()``.
  * The internal JS API is different. See notes above on
-   ``Asyncify.handleSleep()``, and see ``src/library_async.js`` for more
-   examples.
+   ``Asyncify.handleSleep()``, and see `libasync.js`_ for more examples.
+
+.. _libasync.js: https://github.com/emscripten-core/emscripten/blob/main/src/lib/libasync.js

@@ -8,7 +8,6 @@
 _Atomic int addr = 1;
 
 void run_test() {
-  emscripten_out("worker running");
 #if __EMSCRIPTEN_WASM_WORKERS__
   emscripten_wasm_worker_sleep(1000 * 1000000ull); // Sleep one second.
 #else

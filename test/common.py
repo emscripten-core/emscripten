@@ -855,6 +855,7 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
   def set_setting(self, key, value=1):
     if value is None:
       self.clear_setting(key)
+      return
     if type(value) is bool:
       value = int(value)
     self.settings_mods[key] = value

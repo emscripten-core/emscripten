@@ -74,7 +74,7 @@ upgrade from fastcomp to upstream:
   `strip` on an archive file that contains WebAssembly object files it will
   remove the index which makes the archive unusable at link time.
 
-* Also see the `blocker bugs on the Wasm backend <https://github.com/emscripten-core/emscripten/projects/1>`_, and the `Wasm backend tagged issues <https://github.com/emscripten-core/emscripten/issues?utf8=✓&q=is%3Aissue+is%3Aopen+label%3A"LLVM+wasm+backend">`_.
+* Also see the `Wasm backend tagged issues`_.
 
 Trapping
 ========
@@ -175,3 +175,4 @@ Instead you can pre-compress them to ``.wasm.gz`` and use content negotiation:
     AddEncoding x-gzip .gz
     AddType application/wasm .wasm
 
+.. _Wasm backend tagged issues: https://github.com/emscripten-core/emscripten/issues?q=is%3Aissue+is%3Aopen+label%3A%22LLVM+wasm+backend%22

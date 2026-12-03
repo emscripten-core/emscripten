@@ -13,9 +13,8 @@ WebAssembly.instantiate(c.wasm, {
     }
 }).then(a => {
     a = a.instance.exports;
-    f = a.d;
+    f = a.c;
     h = a.b;
     d = new Uint8Array(h.buffer);
-    a.c();
     f();
 });

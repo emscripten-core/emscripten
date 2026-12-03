@@ -17,7 +17,7 @@
     "ws": "^8.22.0"
   },
   "dependencies": {
-    "google-closure-compiler": "20261007.0.0",
+    "google-closure-compiler": "20261109.0.0",
     "html-minifier-terser": "7.2.0"
   },
   "scripts": {

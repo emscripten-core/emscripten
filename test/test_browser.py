@@ -592,8 +592,6 @@ window.close = () => {
     # chrome's limit on IndexedDB item sizes, see
     # https://cs.chromium.org/chromium/src/content/renderer/indexed_db/webidbdatabase_impl.cc?type=cs&q=%22The+serialized+value+is+too+large%22&sq=package:chromium&g=0&l=177
     # https://cs.chromium.org/chromium/src/out/Debug/gen/third_party/blink/public/mojom/indexeddb/indexeddb.mojom.h?type=cs&sq=package:chromium&g=0&l=60
-    if is_chrome() and extra_size >= 100 * 1024 * 1024:
-      self.skipTest('chrome bug')
     create_file('somefile.txt', '''load me right before running the code please''' + ('_' * extra_size))
     print('size:', os.path.getsize('somefile.txt'))
     args = ['--use-preload-cache', '--js-library', 'test.js', '--preload-file', 'somefile.txt', '-o', 'page.html', '-sALLOW_MEMORY_GROWTH']
@@ -3880,7 +3878,6 @@ Module["preRun"] = () => {
     self.btest_exit('pthread/test_pthread_cancel_cond_wait.c', cflags=['-O3', '-pthread', '-sPTHREAD_POOL_SIZE=8'])
 
   # Test pthread_kill() operation
-  @no_chrome('pthread_kill hangs chrome renderer, and keep subsequent tests from passing')
   def test_pthread_kill(self):
     self.btest_exit('pthread/test_pthread_kill.c', cflags=['-O3', '-pthread', '-sPTHREAD_POOL_SIZE=8'])
 
@@ -4686,6 +4683,8 @@ Module["preRun"] = () => {
     '': (['-sRUNTIME_DEBUG'],),
     'modularize': (['-sMODULARIZE', '-sEXPORT_NAME=MyModule'],),
     'O3': (['-O3'],),
+    'O3_web': (['-O3', '-sENVIRONMENT=web'],),
+    'O3_web_no_closure': (['-O3', '-sENVIRONMENT=web', '--closure=0'],),
     'O3_modularize': (['-O3', '-sMODULARIZE', '-sEXPORT_NAME=MyModule'],),
     'O3_modularize_MINIMAL_RUNTIME_2': (['-O3', '-sMODULARIZE', '-sEXPORT_NAME=MyModule', '-sMINIMAL_RUNTIME=2'],),
   })
@@ -4742,7 +4741,7 @@ Module["preRun"] = () => {
     needed_api = 'mainScriptUrlOrBlob,locateFile'
     default_api = 'canvas,monitorRunDependencies,onAbort,onExit,postRun,print,printErr,setStatus'
 
-    self.set_setting('INCOMING_MODULE_JS_API', ','.join([needed_api, default_api]))
+    self.set_setting('INCOMING_MODULE_JS_API', f'{needed_api},{default_api}')
     js_name = 'hello_thread_with_loader.%s' % ('mjs' if es6 else 'js')
     if es6:
       self.cflags += ['-sEXPORT_ES6']
@@ -5091,8 +5090,12 @@ Module["preRun"] = () => {
 
   # Tests the hello_wasm_worker.c documentation example code.
   @also_with_minimal_runtime
-  def test_wasm_worker_hello(self):
-    self.btest_exit('wasm_worker/hello_wasm_worker.c', cflags=['-sWASM_WORKERS', '-sENVIRONMENT=web'])
+  @parameterized({
+    '': ([],),
+    'closure': (['--closure=1'],),
+  })
+  def test_wasm_worker_hello(self, args):
+    self.btest_exit('wasm_worker/hello_wasm_worker.c', cflags=['-sWASM_WORKERS', '-sENVIRONMENT=web'] + args)
 
   @requires_es6_workers
   def test_wasm_worker_hello_export_es6(self):

@@ -1087,11 +1087,13 @@ class TestCoreBase(RunnerCore):
   def test_longjmp_exc(self):
     self.do_core_test('test_longjmp_exc.c', assert_returncode=NON_ZERO)
 
-  def test_longjmp_throw(self):
-    for disable_throw in (0, 1):
-      print(disable_throw)
-      self.set_setting('DISABLE_EXCEPTION_CATCHING', disable_throw)
-      self.do_core_test('test_longjmp_throw.cpp')
+  @parameterized({
+    '': (0,),
+    'no_catching': (1,),
+  })
+  def test_longjmp_throw(self, disable_catching):
+    self.set_setting('DISABLE_EXCEPTION_CATCHING', disable_catching)
+    self.do_core_test('test_longjmp_throw.cpp')
 
   @with_all_sjlj
   def test_longjmp_unwind(self):
@@ -2069,9 +2071,9 @@ int main(int argc, char **argv) {
 
   def test_em_js_address_taken(self):
     self.do_core_test('test_em_js_address_taken.c')
-    if self.check_dylink():
-      self.set_setting('MAIN_MODULE', 2)
-      self.do_core_test('test_em_js_address_taken.c')
+    self.check_dylink()
+    self.set_setting('MAIN_MODULE', 2)
+    self.do_core_test('test_em_js_address_taken.c')
 
   def test_runtime_stacksave(self):
     self.do_runf('core/test_runtime_stacksave.c', 'done\n')
@@ -2283,8 +2285,6 @@ int main(int argc, char **argv) {
 
   @no_wasm2js('massive switches can break js engines')
   def test_bigswitch(self):
-    if not self.is_optimizing():
-      self.skipTest('nodejs takes ~4GB to compile this if the wasm is not optimized, which OOMs')
     self.set_setting('USE_SDL')
     self.do_runf('core/test_bigswitch.c', '''34962: GL_ARRAY_BUFFER (0x8892)
 26214: what?
@@ -2315,8 +2315,6 @@ Success!''')
   @no_ubsan('local count too large for VMs')
   @no_wasm2js('extremely deep nesting, hits stack limit on some VMs')
   def test_indirectbr_many(self):
-    if not self.is_optimizing():
-      self.skipTest('nodejs takes ~1.8GB to compile this if the wasm is not optimized, which can cause OOM on the test runners')
     self.do_core_test('test_indirectbr_many.c')
 
   def test_pack(self):
@@ -4413,7 +4411,7 @@ caught outer int: 123
         int64_t r = h(42);
         printf("my fp says: %lld.\n", r);
         int64_t rb = hb(42);
-        printf("my second fp says: %lld.\n", r);
+        printf("my second fp says: %lld.\n", rb);
       }
     ''', '''
       #include <stdint.h>
@@ -5880,6 +5878,10 @@ got: 10
     self.cflags += ['--embed-file', test_file('test_utf8_bench.txt') + '@/utf8_corpus.txt']
     self.do_runf('test_utf8_bench.c', 'done\n')
 
+  @with_both_text_decoder
+  def test_utf_partial_code_unit(self):
+    self.do_core_test('test_utf_partial_code_unit.c')
+
   # Test that invalid character in UTF8 does not cause decoding to crash.
   @with_both_text_decoder
   @also_with_minimal_runtime
@@ -6272,8 +6274,8 @@ Module.onRuntimeInitialized = () => {
   def test_unistd_unlink(self):
     # symlinks on node.js on non-linux behave differently (e.g. on Windows they require administrative privileges)
     # so skip testing those bits on that combination.
-    if MACOS and any(arg in self.cflags for arg in ('-DNODEFS', '-DNODERAWFS')):
-      self.skipTest('only tested on linux')
+    if MACOS and '-DNODERAWFS' in self.cflags and self.get_setting('WASMFS'):
+      self.skipTest('wasmfs+noderawfs unlink fails on macOS (unlink.c:171)')
     if '-DNODEFS' in self.cflags:
       if WINDOWS:
         self.cflags += ['-DNO_SYMLINK=1']
@@ -9551,10 +9553,6 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @requires_pthreads
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_pthread_dylink_main_module_1(self):
-    # TODO: For some reason, -lhtml5 must be passed in -sSTRICT mode, but can NOT
-    # be passed when not compiling in -sSTRICT mode. That does not seem intentional?
-    if self.get_setting('STRICT'):
-      self.cflags += ['-lhtml5']
     self.set_setting('MAIN_MODULE')
     self.do_runf('hello_world.c', cflags=['-Wno-experimental', '-pthread'])
 
@@ -9709,10 +9707,6 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @needs_dylink
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_gl_main_module(self):
-    # TODO: For some reason, -lGL must be passed in -sSTRICT mode, but can NOT
-    # be passed when not compiling in -sSTRICT mode. That does not seem intentional?
-    if self.get_setting('STRICT'):
-      self.cflags += ['-lGL']
     self.set_setting('MAIN_MODULE')
     self.do_runf('core/test_gl_get_proc_address.c', cflags=['-sGL_ENABLE_GET_PROC_ADDRESS'])
 
@@ -9923,7 +9917,7 @@ int main() {
 
   @no_modularize_instance('uses Module object directly')
   def test_emscripten_async_load_script(self):
-    create_file('script1.js', 'Module._set(456);''')
+    create_file('script1.js', 'Module._set(456);')
     create_file('file1.txt', 'first')
     create_file('file2.txt', 'second')
     # `--from-emcc` needed here otherwise the output defines `var Module =` which will shadow the
@@ -10082,7 +10076,7 @@ def make_run(name, cflags=None, settings=None, env=None,
              require_wasm64=False,
              init=None):
   if cflags is None:
-    cflags = {}
+    cflags = []
   if env is None:
     env = {}
   if settings is None:

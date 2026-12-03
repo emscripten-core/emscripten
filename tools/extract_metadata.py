@@ -244,6 +244,26 @@ def get_main_reads_params(module, export_map):
   return True
 
 
+def is_empty_function(module, function):
+  module.seek(function.offset)
+  skip_function_header(module)
+  end = function.offset + function.size
+  while module.tell() != end:
+    if module.read_byte() not in {OpCode.NOP, OpCode.END}:
+      return False
+  return True
+
+
+def has_empty_ctors(module, export_map):
+  # The linker generates the `__wasm_call_ctors` function even when there are
+  # no static constructors for it to call, because we ask for it to be
+  # exported.
+  ctors = export_map.get('__wasm_call_ctors')
+  if not ctors or ctors.kind != webassembly.ExternType.FUNC:
+    return False
+  return is_empty_function(module, module.get_function(ctors.index))
+
+
 def get_function_exports(module):
   rtn = {}
   for e in module.get_exports():
@@ -309,6 +329,7 @@ class Metadata:
   features: list[str]
   invoke_funcs: list[str]
   main_reads_params: bool
+  empty_ctors: bool
   function_exports: dict[str, webassembly.FuncType]
   other_exports: list[webassembly.Export]
   all_exports: list[str]
@@ -347,6 +368,7 @@ def extract_metadata(filename):
     metadata.em_js_funcs = em_js_funcs
     metadata.features = features
     metadata.main_reads_params = get_main_reads_params(module, export_map)
+    metadata.empty_ctors = has_empty_ctors(module, export_map)
     if '__rodata_start' in export_map and '__rodata_end' in export_map:
       metadata.rodata_start = get_addr_from_export(module, export_map['__rodata_start'])
       metadata.rodata_end = get_addr_from_export(module, export_map['__rodata_end'])

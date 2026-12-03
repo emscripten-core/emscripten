@@ -23,7 +23,7 @@ set(CMAKE_CROSSCOMPILING TRUE)
 # https://gitlab.kitware.com/cmake/cmake/-/work_items/27240
 if (("${CMAKE_VERSION}" VERSION_GREATER_EQUAL "4.2.0" AND "${CMAKE_VERSION}" VERSION_LESS "4.2.6") OR
     ("${CMAKE_VERSION}" VERSION_GREATER_EQUAL "4.3.0" AND "${CMAKE_VERSION}" VERSION_LESS "4.3.3"))
-  message(WARNING "This version of cmake (${CMAKE_VERSION}) does not support emscripten shared libraries.  Use cmake < 4.2.0 or cmake > 4.3.3 if you need shared library support")
+  message(WARNING "This version of cmake (${CMAKE_VERSION}) does not support emscripten shared libraries.  Use a cmake version outside of 4.2.0-4.2.5 and 4.3.0-4.3.2 if you need shared library support")
   set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS FALSE)
 endif()
 

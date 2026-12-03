@@ -115,10 +115,14 @@ var NodeSockFSLibrary = {
       var proto = nodeSockHelpers.getDgram().Socket.prototype;
       return nodeSockHelpers.dgramSync ??= !!(proto.bindSync && proto.connectSync);
     },
+    // SO_REUSEPORT is only implemented on some platforms. On Windows and macOS,
+    // passing it would fail the bind, for both TCP and UDP sockets.
+    reusePort(o) {
+      return !!o.reusePort && !['darwin', 'win32'].includes(process.platform);
+    },
     udpReuse(o) {
-      // SO_REUSEPORT is only implemented on some platforms. On Windows and macOS, passing it would fail.
       // libuv's REUSEADDR sets SO_REUSEPORT on BSD/macOS.
-      var reusePort = !!o.reusePort && !['darwin', 'win32'].includes(process.platform);
+      var reusePort = nodeSockHelpers.reusePort(o);
       var reuseAddr = !!o.reuseAddr || (!!o.reusePort && !reusePort);
       return { reuseAddr, reusePort };
     },
@@ -169,7 +173,7 @@ var NodeSockFSLibrary = {
         // ipv6Only/reusePort are bind-time options, applied here from the cache.
         try {
           var bh = new (nodeSockHelpers.getNet().BoundSocket)({
-            host: addr, port, ipv6Only: o.ipv6Only, reusePort: o.reusePort,
+            host: addr, port, ipv6Only: o.ipv6Only, reusePort: nodeSockHelpers.reusePort(o),
           });
         }
         catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }

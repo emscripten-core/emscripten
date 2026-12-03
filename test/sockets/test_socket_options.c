@@ -105,6 +105,16 @@ int main(void) {
   assert(get_int(listener, SOL_SOCKET, SO_ACCEPTCONN) == 1);
   close(listener);
 
+  // A listener with SO_REUSEPORT set binds and listens, also on platforms
+  // where SO_REUSEPORT does not load balance between listeners (macOS).
+  listener = socket(AF_INET, SOCK_STREAM, 0);
+  assert(listener >= 0);
+  set_int(listener, SOL_SOCKET, SO_REUSEPORT, 1);
+  assert(get_int(listener, SOL_SOCKET, SO_REUSEPORT) == 1);
+  assert(bind(listener, (struct sockaddr*)&sa, sizeof(sa)) == 0);
+  assert(listen(listener, 1) == 0);
+  close(listener);
+
   // Receive/send timeouts store and read back a struct timeval.
   check_timeo(tcp, SO_RCVTIMEO);
   check_timeo(tcp, SO_SNDTIMEO);

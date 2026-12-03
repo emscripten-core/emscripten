@@ -326,6 +326,10 @@ class ChromeConfig:
     """Chrome has no special configuration step."""
 
   @staticmethod
+  def window_rect_flags(x, y, width, height):
+    return f'--window-position={x},{y} --window-size={width},{height}'
+
+  @staticmethod
   def open_url_args(url):
     return [url]
 
@@ -620,7 +624,7 @@ def make_test_server(in_queue, out_queue, port):
         else:
           SimpleHTTPRequestHandler.do_GET(self)
 
-    def log_request(code=0, size=0):
+    def log_request(self, code=0, size=0):
       # don't log; too noisy
       pass
 
@@ -673,6 +677,16 @@ def init_worker(counter, lock):
     worker_id = counter.value
     # Increment the counter for the next worker
     counter.value += 1
+
+
+def get_cascaded_window_rect(index):
+  left, top, right, bottom = (0, 40, 1920, 1000)
+  width, height = (800, 600)
+  step = 20
+  # Wrap around so that the windows of many parallel workers stay on screen.
+  x = left + (index * step) % (right - left - width)
+  y = top + (index * step) % (bottom - top - height)
+  return (x, y, width, height)
 
 
 def move_browser_window(pid, x, y):
@@ -811,6 +825,12 @@ class BrowserCore(RunnerCore):
         browser_data_dir = browser_data_dir.replace('\\', '\\\\')
       config.configure(browser_data_dir)
       browser_args += f' {config.data_dir_flag}"{browser_data_dir}"'
+
+    # To work around Chrome bug https://issues.chromium.org/issues/590631905,
+    # spawn browsers in cascaded window order in parallel runs so that each window
+    # is visible.
+    if EMTEST_BROWSER_AUTO_CONFIG and parallel_harness and not EMTEST_HEADLESS and hasattr(config, 'window_rect_flags'):
+      browser_args += ' ' + config.window_rect_flags(*get_cascaded_window_rect(worker_id))
 
     browser_args = shlex.split(browser_args)
     if hasattr(config, 'launch_prefix'):
