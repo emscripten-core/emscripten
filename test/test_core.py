@@ -2035,7 +2035,7 @@ int main(int argc, char **argv) {
 
   # Tests MAIN_THREAD_EM_ASM_INT() function call with different signatures.
   def test_main_thread_em_asm_signatures(self):
-    self.do_core_test('test_em_asm_signatures.cpp')
+    self.do_core_test('test_em_asm_signatures.c')
 
   @crossplatform
   def test_em_asm_unicode(self):
@@ -2049,7 +2049,7 @@ int main(int argc, char **argv) {
     self.do_core_test('test_em_asm_types.cpp', force_c=True)
 
   def test_em_asm_unused_arguments(self):
-    self.do_core_test('test_em_asm_unused_arguments.cpp')
+    self.do_core_test('test_em_asm_unused_arguments.c')
 
   # Verify that EM_ASM macros support getting called with multiple arities.
   # Maybe tests will later be joined into larger compilation units?
@@ -6060,7 +6060,7 @@ got: 10
     self.do_runf('test_utf16_bench.c', 'done\n')
 
   def test_wprintf(self):
-    self.do_core_test('test_wprintf.cpp')
+    self.do_core_test('test_wprintf.c')
 
   def test_write_stdout_fileno(self):
     self.do_core_test('test_write_stdout_fileno.c')
@@ -6586,14 +6586,14 @@ PORT: 3979
     self.do_core_test('test_phiundef.c')
 
   def test_netinet_in(self):
-    self.do_runf_out_file('netinet/in.cpp')
+    self.do_runf_out_file('netinet/in.c')
 
   @needs_dylink
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_main_module_static_align(self):
     if self.get_setting('ALLOW_MEMORY_GROWTH'):
       self.skipTest('no shared modules with memory growth')
-    self.do_core_test('test_main_module_static_align.cpp', cflags=['-sMAIN_MODULE'])
+    self.do_core_test('test_main_module_static_align.c', cflags=['-sMAIN_MODULE'])
 
   # libc++ tests
 
@@ -7049,9 +7049,9 @@ void* operator new(size_t size) {
   @wasm_simd
   def test_sse_diagnostics(self):
     self.cflags.remove('-Werror')
-    src = test_file('sse/test_sse_diagnostic.cpp')
+    src = test_file('sse/test_sse_diagnostic.c')
 
-    p = self.run_process([EMXX, src, '-msse', '-DWASM_SIMD_COMPAT_SLOW'] + self.get_cflags(), stderr=PIPE)
+    p = self.run_process([EMCC, src, '-msse', '-DWASM_SIMD_COMPAT_SLOW'] + self.get_cflags(), stderr=PIPE)
     self.assertContained('Instruction emulated via slow path.', p.stderr)
 
   @wasm_relaxed_simd
@@ -7365,7 +7365,7 @@ void* operator new(size_t size) {
 
     self.set_setting('EXPORTED_FUNCTIONS', ['_get_int', '_get_float', '_get_bool', '_get_string', '_print_int', '_print_float', '_print_bool', '_print_string', '_multi', '_pointer', '_call_ccall_again', '_malloc'])
     self.maybe_closure()
-    self.do_core_test('test_ccall.cpp')
+    self.do_core_test('test_ccall.c')
 
   @no_modularize_instance('ccall is not compatible with MODULARIZE=instance')
   def test_ccall_cwrap_fast_path(self):
@@ -7378,7 +7378,7 @@ void* operator new(size_t size) {
       ''')
 
     self.set_setting('EXPORTED_FUNCTIONS', ['_print_bool'])
-    self.do_runf('core/test_ccall.cpp', 'true', cflags=['--post-js=post.js', '-Wno-return-stack-address'])
+    self.do_runf('core/test_ccall.c', 'true', cflags=['--post-js=post.js', '-Wno-return-stack-address'])
 
   @no_modularize_instance('ccall is not yet compatible with MODULARIZE=instance')
   def test_ccall_return_pointer(self):
@@ -7478,7 +7478,7 @@ void* operator new(size_t size) {
     def test(output_prefix='', args=None, assert_returncode=0):
       args += extra_args
       print(args)
-      self.do_runf('core/FS_exports.cpp',
+      self.do_runf('core/FS_exports.c',
                    (read_file(test_file('core/FS_exports' + output_prefix + '.out')),
                     read_file(test_file('core/FS_exports' + output_prefix + '_2.out'))),
                    assert_returncode=assert_returncode, cflags=args)
@@ -7571,7 +7571,7 @@ void* operator new(size_t size) {
     # https://github.com/emscripten-core/emscripten/issues/15081
     self.set_setting('EXIT_RUNTIME', 0)
     self.set_setting('EMULATE_FUNCTION_POINTER_CASTS')
-    self.do_core_test('test_emulate_function_pointer_casts.cpp', cflags=['-Wno-deprecated'])
+    self.do_core_test('test_emulate_function_pointer_casts.c', cflags=['-Wno-deprecated'])
 
   def test_emulate_function_pointer_casts_directize(self):
     # Regression test: directize (inside -O2) must not replace type-mismatched
@@ -8853,9 +8853,9 @@ Module.onRuntimeInitialized = () => {
     self.set_setting('ASYNCIFY')
     self.set_setting('ASSERTIONS')
     self.set_setting('EXIT_RUNTIME', 1)
-    self.do_core_test('test_asyncify_during_exit.cpp', assert_returncode=NON_ZERO)
+    self.do_core_test('test_asyncify_during_exit.c', assert_returncode=NON_ZERO)
     print('NO_ASYNC')
-    self.do_core_test('test_asyncify_during_exit.cpp', cflags=['-DNO_ASYNC'], out_suffix='_no_async')
+    self.do_core_test('test_asyncify_during_exit.c', cflags=['-DNO_ASYNC'], out_suffix='_no_async')
 
   @no_asan('asyncify stack operations confuse asan')
   @no_lsan('undefined symbol __global_base')
@@ -8988,19 +8988,19 @@ NODEFS is no longer included by default; build with -lnodefs.js
   def test_stack_overflow_check(self):
     self.set_setting('STACK_SIZE', 1048576)
     self.set_setting('STACK_OVERFLOW_CHECK', 2)
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
     self.cflags += ['-DONE_BIG_STRING']
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
     # ASSERTIONS=2 implies STACK_OVERFLOW_CHECK=2
     self.clear_setting('STACK_OVERFLOW_CHECK')
     self.set_setting('ASSERTIONS', 2)
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
   @requires_pthreads
   def test_binaryen_2170_emscripten_atomic_cas_u8(self):
-    self.do_runf_out_file('binaryen_2170_emscripten_atomic_cas_u8.cpp', cflags=['-pthread'])
+    self.do_runf_out_file('binaryen_2170_emscripten_atomic_cas_u8.c', cflags=['-pthread'])
 
   @also_with_standalone_wasm()
   def test_sbrk(self):
@@ -9535,7 +9535,7 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @requires_pthreads
   def test_pthread_busy_wait_atexit(self):
     self.set_setting('EXIT_RUNTIME')
-    self.do_runf_out_file('pthread/test_pthread_busy_wait_atexit.cpp')
+    self.do_runf_out_file('pthread/test_pthread_busy_wait_atexit.c')
 
   @requires_pthreads
   def test_pthread_create_embind_stack_check(self):

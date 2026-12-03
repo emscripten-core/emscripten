@@ -31,7 +31,7 @@ int main() {
   assert(lseek(fd, 0, SEEK_SET) == 0);
   // And read from it.
   char buf[6] = {0};
-  auto r = read(fd, buf, 5);
+  ssize_t r = read(fd, buf, 5);
   assert(r==5);
   assert(strcmp("hello", buf) == 0);
   assert(close(fd)==0);

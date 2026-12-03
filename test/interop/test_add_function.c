@@ -3,6 +3,7 @@
 // University of Illinois/NCSA Open Source License.  Both these licenses can be
 // found in the LICENSE file.
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <emscripten.h>
@@ -16,7 +17,7 @@ int bar() {
 }
 
 EMSCRIPTEN_KEEPALIVE
-extern "C" int baz() {
+int baz() {
   return 3;
 }
 
@@ -36,7 +37,7 @@ int main(int argc, char **argv) {
 
   int fp = atoi(argv[1]);
   printf("fp: %d\n", fp);
-  void (*f)(int) = reinterpret_cast<void (*)(int)>(fp);
+  void (*f)(int) = (void (*)(int))(intptr_t)fp;
   f(7);
   EM_ASM({
     removeFunction($0)
