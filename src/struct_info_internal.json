@@ -33,7 +33,8 @@
             "EM_THREAD_STATUS_FINISHED",
             "EM_THREAD_STATUS_NUMFIELDS",
             "EM_LOCK_UNLOCKED",
-            "EM_LOCK_LOCKED"
+            "EM_LOCK_LOCKED",
+            "EM_LOCK_CONTENDED"
         ]
     },
     {

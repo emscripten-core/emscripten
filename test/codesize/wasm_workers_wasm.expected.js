@@ -52,38 +52,48 @@ var C = [], D = a => {
     var d = M;
     M = Math.max(0, M + 1 | 0);
     O.set(d, a);
-    e.value.then(g => {
-        O.delete(d) && E.get(f)(a, c, L.indexOf(g), b);
+    e.value.then(h => {
+        O.delete(d) && E.get(f)(a, c, L.indexOf(h), b);
     });
     return -d;
 }, R = () => performance.now(), S = (a, c, f, b, e, d) => {
-    var g = (v, p) => {
+    var h = (v, p) => {
         E.get(c)(a, v, p, f);
-    }, h, q = a >> 2, N = v => {
+    }, g, q = a >> 2, N = v => {
         for (;;) {
-            var p = e(q, g);
+            var p = e(q, h);
             if (p === void 0) break;
-            v !== "timed-out" && h && (b = h - performance.now());
-            if (v === "timed-out" || b <= 0) return g(d ?? p, 2);
-            !h && b < Infinity && (h = performance.now() + b);
+            v !== "timed-out" && g && (b = g - performance.now());
+            if (v === "timed-out" || b <= 0) return h(d ?? p, 2);
+            !g && b < Infinity && (g = performance.now() + b);
             var z = Atomics.waitAsync(x, q, p, b);
             if (z.value !== "not-equal") {
-                z.async ? z.value.then(N) : g(d ?? p, 2);
+                z.async ? z.value.then(N) : h(d ?? p, 2);
                 break;
             }
         }
     };
     setTimeout(N);
 }, aa = (a, c, f, b) => {
-    S(a, c, f, b, (e, d) => (e = Atomics.compareExchange(x, e, 0, 1)) ? e : d(0, 0));
-}, ba = () => navigator.hardwareConcurrency, ca = () => performance.now(), da = () => !1, ea = (a, c, f, b, e) => {
-    S(a, f, b, e, (d, g) => {
-        for (var h = Atomics.load(x, d); h >= c; ) {
-            var q = Atomics.compareExchange(x, d, h, h - c);
-            if (q == h) return g(q, 0);
-            h = q;
+    var e;
+    S(a, c, f, b, (d, h) => {
+        if (!e) {
+            var g = Atomics.compareExchange(x, d, 0, 1);
+            if (g == 0) return h(0, 0);
+            if (b <= 0) return g;
+            e = !0;
+            if (g == 2) return g;
         }
-        return h;
+        return Atomics.exchange(x, d, 2) == 0 ? h(0, 0) : 2;
+    });
+}, ba = () => navigator.hardwareConcurrency, ca = () => performance.now(), da = () => !1, ea = (a, c, f, b, e) => {
+    S(a, f, b, e, (d, h) => {
+        for (var g = Atomics.load(x, d); g >= c; ) {
+            var q = Atomics.compareExchange(x, d, g, g - c);
+            if (q == g) return h(q, 0);
+            g = q;
+        }
+        return g;
     }, -1);
 }, fa = () => {
     Object.values(I).forEach(a => a.terminate());
@@ -95,11 +105,11 @@ var C = [], D = a => {
     var e = a.postMessage;
     T.length = 0;
     for (var d; d = w[f++]; ) {
-        var g = d != 105;
-        g &= d != 112;
-        b += g && b % 8 ? 4 : 0;
+        var h = d != 105;
+        h &= d != 112;
+        b += h && b % 8 ? 4 : 0;
         T.push(d == 112 ? y[b >> 2] : d == 106 ? B[b >> 3] : d == 105 ? x[b >> 2] : A[b >> 3]);
-        b += g ? 8 : 4;
+        b += h ? 8 : 4;
     }
     e.call(a, {
         _wsc: c,
@@ -134,8 +144,8 @@ if (P) {
     function c() {
         var f = performance.now(), b = a.length;
         for (let e = 0; e < b; ++e) {
-            let d = a[e], g = f > d[3], h = Atomics.load(d[0], d[1]) != d[2];
-            if (g || h) a[e--] = a[--b], a.length = b, d[4](h ? "ok" : "timed-out");
+            let d = a[e], h = f > d[3], g = Atomics.load(d[0], d[1]) != d[2];
+            if (h || g) a[e--] = a[--b], a.length = b, d[4](g ? "ok" : "timed-out");
         }
         b && setTimeout(c, 10);
     }
@@ -152,7 +162,7 @@ if (P) {
         a[0] || setTimeout(c, 10);
         return {
             async: !0,
-            value: new Promise(g => a.push([ f, b, e, d, g ]))
+            value: new Promise(h => a.push([ f, b, e, d, h ]))
         };
     };
 }
