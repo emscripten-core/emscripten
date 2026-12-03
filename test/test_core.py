@@ -1088,9 +1088,8 @@ class TestCoreBase(RunnerCore):
     self.do_core_test('test_longjmp_exc.c', assert_returncode=NON_ZERO)
 
   def test_longjmp_throw(self):
-    for disable_throw in (0, 1):
-      print(disable_throw)
-      self.set_setting('DISABLE_EXCEPTION_CATCHING', disable_throw)
+    for disable_catching in (0, 1):
+      self.set_setting('DISABLE_EXCEPTION_CATCHING', disable_catching)
       self.do_core_test('test_longjmp_throw.cpp')
 
   @with_all_sjlj
