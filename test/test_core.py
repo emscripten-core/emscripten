@@ -10074,7 +10074,7 @@ def make_run(name, cflags=None, settings=None, env=None,
              require_wasm64=False,
              init=None):
   if cflags is None:
-    cflags = {}
+    cflags = []
   if env is None:
     env = {}
   if settings is None:
