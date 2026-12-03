@@ -2072,8 +2072,6 @@ int main(int argc, char **argv) {
   def test_em_js_address_taken(self):
     self.do_core_test('test_em_js_address_taken.c')
     self.check_dylink()
-    if self.get_setting('MINIMAL_RUNTIME'):
-      self.skipTest('MINIMAL_RUNTIME is not compatible with MAIN_MODULE')
     self.set_setting('MAIN_MODULE', 2)
     self.do_core_test('test_em_js_address_taken.c')
 
