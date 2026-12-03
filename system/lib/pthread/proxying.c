@@ -253,31 +253,23 @@ struct em_proxying_ctx {
   struct em_proxying_ctx* prev;
 };
 
-// The key that `cancel_active_ctxs` is bound to so that it runs when a thread
-// is canceled or exits.
-static pthread_key_t active_ctxs;
-static pthread_once_t active_ctxs_once = PTHREAD_ONCE_INIT;
+// Per-thread circular doubly-linked list of active proxying contexts, used to
+// cancel in-flight proxied work if the thread is canceled or exits before
+// `emscripten_proxy_finish` is called.
+static _Thread_local em_proxying_ctx* active_ctxs = NULL;
 
 static void cancel_ctx(void* arg);
-static void cancel_active_ctxs(void* arg);
-
-static void init_active_ctxs(void) {
-  int ret = pthread_key_create(&active_ctxs, cancel_active_ctxs);
-  assert(ret == 0);
-  (void)ret;
-}
 
 static void add_active_ctx(em_proxying_ctx* ctx) {
   assert(ctx != NULL);
-  em_proxying_ctx* head = pthread_getspecific(active_ctxs);
-  if (head == NULL) {
+  if (active_ctxs == NULL) {
     // This is the only active context; initialize the active contexts list.
     ctx->next = ctx->prev = ctx;
-    pthread_setspecific(active_ctxs, ctx);
+    active_ctxs = ctx;
   } else {
-    // Insert this context at the tail of the list just before `head`.
-    ctx->next = head;
-    ctx->prev = head->prev;
+    // Insert this context at the tail of the list just before `active_ctxs`.
+    ctx->next = active_ctxs;
+    ctx->prev = active_ctxs->prev;
     ctx->next->prev = ctx;
     ctx->prev->next = ctx;
   }
@@ -290,14 +282,13 @@ static void remove_active_ctx(em_proxying_ctx* ctx) {
   if (ctx->next == ctx) {
     // This is the only active context; clear the active contexts list.
     ctx->next = ctx->prev = NULL;
-    pthread_setspecific(active_ctxs, NULL);
+    active_ctxs = NULL;
     return;
   }
 
   // Update the list head if we are removing the current head.
-  em_proxying_ctx* head = pthread_getspecific(active_ctxs);
-  if (ctx == head) {
-    pthread_setspecific(active_ctxs, head->next);
+  if (ctx == active_ctxs) {
+    active_ctxs = active_ctxs->next;
   }
 
   // Remove the context from the list.
@@ -306,9 +297,12 @@ static void remove_active_ctx(em_proxying_ctx* ctx) {
   ctx->next = ctx->prev = NULL;
 }
 
-static void cancel_active_ctxs(void* arg) {
-  pthread_setspecific(active_ctxs, NULL);
-  em_proxying_ctx* head = arg;
+void _emscripten_proxying_cancel_active_ctxs(void) {
+  em_proxying_ctx* head = active_ctxs;
+  if (head == NULL) {
+    return;
+  }
+  active_ctxs = NULL;
   em_proxying_ctx* curr = head;
   do {
     em_proxying_ctx* next = curr->next;
@@ -320,7 +314,6 @@ static void cancel_active_ctxs(void* arg) {
 static void em_proxying_ctx_init_sync(em_proxying_ctx* ctx,
                                       void (*func)(em_proxying_ctx*, void*),
                                       void* arg) {
-  pthread_once(&active_ctxs_once, init_active_ctxs);
   *ctx = (em_proxying_ctx){
     .func = func,
     .arg = arg,
@@ -341,7 +334,6 @@ static void em_proxying_ctx_init_callback(em_proxying_ctx* ctx,
                                           void (*callback)(void*),
                                           void (*cancel)(void*),
                                           void* arg) {
-  pthread_once(&active_ctxs_once, init_active_ctxs);
   *ctx = (em_proxying_ctx){
     .func = func,
     .arg = arg,
