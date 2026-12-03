@@ -3741,11 +3741,11 @@ Module["preRun"] = () => {
   def test_pthread_64bit_cxx11_atomics(self, opt):
     self.btest_exit('pthread/test_pthread_64bit_cxx11_atomics.cpp', cflags=opt)
 
-  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test c++ std::thread::hardware_concurrency() API.
+  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test emscripten_num_logical_cores() / sysconf(_SC_NPROCESSORS_ONLN).
   def test_pthread_hardware_concurrency(self):
     # Cap the pool at 32 Workers, since preloading one Worker per core on a machine
     # with e.g. 256 cores can hang if browser doesn't allow that many parallel Workers.
-    self.btest_exit('pthread/test_pthread_hardware_concurrency.cpp', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=Math.min(navigator.hardwareConcurrency,32)'])
+    self.btest_exit('pthread/test_pthread_hardware_concurrency.c', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=Math.min(navigator.hardwareConcurrency,32)'])
 
   # Test that we error if not ALLOW_BLOCKING_ON_MAIN_THREAD
   def test_pthread_main_thread_blocking_wait(self):
