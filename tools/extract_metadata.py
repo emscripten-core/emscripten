@@ -5,6 +5,7 @@
 
 import logging
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from . import webassembly
 from .settings import settings
@@ -317,13 +318,56 @@ def get_string_at(module, address):
   return data_to_string(data[offset:str_end])
 
 
+class EmbindInvoker(NamedTuple):
+  is_method: bool
+  returns: bool
+  is_async: bool
+  arg_count: int
+
+
+class EmvalInvoker(NamedTuple):
+  kind: str
+  returns: bool
+  arg_count: int
+
+
+def parse_em_embind(module, export_map):
+  # Parse descriptors from the `em_embind` Wasm section:
+  # - `v<kind><returns><arg_count>`: emval invokers (from val.h).
+  # - `<is_method><returns><is_async><arg_count>`: embind invokers (from bind.h).
+  def parse_bool(c, desc):
+    assert c in {'t', 'f'}, f'unexpected em_embind flag in descriptor: {desc}'
+    return c == 't'
+
+  embind_invokers = set()
+  emval_invokers = set()
+  for desc in get_section_strings(module, export_map, 'em_embind').values():
+    if not desc:
+      continue
+    if desc.startswith('v'):
+      emval_invokers.add(EmvalInvoker(
+        kind=desc[1],
+        returns=parse_bool(desc[2], desc),
+        arg_count=int(desc[3:]),
+      ))
+    else:
+      embind_invokers.add(EmbindInvoker(
+        is_method=parse_bool(desc[0], desc),
+        returns=parse_bool(desc[1], desc),
+        is_async=parse_bool(desc[2], desc),
+        arg_count=int(desc[3:]),
+      ))
+  return embind_invokers, emval_invokers
+
+
 @dataclass(init=False)
 class Metadata:
   imports: list[str]
   export: list[str]
   em_asm_consts: dict[int, str]
   js_deps: list[str]
-  embind_invokers: set[str]
+  embind_invokers: set[EmbindInvoker]
+  emval_invokers: set[EmvalInvoker]
   em_js_funcs: dict[str, str]
   em_js_func_types: dict[str, webassembly.FuncType]
   features: list[str]
@@ -364,7 +408,7 @@ def extract_metadata(filename):
     metadata.all_exports = [e.name.removeprefix('__em_js__') for e in exports]
     metadata.em_asm_consts = get_section_strings(module, export_map, 'em_asm')
     metadata.js_deps = [d for d in get_section_strings(module, export_map, 'em_lib_deps').values() if d]
-    metadata.embind_invokers = {d for d in get_section_strings(module, export_map, 'em_embind').values() if d}
+    metadata.embind_invokers, metadata.emval_invokers = parse_em_embind(module, export_map)
     metadata.em_js_funcs = em_js_funcs
     metadata.features = features
     metadata.main_reads_params = get_main_reads_params(module, export_map)
