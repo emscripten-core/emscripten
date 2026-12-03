@@ -90,6 +90,7 @@ class codesize(RunnerCore):
     'hello_webgl2_wasm2js': ('hello_webgl2', True),
     'math': ('math', False),
     'hello_wasm_worker': ('hello_wasm_worker', False, True),
+    'wasm_workers': ('wasm_workers', False, True),
     'hello_embind_val': ('embind_val', False),
     'hello_embind': ('embind_hello', False),
   })
@@ -132,6 +133,7 @@ class codesize(RunnerCore):
     hello_webgl2_sources = hello_webgl_sources + ['-sMAX_WEBGL_VERSION=2']
     hello_webgl2_wasm_singlefile_sources = hello_webgl2_sources + ['-sSINGLE_FILE']
     hello_wasm_worker_sources = [test_file('wasm_worker/wasm_worker_code_size.c'), '-sWASM_WORKERS', '-sENVIRONMENT=web']
+    wasm_workers_sources = [test_file('codesize/wasm_workers.c'), '-sWASM_WORKERS']
     audio_worklet_sources = [test_file('webaudio/audioworklet.c'), '-sWASM_WORKERS', '-sAUDIO_WORKLET', '-sENVIRONMENT=web', '-sTEXTDECODER=1']
     embind_hello_sources = [test_file('codesize/embind_hello_world.cpp'), '-lembind']
     embind_val_sources = [test_file('codesize/embind_val_hello_world.cpp'), '-lembind']
@@ -144,6 +146,7 @@ class codesize(RunnerCore):
       'hello_webgl2': hello_webgl2_sources,
       'hello_webgl2_wasm_singlefile': hello_webgl2_wasm_singlefile_sources,
       'hello_wasm_worker': hello_wasm_worker_sources,
+      'wasm_workers': wasm_workers_sources,
       'audio_worklet': audio_worklet_sources,
       'embind_val': embind_val_sources,
       'embind_hello': embind_hello_sources,
