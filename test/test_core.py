@@ -4409,7 +4409,7 @@ caught outer int: 123
         int64_t r = h(42);
         printf("my fp says: %lld.\n", r);
         int64_t rb = hb(42);
-        printf("my second fp says: %lld.\n", r);
+        printf("my second fp says: %lld.\n", rb);
       }
     ''', '''
       #include <stdint.h>
