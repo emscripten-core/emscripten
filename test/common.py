@@ -492,6 +492,8 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
     # them unlinkable with wasm64 binaries.
     if self.get_setting('MEMORY64') == 2:
       self.skipTest('dynamic linking not supported with MEMORY64=2')
+    if self.get_setting('MINIMAL_RUNTIME'):
+      self.skipTest('MINIMAL_RUNTIME is not compatible with MAIN_MODULE')
 
   def require_pthreads(self):
     self.cflags += ['-Wno-pthreads-mem-growth', '-pthread']
