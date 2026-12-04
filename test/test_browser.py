@@ -4341,6 +4341,12 @@ Module["preRun"] = () => {
     args = ['-lGL', '-sOFFSCREEN_FRAMEBUFFER', '-DEXPLICIT_SWAP=1'] + threads + version
     self.btest_exit('webgl_draw_triangle.c', cflags=args)
 
+  # Tests that a WebGL context that is proxied to the main thread and uses
+  # implicit swap gets presented at each main loop iteration.
+  @requires_graphics_hardware
+  def test_webgl_proxied_implicit_swap(self):
+    self.btest_exit('webgl_proxied_implicit_swap.c', cflags=['-lGL', '-pthread', '-sPROXY_TO_PTHREAD', '-sOFFSCREEN_FRAMEBUFFER', '-sGL_SUPPORT_EXPLICIT_SWAP_CONTROL'])
+
   # Tests that VAOs can be used even if WebGL enableExtensionsByDefault is set to 0.
   @requires_graphics_hardware
   def test_webgl_vao_without_automatic_extensions(self):
