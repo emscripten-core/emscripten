@@ -52,7 +52,7 @@ logger = logging.getLogger('building')
 
 #  Building
 binaryen_checked = False
-EXPECTED_BINARYEN_VERSION = 133
+EXPECTED_BINARYEN_VERSION = 134
 WASM_LD = shared.llvm_tool_path('wasm-ld')
 LLVM_DWARFDUMP = shared.llvm_tool_path('llvm-dwarfdump')
 LLVM_OBJCOPY = shared.llvm_tool_path('llvm-objcopy')
