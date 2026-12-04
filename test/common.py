@@ -1609,7 +1609,13 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
                              make=['cmake', '--build', '.', '--'],
                              make_args=[])
     else:
-      rtn = self.get_library(os.path.join('third_party', 'zlib'), target, make_args=['libz.a', target])
+      rtn = self.get_library(os.path.join('third_party', 'zlib'), target,
+                             env_init={
+                               # Avoid linking with -lc in side modules.
+                               # https://github.com/emscripten-core/emscripten/issues/16680#issuecomment-1558015445
+                               'LDSHAREDLIBC': '',
+                             },
+                             make_args=['libz.a', target])
     self.cflags = old_args
     return rtn
 
