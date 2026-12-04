@@ -7879,10 +7879,13 @@ addToLibrary({
 
   @with_env_modify({'EMCC_LOGGING': '0'})  # this test assumes no emcc output
   def test_no_warnings(self):
+    # use a command that exercises more things, to increase the chance of
+    # warnings
+    cmd = [EMXX, test_file('hello_libcxx.cpp'), '-Oz']
     # build once before to make sure system libs etc. exist
-    self.run_process([EMXX, test_file('hello_libcxx.cpp')])
+    self.run_process(cmd)
     # check that there is nothing in stderr for a regular compile
-    err = self.run_process([EMXX, test_file('hello_libcxx.cpp')], stderr=PIPE).stderr
+    err = self.run_process(cmd, stderr=PIPE).stderr
     self.assertEqual(err, '')
 
   @crossplatform
