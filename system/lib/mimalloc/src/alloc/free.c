@@ -94,7 +94,6 @@ static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool 
   #endif
   if mi_unlikely(!mi_check_double_free(page,block)) return;  // usually checked with padding
 
-  // mi_stat_free(page, block);
   block = mi_block_free_clear(page, block, was_guarded, memtag);  // (before tracking the free)
   mi_track_free_size(block, usable_size);
 
@@ -564,10 +563,10 @@ mi_decl_func_align void mi_free_small_local_nonnull(void* p) mi_attr_noexcept {
 // Free variants
 // ------------------------------------------------------
 
-mi_decl_func_align void mi_free_size(void* p, size_t size) mi_attr_noexcept {
+mi_decl_func_align void mi_free_sized(void* p, size_t size) mi_attr_noexcept {
   MI_UNUSED_RELEASE(size);
   #if MI_DEBUG
-    const mi_page_t* const page = mi_ptr_page_validate(p,"mi_free_size");
+    const mi_page_t* const page = mi_ptr_page_validate(p,"mi_free_sized");
     if (page==NULL) return;
     mi_assert(p!=NULL);
     const mi_block_t* block = _mi_page_ptr_unalign(page, p);
@@ -575,20 +574,20 @@ mi_decl_func_align void mi_free_size(void* p, size_t size) mi_attr_noexcept {
     const bool is_guarded = mi_block_ptr_is_guarded(block,p);  // guarded blocks are always in a non-small page
     if mi_unlikely(size > usable) {
       if (!is_guarded) {
-        _mi_error_message(EINVAL, "pointer %p is freed with 'mi_free_size' but the size %zu is greater than the usable size %zu\n", p, size, usable);
+        _mi_error_message(EINVAL, "pointer %p is freed with 'mi_free_sized' but the size %zu is greater than the usable size %zu\n", p, size, usable);
         mi_free(p);
         return;
       }
     }
     else if mi_unlikely(size <= MI_SMALL_SIZE_MAX && !mi_page_is_small(page) && !is_guarded) {
-      _mi_error_message(EINVAL, "pointer %p is freed with 'mi_free_size' with size %zu (<= MI_SMALL_SIZE_MAX), but it was allocated in a non-small page with block size %zu -- maybe a mismatched delete operator?\n", p, size, mi_page_block_size(page));
+      _mi_error_message(EINVAL, "pointer %p is freed with 'mi_free_sized' with size %zu (<= MI_SMALL_SIZE_MAX), but it was allocated in a non-small page with block size %zu -- maybe a mismatched delete operator?\n", p, size, mi_page_block_size(page));
       mi_free(p);
       return;
     }
   #endif
 
   // note: only use `mi_free_small` if small allocations are aligned.
-  // this allows building with `-DMI_OPT_FREE_SMALL=OFF` in case wrong sizes are passed to `mi_free_size`, see issue #1423
+  // this allows building with `-DMI_OPT_FREE_SMALL=OFF` in case wrong sizes are passed to `mi_free_sized`, see issue #1423
   #if MI_PAGE_META_SMALL_IS_ALIGNED
   if mi_likely(size <= MI_SMALL_SIZE_MAX) {
     mi_free_small(p);
@@ -600,13 +599,13 @@ mi_decl_func_align void mi_free_size(void* p, size_t size) mi_attr_noexcept {
   }
 }
 
-mi_decl_func_align void mi_free_size_aligned(void* p, size_t size, size_t alignment) mi_attr_noexcept {
+mi_decl_func_align void mi_free_sized_aligned(void* p, size_t size, size_t alignment) mi_attr_noexcept {
   mi_assert((mi_addr(p) % alignment) == 0);
   // If the alignment is smaller than the `size`, then for `size <= MI_SMALL_SIZE_MAX`
-  // the block must be allocated within a small page and can thus be handled safely by `mi_free_size`.
+  // the block must be allocated within a small page and can thus be handled safely by `mi_free_sized`.
   // (since even with over-allocation the block size will be less than 2*MI_SMALL_SIZE_MAX <= MI_SMALL_OBJ_SIZE_MAX)
   if mi_likely(alignment <= size) {
-    mi_free_size(p,size);
+    mi_free_sized(p,size);
   }
   else {
     mi_free(p);
@@ -630,6 +629,10 @@ mi_decl_func_align bool mi_cfree(void* p) mi_attr_noexcept {
     return false;
   }
 }
+
+// deprecated
+void mi_free_size(void* p, size_t size) mi_attr_noexcept { return mi_free_sized(p, size); }
+void mi_free_size_aligned(void* p, size_t size, size_t alignment) mi_attr_noexcept { return mi_free_sized_aligned(p, size, alignment); }
 
 
 // --------------------------------------------------------------------------------------------
@@ -1052,46 +1055,4 @@ mi_decl_nodiscard static bool mi_check_padding_on_free(const mi_page_t* page, co
   return true;
 }
 
-#endif
-
-// only maintain stats for smaller objects if requested
-#if 0 && (MI_STATS>0)
-static void mi_stat_free(const mi_page_t* page, const mi_block_t* block) {
-  MI_UNUSED(block);
-  mi_theap_t* theap = _mi_theap_default();
-  mi_lock_t* lock = NULL;
-  mi_subproc_t* const subproc = mi_page_subproc(page);
-  mi_theap_t* const theap_meta = subproc->theap_meta;
-  if mi_unlikely(!mi_theap_is_initialized(theap) || // can happen if free'd after thread_done was called (usually a thread cleanup call by the OS)
-                  // page->theap == subproc->theap_meta  .. but we cannot read `theap` if we don't own the page
-                  (theap_meta != NULL && mi_page_thread_id(page) == theap_meta->tld->thread_id)) {
-    theap = theap_meta;
-    lock = &subproc->theap_meta_lock;
-    mi_lock_acquire(lock);
-  }
-
-  const size_t bsize = mi_page_usable_block_size(page);
-  // #if (MI_STATS>=2)
-  // const size_t usize = mi_page_usable_size_of(page, block);
-  // mi_theap_stat_decrease(theap, malloc_requested, usize);
-  // #endif
-  if (bsize <= MI_LARGE_MAX_OBJ_SIZE) {
-    mi_theap_stat_decrease(theap, malloc_normal, bsize);
-    #if (MI_STATS > 1)
-    mi_theap_stat_decrease(theap, malloc_bins[_mi_bin(bsize)], 1);
-    #endif
-  }
-  else {
-    const size_t bpsize = mi_page_block_size(page);  // match stat in page.c:mi_huge_page_alloc
-    mi_theap_stat_decrease(theap, malloc_huge, bpsize);
-  }
-
-  if mi_unlikely(lock!=NULL) {
-    mi_lock_release(lock);
-  }
-}
-#else
-void mi_stat_free(const mi_page_t* page, const mi_block_t* block) {
-  MI_UNUSED(page); MI_UNUSED(block);
-}
 #endif

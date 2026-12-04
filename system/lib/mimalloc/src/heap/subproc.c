@@ -17,6 +17,8 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/heap/subproc.h"
 #include "mimalloc/heap/process.h"
 #include "mimalloc/alloc/page.h"
+#include "mimalloc/alloc/alloc.h"  // _mi_theap_malloc_zero
+#include "mimalloc/heap/theap.h"   // _mi_theap_create
 #include "mimalloc/util/threadlocal.h"
 
 // the list of sub-processes is in the sealed `subprocs` (and the main subprocess is allocated in the process meta data)
@@ -54,8 +56,7 @@ void* _mi_meta_zalloc_aligned( mi_subproc_t* subproc, size_t size, size_t aligne
 
 void* _mi_meta_rezalloc( mi_subproc_t* subproc, void* oldp, size_t newsize, mi_memid_t* memid ) {
   mi_assert_internal(subproc->theap_meta != NULL);
-  // note: since we take a meta lock we cannot use `mi_theap_rezalloc` as that could call `mi_free` which
-  // can call `mi_stat_free` which would try to take the meta lock again. See issue #1358.
+  // note: we only allocate under the meta lock; the copy and `mi_free` of the old block are done outside it.
   void* p = NULL;
   mi_lock(&subproc->theap_meta_lock) {
     p = mi_theap_zalloc(subproc->theap_meta, newsize);
@@ -95,6 +96,36 @@ bool _mi_meta_is_meta_page(const mi_subproc_t* subproc, const mi_page_t* page) {
 
 
 /* -----------------------------------------------------------
+  Detached allocation
+  User allocations without a live thread (for example after
+  `mi_thread_done`) use a dedicated detached theap
+  `subproc.theap_detached` so user data is never mixed with meta-data.
+  It is created on demand, uses the detached tld of `theap_meta`,
+  and needs a lock to allocate safely.
+----------------------------------------------------------- */
+
+// called with the `theap_detached_lock` held
+static mi_theap_t* mi_subproc_theap_detached_get_or_init(mi_subproc_t* subproc) {
+  if (subproc->theap_detached == NULL) {
+    mi_theap_t* const theap = _mi_theap_create(_mi_subproc_heap_main(subproc), subproc->theap_meta->tld);
+    if (theap != NULL) { mi_theap_profile_never(theap); }  // profiler callbacks could re-enter under the lock
+    subproc->theap_detached = theap;
+  }
+  return subproc->theap_detached;
+}
+
+void* _mi_detached_malloc(mi_subproc_t* subproc, size_t size, bool zero, size_t huge_alignment, mi_page_t** ppage) {
+  void* p = NULL;
+  mi_lock(&subproc->theap_detached_lock) {
+    mi_theap_t* const theap = mi_subproc_theap_detached_get_or_init(subproc);
+    if (theap != NULL) { p = _mi_theap_malloc_zero(theap, size, zero, huge_alignment, ppage); }
+  }
+  mi_assert_internal(p==NULL || !_mi_meta_is_meta_page(subproc, mi_ptr_page(p)));
+  return p;
+}
+
+
+/* -----------------------------------------------------------
   Sub process helpers
 ----------------------------------------------------------- */
 
@@ -109,11 +140,16 @@ bool _mi_subproc_is_main(mi_subproc_t* subproc) {
 
 mi_subproc_t* _mi_subproc(void) {
   mi_theap_t* theap = _mi_theap_default();
-  if (theap == NULL || theap->tld == NULL || theap->tld->subproc == NULL) {  // see issue #1289 and #1391
+  if (theap == NULL) {
     return _mi_subproc_main();
   }
-  else {
+  else if (theap->tld != NULL && theap->tld->subproc != NULL) {  // see issue #1289 and #1391
     return theap->tld->subproc;
+  }
+  else {
+    // a detached default theap (as another thread deleted its heap) has no tld but keeps its subproc
+    mi_subproc_t* const subproc = mi_atomic_load_ptr_relaxed(mi_subproc_t,&theap->subproc);
+    return (subproc==NULL ? _mi_subproc_main() : subproc);
   }
 }
 
@@ -151,6 +187,7 @@ static mi_subproc_t* mi_subproc_init(mi_subproc_t* subproc) {
   mi_lock_init(&subproc->arena_reserve_lock);
   mi_lock_init(&subproc->heaps_lock);
   mi_lock_init(&subproc->theap_meta_lock);
+  mi_lock_init(&subproc->theap_detached_lock);
   mi_lock(&_mi_process.subprocs_lock) {
     // push on subproc list (the list head is sealed and stored without memory tag)
     mi_subproc_t* const head = (mi_subproc_t*)mi_meta_load_maybe(mi_process_get_sealed()->subprocs);
@@ -244,6 +281,7 @@ static void mi_subproc_unsafe_destroy(mi_subproc_t* subproc, bool acquire_subpro
   }
 
   subproc->theap_meta = NULL;     // theap meta stats are merged during heap_destroy of the main heap
+  subproc->theap_detached = NULL; // and so are the theap detached stats (and it is freed there as well)
 
   if (!_mi_subproc_is_main(subproc)) {
     // merge stats back into the main subproc
@@ -264,6 +302,7 @@ static void mi_subproc_unsafe_destroy(mi_subproc_t* subproc, bool acquire_subpro
   mi_lock_done(&subproc->arena_reserve_lock);
   mi_lock_done(&subproc->heaps_lock);
   mi_lock_done(&subproc->theap_meta_lock);
+  mi_lock_done(&subproc->theap_detached_lock);
   _mi_meta_free(_mi_subproc_main(), subproc, subproc->memid);
   if (_mi_subproc_is_main(subproc)) {
     // for the main subproc, also release the global page map
@@ -302,10 +341,10 @@ void mi_subproc_add_current_thread(mi_subproc_id_t subproc_id) {
   if (subproc==NULL) return;
   mi_assert_internal(subproc->heap_main!=NULL);
   if (subproc->heap_main==NULL) return;
-  mi_theap_t* theap = _mi_theap_default();
-  if (mi_theap_is_initialized(theap)) {
-    if (theap->tld!=NULL && theap->tld->subproc != subproc) {
-      _mi_warning_message("unable to add thread to the subprocess as it was already in another subprocess (at %p)\n", theap->tld->subproc);
+  mi_tld_t* const tld = _mi_thread_tld();
+  if (tld!=NULL) {
+    if (tld->subproc != subproc) {
+      _mi_warning_message("unable to add thread to the subprocess as it was already in another subprocess (at %p)\n", tld->subproc);
     }
     return;
   }
@@ -320,8 +359,20 @@ bool mi_subproc_visit_heaps(mi_subproc_id_t subproc_id, mi_heap_visit_fun* visit
   if (subproc==NULL) return false;
   bool ok = true;
   mi_lock(&subproc->heaps_lock) {
-    for (mi_heap_t* heap = subproc->heaps; heap!=NULL && ok; heap = heap->next) {
+    mi_heap_t* heap = subproc->heaps;
+    while (heap!=NULL && ok) {
+      const size_t seq   = heap->heap_seq;
+      const size_t count = mi_atomic_load_relaxed(&subproc->heap_count);
+      const size_t total = mi_atomic_load_relaxed(&subproc->heap_total_count);
       ok = (*visitor)(heap, arg);
+      if (count == mi_atomic_load_relaxed(&subproc->heap_count) && total == mi_atomic_load_relaxed(&subproc->heap_total_count)) {
+        heap = heap->next;
+      }
+      else {
+        // the visitor created or deleted heaps (maybe this one); continue at the next heap in the `heap_seq` order
+        heap = subproc->heaps;
+        while (heap!=NULL && heap->heap_seq >= seq) { heap = heap->next; }
+      }
     }
   }
   return ok;
@@ -433,7 +484,7 @@ void _mi_fork_child_try_collect(void) {
 // Called on macOS in the child from the malloc zone `reinit_lock`.
 void _mi_fork_child_zone(void) {
   _mi_process.fork.torn = true;
-  mi_theap_t* const theap_default = _mi_theap_default();
+  mi_theap_t* const theap_default = _mi_theap_default_or_main();
   if (!mi_theap_is_initialized(theap_default)) return;
 
   // suspend reclaiming abandoned pages (by allocation) of the default heap
@@ -444,8 +495,8 @@ void _mi_fork_child_zone(void) {
   _mi_process.fork.suspended_heap = heap;
 
   // drop the thread free lists of the pages of the forking thread
-  mi_tld_t* const tld = theap_default->tld;
-  if (!mi_lock_try_acquire(&tld->theaps_lock)) return;
+  mi_tld_t* const tld = _mi_thread_tld();
+  if (tld==NULL || !mi_lock_try_acquire(&tld->theaps_lock)) return;
   for (mi_theap_t* theap = tld->theaps; theap != NULL; theap = theap->tnext) {
     for (size_t bin = 0; bin <= MI_BIN_FULL; bin++) {
       for (mi_page_t* page = theap->pages[bin].first; page != NULL; page = page->next) {
@@ -474,8 +525,8 @@ void _mi_fork_child(void) {
   mi_fork_child_resume_reclaim();
   #endif
   _mi_process.fork.epoch++;
-  mi_theap_t* const theap = _mi_theap_default();
-  if (mi_theap_is_initialized(theap)) { theap->tld->fork_epoch = _mi_process.fork.epoch; }  // the forking thread survives
+  mi_tld_t* const tld = _mi_thread_tld();
+  if (tld!=NULL) { tld->fork_epoch = _mi_process.fork.epoch; }  // the forking thread survives
   mi_atomic_store_release(&_mi_process.fork.pending, 1);
 }
 

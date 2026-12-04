@@ -57,8 +57,16 @@ terms of the MIT license. A copy of the license can be found in the file
 // (as only the address is an integer value), so we use `__SIZEOF_POINTER__` if available.
 // ------------------------------------------------------
 
-#if (INTPTR_MAX > INT64_MAX) || (defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 16)
+#if defined(__SIZEOF_POINTER__)
+#if (__SIZEOF_POINTER__ == 16)
 # define MI_INTPTR_SHIFT (4)  // 128-bit (as on CHERI for example)
+#endif
+#endif
+
+#if defined(MI_INTPTR_SHIFT)
+// already defined
+#elif INTPTR_MAX > INT64_MAX
+# define MI_INTPTR_SHIFT (4)
 #elif INTPTR_MAX == INT64_MAX
 # define MI_INTPTR_SHIFT (3)
 #elif INTPTR_MAX == INT32_MAX
@@ -100,6 +108,21 @@ typedef int32_t  mi_ssize_t;
 #define MI_KiB          (MI_ZU(1024))
 #define MI_MiB          (MI_KiB*MI_KiB)
 #define MI_GiB          (MI_MiB*MI_KiB)
+
+// Byte order of the target (can be overridden with `-DMI_BIG_ENDIAN=1`)
+#if !defined(MI_BIG_ENDIAN)
+#if defined(__BYTE_ORDER__)
+#if (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#define MI_BIG_ENDIAN   1
+#else
+#define MI_BIG_ENDIAN   0
+#endif
+#elif defined(__BIG_ENDIAN__)
+#define MI_BIG_ENDIAN   1
+#else
+#define MI_BIG_ENDIAN   0
+#endif
+#endif
 
 
 // ------------------------------------------------------
@@ -293,8 +316,17 @@ static inline void* mi_ptr_unpack(const void* auth, mi_addr_tagged_t addrt) {
 // (using ARM pointer authentication or a software keyed encoding); this is a `uintptr_t` so it can be atomic.
 // ------------------------------------------------------
 
-typedef uintptr_t           mi_ptr_signed_t;
-#define mi_ptr_signed(tp)   mi_ptr_signed_t     // a signed `tp*` (only documents the pointer type)
+typedef uintptr_t                     mi_ptr_signed_t;
+#define mi_ptr_signed(tp)             mi_ptr_signed_t    // a signed `tp*` (only documents the pointer type)
+
+#define mi_ptr_signed_from_ptr(tp,p)  ((mi_ptr_signed(tp))(p))
+#define mi_ptr_signed_as_ptr(tp,p)    ((tp*)(p))
+#define mi_ptr_signed_null(tp)        mi_ptr_signed_from_ptr(tp,NULL)
+
+static inline bool mi_ptr_signed_is_null(mi_ptr_signed_t p) {
+  return (p == mi_ptr_signed_null(void));
+}
+
 
 // Pointer signing (see `prim/prim-pac.h`): 0=off, 1=weak (using a software process key), 2=required (using the
 // arm64 generic pointer authentication key (`pacga`), which must be supported at runtime).
