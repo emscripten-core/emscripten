@@ -9957,6 +9957,11 @@ int main() {
   def test_wasm_worker_wait_async(self):
     self.do_runf('atomic/test_wait_async.c', cflags=['-sWASM_WORKERS'])
 
+  @also_with_minimal_runtime
+  @requires_wasm_workers
+  def test_wasm_worker_async_acquire_timeout(self):
+    self.do_runf('wasm_worker/async_acquire_timeout.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
   @parameterized({
     '': ([],),
     'imported_memory': (['-sIMPORTED_MEMORY'],),

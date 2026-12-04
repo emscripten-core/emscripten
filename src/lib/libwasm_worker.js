@@ -291,47 +291,60 @@ if (ENVIRONMENT_IS_WASM_WORKER
     return navigator['hardwareConcurrency'];
   },
 
-  emscripten_lock_async_acquire__deps: ['$polyfillWaitAsync'],
-  emscripten_lock_async_acquire: (lock, asyncWaitFinished, userData, maxWaitMilliseconds) => {
-    let tryAcquireLock = () => {
-      do {
-        var val = Atomics.compareExchange(HEAP32, {{{ getHeapOffset('lock', 'i32') }}}, 0/*zero represents lock being free*/, 1/*one represents lock being acquired*/);
-        if (!val) return callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, lock, 0, ATOMICS_WAIT_OK, userData);
-        var wait = Atomics.waitAsync(HEAP32, {{{ getHeapOffset('lock', 'i32') }}}, val, maxWaitMilliseconds);
-      } while (wait.value === 'not-equal');
-#if ASSERTIONS
-      assert(wait.async || wait.value === 'timed-out');
-#endif
-      if (wait.async) wait.value.then(tryAcquireLock);
-      else return callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, lock, val, ATOMICS_WAIT_TIMED_OUT, userData);
+  $asyncAcquire__internal: true,
+  $asyncAcquire__deps: ['$polyfillWaitAsync'],
+  $asyncAcquire__docs: '/** @param {number=} timeoutVal */',
+  $asyncAcquire: (addr, asyncWaitFinished, userData, maxWaitMilliseconds, tryAcquire, timeoutVal) => {
+    var finish = (val, waitResult) => {
+      callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, addr, val, waitResult, userData);
     };
-    // Asynchronously dispatch acquiring the lock so that we have uniform control flow in both
-    // cases when the lock is acquired, and when it needs to wait.
-    setTimeout(tryAcquireLock);
+    // Delay initialization of waitEnd until we know we need a finite wait,
+    // avoiding performance.now() in the non-contended, <= 0, and Infinity cases.
+    var waitEnd;
+    var offset = {{{ getHeapOffset('addr', 'i32') }}};
+    var tryWait = (waitResult) => {
+      for (;;) {
+        var val = tryAcquire(offset, finish);
+        if (val === undefined) return;
+        if (waitResult !== 'timed-out' && waitEnd) maxWaitMilliseconds = waitEnd - performance.now();
+        if (waitResult === 'timed-out' || maxWaitMilliseconds <= 0) return finish(timeoutVal ?? val, ATOMICS_WAIT_TIMED_OUT);
+        if (!waitEnd && maxWaitMilliseconds < Infinity) waitEnd = performance.now() + maxWaitMilliseconds;
+        var wait = Atomics.waitAsync(HEAP32, offset, val, maxWaitMilliseconds);
+        if (wait.value !== 'not-equal') {
+#if ASSERTIONS
+          assert(wait.async || wait.value === 'timed-out');
+#endif
+          if (wait.async) wait.value.then(tryWait);
+          else finish(timeoutVal ?? val, ATOMICS_WAIT_TIMED_OUT);
+          return;
+        }
+      }
+    };
+    // Asynchronously dispatch acquiring the primitive so that we have uniform
+    // control flow in both cases when acquired, and when it needs to wait.
+    setTimeout(tryWait);
   },
 
-  emscripten_semaphore_async_acquire__deps: ['$polyfillWaitAsync'],
+  emscripten_lock_async_acquire: (lock, asyncWaitFinished, userData, maxWaitMilliseconds) => {
+    asyncAcquire(lock, asyncWaitFinished, userData, maxWaitMilliseconds, (offset, finish) => {
+      var val = Atomics.compareExchange(HEAP32, offset, 0/*zero represents lock being free*/, 1/*one represents lock being acquired*/);
+      if (!val) return finish(0, ATOMICS_WAIT_OK);
+      return val;
+    });
+  },
+
   emscripten_semaphore_async_acquire: (sem, num, asyncWaitFinished, userData, maxWaitMilliseconds) => {
-    let tryAcquireSemaphore = () => {
-      let val = num;
-      let wait;
-      do {
-        let ret = Atomics.compareExchange(HEAP32, {{{ getHeapOffset('sem', 'i32') }}},
+    asyncAcquire(sem, asyncWaitFinished, userData, maxWaitMilliseconds, (offset, finish) => {
+      var val = Atomics.load(HEAP32, offset);
+      while (val >= num) {
+        var ret = Atomics.compareExchange(HEAP32, offset,
                                           val, /* We expect this many semaphore resources to be available*/
                                           val - num /* Acquire 'num' of them */);
-        if (ret == val) return callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, sem, /*val=*/ret/*index of resource acquired*/, /*waitResult=*/ATOMICS_WAIT_OK, userData);
+        if (ret == val) return finish(/*val=*/ret/*index of resource acquired*/, ATOMICS_WAIT_OK);
         val = ret;
-        wait = Atomics.waitAsync(HEAP32, {{{ getHeapOffset('sem', 'i32') }}}, ret, maxWaitMilliseconds);
-      } while (wait.value === 'not-equal');
-#if ASSERTIONS
-      assert(wait.async || wait.value === 'timed-out');
-#endif
-      if (wait.async) wait.value.then(tryAcquireSemaphore);
-      else return callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, sem, /*val=*/-1/*idx*/, /*waitResult=*/ATOMICS_WAIT_TIMED_OUT, userData);
-    };
-    // Asynchronously dispatch acquiring the semaphore so that we have uniform control flow in both
-    // cases when the semaphore is acquired, and when it needs to wait.
-    setTimeout(tryAcquireSemaphore);
+      }
+      return val;
+    }, -1);
   },
 
 #if !PTHREADS
