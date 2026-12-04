@@ -12981,6 +12981,19 @@ exec "$@"
     self.assertContained('wrapping compiler call: ', stdout)
     self.assertExists('test_hello_world.o')
 
+  @no_windows('relies on a shell script')
+  @with_env_modify({'EM_COMPILER_WRAPPER': './wrapper.sh', 'EM_FORCE_RESPONSE_FILES': '1'})
+  def test_compiler_wrapper_response_file(self):
+    create_file('wrapper.sh', '''\
+#!/bin/sh
+echo "wrapping compiler call: $@"
+exec "$@"
+    ''')
+    make_executable('wrapper.sh')
+    stdout = self.run_process([EMCC, '-c', test_file('core/test_hello_world.c')], stdout=PIPE).stdout
+    self.assertContained(f'wrapping compiler call: {CLANG_CC} @', stdout)
+    self.assertExists('test_hello_world.o')
+
   @requires_tool('ccache')
   @with_env_modify({'EM_COMPILER_WRAPPER': 'ccache'})
   def test_compiler_wrapper_ccache(self):
@@ -13464,6 +13477,30 @@ exec "$@"
 
     self.run_process(building.get_command_with_possible_response_file([EMCC, 'main.c'] + files))
     self.assertContained(str(count * (count - 1) // 2), self.run_js('a.out.js'))
+
+  @crossplatform
+  @parameterized({
+    '': ([],),
+    'compile_only': (['-c'],),
+  })
+  def test_windows_long_compile_response_file(self, cflags):
+    # Ensure emcc forwards long command lines to clang via a response file
+    # (exceeding Windows' 32767-char CreateProcess limit) and cleans up temp
+    # response files afterwards on all platforms.
+    flags = [f'-DDEFINE_{"A" * 60}_{i}=1' for i in range(500)]
+    assert sum(len(f) for f in flags) > 32767
+    create_file('main.c', f'''
+      #ifndef DEFINE_{"A" * 60}_499
+      #error missing define
+      #endif
+      int main() {{ return 0; }}
+    ''')
+    create_file('compile.rsp', response_file.create_response_file_contents([*flags, *cflags, 'main.c']))
+    os.mkdir('tmpdir')
+    with env_modify({'EMCC_TEMP_DIR': os.path.abspath('tmpdir'), 'EMCC_VERBOSE': '1'}):
+      err = self.run_process([EMCC, '@compile.rsp'], stderr=PIPE).stderr
+    self.assertContained('.rsp.utf-8', err)
+    self.assertEqual(os.listdir('tmpdir'), [])
 
   @crossplatform
   def test_response_file(self):
