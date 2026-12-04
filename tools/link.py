@@ -203,6 +203,15 @@ def setup_environment_settings():
       settings[key] = feature_matrix.UNSUPPORTED
 
 
+def js_compiler_runs_again():
+  """Return True if the JS compiler will run again, later on, to generate JS output.
+
+  That later run covers the same JS libraries as the one that generates the
+  list of JS symbols, and so reports the same warnings.
+  """
+  return options.oformat != OFormat.WASM and not settings.SIDE_MODULE
+
+
 def generate_js_sym_info():
   """Run the JS compiler to generate a list of all available JS symbols.
 
@@ -212,7 +221,9 @@ def generate_js_sym_info():
   mode of the JS compiler that would generate a list of all possible symbols
   that could be checked in.
   """
-  output = emscripten.compile_javascript(symbols_only=True)
+  # Suppress warnings here if they are going to be reported later on, so that
+  # they are not reported twice.
+  output = emscripten.compile_javascript(symbols_only=True, suppress_warnings=js_compiler_runs_again())
   # When running in symbols_only mode compiler.mjs outputs symbol metadata as JSON.
   return json.loads(output)
 
@@ -233,7 +244,13 @@ def get_js_sym_info():
   # Limit of the overall size of the cache.
   # This code will get test coverage since a full test run of `other` or `core`
   # generates ~1000 unique symbol lists.
-  file_content = emscripten.get_cached_file('symbol_lists', f'{content_hash}.json', generate_json, cache_limit=500)
+  # If this is the only run of the JS compiler then this is the only time that
+  # its warnings get reported, so avoid caching a result that would hide them
+  # on subsequent builds.
+  def has_warnings(content):
+    return not js_compiler_runs_again() and json.loads(content).get('warnings')
+
+  file_content = emscripten.get_cached_file('symbol_lists', f'{content_hash}.json', generate_json, cache_limit=500, has_warnings=has_warnings)
   return json.loads(file_content)
 
 

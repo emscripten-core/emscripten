@@ -134,6 +134,11 @@ def is_enabled(name):
   return manager.warnings[name]['enabled']
 
 
+def is_error(name):
+  warning_info = manager.warnings[name]
+  return warning_info['enabled'] and warning_info['error']
+
+
 def warning(warning_type, message, *args):
   manager.warning(warning_type, message, *args)
 

@@ -14429,9 +14429,8 @@ int main() {
   def test_legacy_jslib(self, args):
     # Warn about usage of legacy library function
     err = self.run_process([EMCC, test_file('hello_world.c'), '-sEXPORTED_RUNTIME_METHODS=allocateUTF8'] + args, stderr=PIPE).stderr
-    self.assertContained("warning: JS library symbol '$allocateUTF8' is deprecated. Please open a bug if you have a continuing need for this symbol", err)
-
-    self.assertContained('emcc: warning: warnings in JS library compilation [-Wjs-compiler]', err)
+    self.assertContained("emcc: warning: JS library symbol '$allocateUTF8' is deprecated. Please open a bug if you have a continuing need for this symbol [-Wdeprecated]\n", err)
+    self.assertNotContained('warnings in JS library compilation', err)
 
     # In strict mode legacy library functions are not available, so we get a build time error
     expected = 'undefined exported symbol: "allocateUTF8" in EXPORTED_RUNTIME_METHODS'

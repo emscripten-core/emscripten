@@ -1294,6 +1294,7 @@ var proxiedFunctionTable = [
         deps: symbolDeps,
         asyncFuncs,
         extraLibraryFuncs,
+        warnings: warningOccured(),
       }),
     );
   } else {
