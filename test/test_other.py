@@ -7877,14 +7877,16 @@ addToLibrary({
     self.node_args += ['--permission', '--allow-fs-read=*', '--allow-fs-write=*']
     self.do_runf('fs/test_nodefs_nofollow.c', 'done\n', cflags=['-lnodefs.js'])
 
-  @with_env_modify({'EMCC_LOGGING': '0'})  # this test assumes no emcc output
-  def test_no_warnings(self):
+  def test_no_stderr(self):
     # use a command that exercises more things, to increase the chance of
     # warnings
     cmd = [EMXX, test_file('hello_libcxx.cpp'), '-Oz']
     # build once before to make sure system libs etc. exist
     self.run_process(cmd)
-    # check that there is nothing in stderr for a regular compile
+    # check that there is nothing in stderr for a regular compile (we have
+    # other tests that run with -Werror, but this test also verifies that there
+    # is absolutely nothing in stderr, normally - not warnings nor anything
+    # else)
     err = self.run_process(cmd, stderr=PIPE).stderr
     self.assertEqual(err, '')
 
