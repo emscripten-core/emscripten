@@ -7507,6 +7507,52 @@ Module.preRun = () => {
     self.set_setting('MAIN_MODULE', 2)
     self.do_other_test('test_dlopen_promise.c')
 
+  def test_dlopen_async_concurrent(self):
+    # Each side module reads its own global through the GOT, so its GOT entry
+    # stays undefined until that module's exports arrive.
+    for i in range(2):
+      create_file(f'side{i}.c', f'int value{i} = {i};\nint *address{i}(void) {{ return &value{i}; }}\n')
+      self.run_process([EMCC, f'side{i}.c', '-o', f'libside{i}.so', '-sSIDE_MODULE'])
+    # Hold back each instantiation result for one task, so that both modules
+    # read their imports before either one finishes, as WebKit does.
+    create_file('pre.js', '''
+var realInstantiate = WebAssembly.instantiate;
+WebAssembly.instantiate = async (...args) => {
+  var result = await realInstantiate(...args);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return result;
+};
+''')
+    create_file('main.c', r'''
+#include <dlfcn.h>
+#include <emscripten/emscripten.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int loaded = 0;
+
+void onsuccess(void *user_data, void *handle) {
+  printf("loaded %s\n", (const char*)user_data);
+  if (++loaded == 2) {
+    exit(0);
+  }
+}
+
+void onerror(void *user_data) {
+  printf("failed %s: %s\n", (const char*)user_data, dlerror());
+  exit(1);
+}
+
+int main() {
+  emscripten_dlopen("libside0.so", RTLD_NOW, "libside0.so", onsuccess, onerror);
+  emscripten_dlopen("libside1.so", RTLD_NOW, "libside1.so", onsuccess, onerror);
+  return 99;
+}
+''')
+    self.set_setting('MAIN_MODULE', 2)
+    self.do_runf('main.c', ['loaded libside0.so', 'loaded libside1.so'], assert_all=True,
+                 cflags=['--pre-js=pre.js', '--embed-file', 'libside0.so', '--embed-file', 'libside1.so'])
+
   @parameterized({
     # Under node this should work even without ASYNCIFY because we can do
     # synchronous loading via readBinary
