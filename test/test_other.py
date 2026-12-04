@@ -7877,13 +7877,21 @@ addToLibrary({
     self.node_args += ['--permission', '--allow-fs-read=*', '--allow-fs-write=*']
     self.do_runf('fs/test_nodefs_nofollow.c', 'done\n', cflags=['-lnodefs.js'])
 
-  @with_env_modify({'EMCC_LOGGING': '0'})  # this test assumes no emcc output
-  def test_no_warnings(self):
+  def test_no_output_in_normal_build(self):
+    # use a command that exercises more things, to increase the chance of
+    # warnings and other messages
+    cmd = [EMXX, test_file('hello_libcxx.cpp'), '-Oz']
+
     # build once before to make sure system libs etc. exist
-    self.run_process([EMXX, test_file('hello_libcxx.cpp')])
-    # check that there is nothing in stderr for a regular compile
-    err = self.run_process([EMXX, test_file('hello_libcxx.cpp')], stderr=PIPE).stderr
-    self.assertEqual(err, '')
+    self.run_process(cmd)
+
+    # check that there is nothing in the output for a regular compile (we have
+    # other tests that run with -Werror, but this test also verifies that there
+    # is absolutely nothing in stderr, normally - not warnings nor anything
+    # else)
+    proc = self.run_process(cmd, stdout=PIPE, stderr=PIPE)
+    self.assertEqual(proc.stdout, '')
+    self.assertEqual(proc.stderr, '')
 
   @crossplatform
   def test_dlmalloc_modes(self):
