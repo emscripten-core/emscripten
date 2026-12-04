@@ -37,6 +37,7 @@ from subprocess import PIPE
 assert sys.version_info >= (3, 10), f'emscripten requires python 3.10 or above ({sys.executable} {sys.version})'
 
 from tools import (
+  building,
   cache,
   cmdline,
   compile,
@@ -202,6 +203,18 @@ def get_clang():
     return shared.CLANG_CC
 
 
+def exec_clang(cmd, num_prefix_args=1):
+  """Execute `cmd` as the final step, using a response file when needed."""
+  rsp_cmd = building.get_command_with_possible_response_file(cmd, num_prefix_args=num_prefix_args)
+  if rsp_cmd is cmd:
+    shared.exec_process(cmd)
+    assert False, 'exec_process should not return'
+  # A temporary response file was created and registered for atexit cleanup.
+  # Avoid os.execvp (used by shared.exec_process on POSIX) since it replaces the
+  # process without running atexit handlers and would leak the response file.
+  sys.exit(shared.run_process(rsp_cmd, stdin=sys.stdin, check=False).returncode)
+
+
 def handle_early_exit_flags(args, newargs):
   if '--version' in args:
     print(cmdline.version_string())
@@ -249,8 +262,8 @@ There is NO warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR P
   if any(a in PASSTHROUGH_FLAGS for a in args) or any(a.startswith(p) for p in PASSTHROUGH_PREFIXES for a in args):
     # For several -print-xxx-name flags we just defer to clang rather than
     # trying to re-implement the logic.
-    shared.exec_process([get_clang(), *compile.get_target_flags(), *newargs])
-    assert False, 'exec_process should not return'
+    exec_clang([get_clang(), *compile.get_target_flags(), *newargs])
+    assert False, 'exec_clang should not return'
 
   if options.clear_cache:
     logger.info('clearing cache as requested by --clear-cache: `%s`', cache.cachedir)
@@ -544,8 +557,8 @@ def phase_compile_inputs(state, newargs):
       cmd = get_clang_command_asm() + newargs
     else:
       cmd = get_clang_command() + newargs
-    shared.exec_process(cmd)
-    assert False, 'exec_process should not return'
+    exec_clang(cmd, num_prefix_args=len(compiler))
+    assert False, 'exec_clang should not return'
 
   # In COMPILE_AND_LINK we need to compile source files too, but we also need to
   # filter out the link flags
@@ -596,6 +609,7 @@ def phase_compile_inputs(state, newargs):
       # See https://github.com/emscripten-core/emscripten/pull/27866
       target = options.output_file or 'a.out.js'
       cmd += ['-dumpdir', f'{target}-']
+    cmd = building.get_command_with_possible_response_file(cmd, num_prefix_args=len(compiler))
     shared.check_call(cmd)
     if not shared.SKIP_SUBPROCS:
       assert os.path.exists(output_file)
