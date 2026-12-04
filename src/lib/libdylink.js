@@ -381,12 +381,15 @@ var LibraryDylink = {
     return relocated;
   },
 
+  // Checks the given unresolved symbols, or all of them by default.
   $reportUndefinedSymbols__internal: true,
-  $reportUndefinedSymbols: () => {
+  $reportUndefinedSymbols__docs: '/** @param {!Set<string>=} symNames */',
+  $reportUndefinedSymbols: (symNames = unresolvedSymbols) => {
 #if DYLINK_DEBUG
     dbg('reportUndefinedSymbols');
 #endif
-    for (var symName of unresolvedSymbols) {
+    for (var symName of symNames) {
+      unresolvedSymbols.delete(symName);
       var entry = GOT[symName];
       if (entry.value == UNDEFINED_ADDR) {
 #if DYLINK_DEBUG
@@ -422,7 +425,6 @@ var LibraryDylink = {
         }
       }
     }
-    unresolvedSymbols.clear();
 #if DYLINK_DEBUG
     dbg('done reportUndefinedSymbols');
 #endif
@@ -906,7 +908,18 @@ var LibraryDylink = {
       }
     };
     var proxy = new Proxy({}, proxyHandler);
-    var GOTProxy = new Proxy(metadata.weakImports, GOTHandler);
+    // The undefined GOT entries this module imports.  Modules loading at the
+    // same time fill in their own entries later, so only these are checked.
+    var moduleUnresolvedSymbols = new Set();
+    var GOTProxy = new Proxy(metadata.weakImports, {
+      get(weakImports, symName) {
+        var entry = GOTHandler.get(weakImports, symName);
+        if (entry.value == UNDEFINED_ADDR) {
+          moduleUnresolvedSymbols.add(symName);
+        }
+        return entry;
+      }
+    });
     var info = {
       'GOT.mem': GOTProxy,
       'GOT.func': GOTProxy,
@@ -937,7 +950,7 @@ var LibraryDylink = {
       moduleExports = Asyncify.instrumentWasmExports(moduleExports);
 #endif
       if (!flags.allowUndefined) {
-        reportUndefinedSymbols();
+        reportUndefinedSymbols(moduleUnresolvedSymbols);
       }
 #if STACK_OVERFLOW_CHECK >= 2
       // If the runtime has already been initialized we set the stack limits
