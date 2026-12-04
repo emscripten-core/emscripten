@@ -8573,14 +8573,13 @@ Module.onRuntimeInitialized = () => {
       # LTO ends up inlining virt(), so ASYNCIFY_ADD does not work as expected.
       # If wasm-opt were aware of LLVM's no-inline mark this would not happen.
       self.skipTest('https://github.com/emscripten-core/emscripten/issues/21757')
-    try:
+    if should_pass:
       self.do_core_test('test_asyncify_indirect_lists.cpp', assert_identical=True, cflags=args)
-      if not should_pass:
-        should_pass = True
-        raise Exception('should not have passed')
-    except Exception:
-      if should_pass:
-        raise
+    else:
+      # The expected failure is an output mismatch. Only that counts as the
+      # expected failure; compile or harness errors must still fail the test.
+      with self.assertRaises(AssertionError):
+        self.do_core_test('test_asyncify_indirect_lists.cpp', assert_identical=True, cflags=args)
 
   @with_dylink_reversed
   @no_esm_integration('WASM_ESM_INTEGRATION is not compatible with ASYNCIFY=1')
