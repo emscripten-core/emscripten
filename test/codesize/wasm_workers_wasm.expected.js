@@ -1,145 +1,146 @@
-var h = self.Module, l = !!globalThis.WorkerGlobalScope, m = globalThis.name == "em-ww", n, p, u, t, x, w, v, X, C, Y, A, Z, F;
+var k = self.Module, l = !!globalThis.WorkerGlobalScope, m = globalThis.name == "em-ww", n, r, x, w, B, A, y, X, G, Y, E, Z, J;
 
 m && (onmessage = a => {
     onmessage = null;
     n = a = a.data;
-    p = a.B;
-    q();
-    h ||= {};
-    h.wasm = a.A;
-    r();
+    r = a.B;
+    t();
+    k ||= {};
+    k.wasm = a.A;
+    u();
     a.A = a.B = 0;
 });
 
-function q() {
-    var a = p.buffer;
-    t = new Uint8Array(a);
-    u = new Int32Array(a);
-    v = new Uint32Array(a);
-    w = new Float64Array(a);
-    x = new BigInt64Array(a);
+function t() {
+    var a = r.buffer;
+    w = new Uint8Array(a);
+    x = new Int32Array(a);
+    y = new Uint32Array(a);
+    A = new Float64Array(a);
+    B = new BigInt64Array(a);
 }
 
-m || (p = new WebAssembly.Memory({
+m || (r = new WebAssembly.Memory({
     initial: 256,
     maximum: 256,
     shared: !0
-}), q());
+}), t());
 
-var y = [], z = a => {
-    y.push(a);
-}, B = ({data: a}) => {
-    var b = a._wsc;
-    b && A.get(b)(...a.x);
-}, D = () => {
-    C(0, !l, !m, l && 1);
-}, E = {}, G = (a, b, e) => {
-    var c = E[a] = new Worker(h.js, {
+var C = [], D = a => {
+    C.push(a);
+}, F = ({data: a}) => {
+    var c = a._wsc;
+    c && E.get(c)(...a.x);
+}, H = () => {
+    G(0, !l, !m, l && 1);
+}, I = {}, K = (a, c, f) => {
+    var b = I[a] = new Worker(k.js, {
         name: "em-ww"
     });
-    c.postMessage({
+    b.postMessage({
         F: a,
-        A: F,
-        B: p,
-        C: b,
-        D: e
+        A: J,
+        B: r,
+        C: c,
+        D: f
     });
-    c.onmessage = B;
+    b.onmessage = F;
     return !0;
-}, H = [ "ok", "not-equal", "timed-out" ], I = 0, J = new Map, K = !Atomics.waitAsync, L = (a, b, e, c, f) => {
-    f = Atomics.waitAsync(u, a >> 2, b, f);
-    if (!f.async) return H.indexOf(f.value);
-    var d = I;
-    I = Math.max(0, I + 1 | 0);
-    J.set(d, a);
-    f.value.then(g => {
-        J.delete(d) && A.get(e)(a, b, H.indexOf(g), c);
+}, L = [ "ok", "not-equal", "timed-out" ], M = 0, O = new Map, P = !Atomics.waitAsync, Q = (a, c, f, b, e) => {
+    e = Atomics.waitAsync(x, a >> 2, c, e);
+    if (!e.async) return L.indexOf(e.value);
+    var d = M;
+    M = Math.max(0, M + 1 | 0);
+    O.set(d, a);
+    e.value.then(g => {
+        O.delete(d) && E.get(f)(a, c, L.indexOf(g), b);
     });
     return -d;
-}, M = () => performance.now(), N = (a, b, e, c) => {
-    var f = () => {
-        do {
-            var d = Atomics.compareExchange(u, a >> 2, 0, 1);
-            if (!d) {
-                A.get(b)(a, 0, 0, e);
-                return;
+}, R = () => performance.now(), S = (a, c, f, b, e, d) => {
+    var g = (v, p) => {
+        E.get(c)(a, v, p, f);
+    }, h, q = a >> 2, N = v => {
+        for (;;) {
+            var p = e(q, g);
+            if (p === void 0) break;
+            v !== "timed-out" && h && (b = h - performance.now());
+            if (v === "timed-out" || b <= 0) return g(d ?? p, 2);
+            !h && b < Infinity && (h = performance.now() + b);
+            var z = Atomics.waitAsync(x, q, p, b);
+            if (z.value !== "not-equal") {
+                z.async ? z.value.then(N) : g(d ?? p, 2);
+                break;
             }
-            var g = Atomics.waitAsync(u, a >> 2, d, c);
-        } while (g.value === "not-equal");
-        g.async ? g.value.then(f) : A.get(b)(a, d, 2, e);
+        }
     };
-    setTimeout(f);
-}, O = () => navigator.hardwareConcurrency, P = () => performance.now(), Q = () => !1, R = (a, b, e, c, f) => {
-    var d = () => {
-        var g = b;
-        do {
-            var k = Atomics.compareExchange(u, a >> 2, g, g - b);
-            if (k == g) {
-                A.get(e)(a, k, 0, c);
-                return;
-            }
-            g = k;
-            k = Atomics.waitAsync(u, a >> 2, k, f);
-        } while (k.value === "not-equal");
-        k.async ? k.value.then(d) : A.get(e)(a, -1, 2, c);
-    };
-    setTimeout(d);
-}, S = () => {
-    Object.values(E).forEach(a => a.terminate());
-    E = {};
-}, aa = a => {
-    E[a] && (E[a].terminate(), delete E[a]);
-}, T = [], ba = (a, b, e, c) => {
-    a = E[a];
-    var f = a.postMessage;
+    setTimeout(N);
+}, aa = (a, c, f, b) => {
+    S(a, c, f, b, (e, d) => (e = Atomics.compareExchange(x, e, 0, 1)) ? e : d(0, 0));
+}, ba = () => navigator.hardwareConcurrency, ca = () => performance.now(), da = () => !1, ea = (a, c, f, b, e) => {
+    S(a, f, b, e, (d, g) => {
+        for (var h = Atomics.load(x, d); h >= c; ) {
+            var q = Atomics.compareExchange(x, d, h, h - c);
+            if (q == h) return g(q, 0);
+            h = q;
+        }
+        return h;
+    }, -1);
+}, fa = () => {
+    Object.values(I).forEach(a => a.terminate());
+    I = {};
+}, ha = a => {
+    I[a] && (I[a].terminate(), delete I[a]);
+}, T = [], ia = (a, c, f, b) => {
+    a = I[a];
+    var e = a.postMessage;
     T.length = 0;
-    for (var d; d = t[e++]; ) {
+    for (var d; d = w[f++]; ) {
         var g = d != 105;
         g &= d != 112;
-        c += g && c % 8 ? 4 : 0;
-        T.push(d == 112 ? v[c >> 2] : d == 106 ? x[c >> 3] : d == 105 ? u[c >> 2] : w[c >> 3]);
-        c += g ? 8 : 4;
+        b += g && b % 8 ? 4 : 0;
+        T.push(d == 112 ? y[b >> 2] : d == 106 ? B[b >> 3] : d == 105 ? x[b >> 2] : A[b >> 3]);
+        b += g ? 8 : 4;
     }
-    f.call(a, {
-        _wsc: b,
+    e.call(a, {
+        _wsc: c,
         x: T
     });
-}, ca = (a, b) => {
-    E[a].postMessage({
-        _wsc: b,
+}, ja = (a, c) => {
+    I[a].postMessage({
+        _wsc: c,
         x: []
     });
-}, U = (a, b, e) => {
-    E[a].postMessage({
-        _wsc: b,
-        x: [ e ]
+}, U = (a, c, f) => {
+    I[a].postMessage({
+        _wsc: c,
+        x: [ f ]
     });
-}, V = (a, b, e, c) => {
-    E[a].postMessage({
-        _wsc: b,
-        x: [ e, c ]
+}, V = (a, c, f, b) => {
+    I[a].postMessage({
+        _wsc: c,
+        x: [ f, b ]
     });
-}, W = (a, b, e, c, f) => {
-    E[a].postMessage({
-        _wsc: b,
-        x: [ e, c, f ]
+}, W = (a, c, f, b, e) => {
+    I[a].postMessage({
+        _wsc: c,
+        x: [ f, b, e ]
     });
 };
 
-m && (E[0] = globalThis, addEventListener("message", z));
+m && (I[0] = globalThis, addEventListener("message", D));
 
-if (K) {
+if (P) {
     let a = [];
-    function b() {
-        var e = performance.now(), c = a.length;
-        for (let f = 0; f < c; ++f) {
-            let d = a[f], g = e > d[3], k = Atomics.load(d[0], d[1]) != d[2];
-            if (g || k) a[f--] = a[--c], a.length = c, d[4](k ? "ok" : "timed-out");
+    function c() {
+        var f = performance.now(), b = a.length;
+        for (let e = 0; e < b; ++e) {
+            let d = a[e], g = f > d[3], h = Atomics.load(d[0], d[1]) != d[2];
+            if (g || h) a[e--] = a[--b], a.length = b, d[4](h ? "ok" : "timed-out");
         }
-        c && setTimeout(b, 10);
+        b && setTimeout(c, 10);
     }
-    Atomics.waitAsync = (e, c, f, d) => {
-        if (Atomics.load(e, c) != f) return {
+    Atomics.waitAsync = (f, b, e, d) => {
+        if (Atomics.load(f, b) != e) return {
             async: !1,
             value: "not-equal"
         };
@@ -148,49 +149,49 @@ if (K) {
             value: "timed-out"
         };
         d = performance.now() + (d || Infinity);
-        a[0] || setTimeout(b, 10);
+        a[0] || setTimeout(c, 10);
         return {
             async: !0,
-            value: new Promise(g => a.push([ e, c, f, d, g ]))
+            value: new Promise(g => a.push([ f, b, e, d, g ]))
         };
     };
 }
 
-function r() {
+function u() {
     Z = {
-        n: D,
-        l: G,
-        o: L,
-        b: M,
-        d: N,
-        t: O,
-        c: P,
-        m: Q,
-        r: R,
-        p: S,
-        q: aa,
-        e: ba,
-        s: ca,
+        n: H,
+        l: K,
+        o: Q,
+        b: R,
+        d: aa,
+        t: ba,
+        c: ca,
+        m: da,
+        r: ea,
+        p: fa,
+        q: ha,
+        e: ia,
+        s: ja,
         h: U,
         g: V,
         f: W,
         k: U,
         j: V,
         i: W,
-        a: p
+        a: r
     };
-    WebAssembly.instantiate(h.wasm, {
+    WebAssembly.instantiate(k.wasm, {
         a: Z
     }).then(a => {
-        var b = (a.instance || a).exports;
-        F = a.module || h.wasm;
-        X = b.v;
-        C = b.x;
-        Y = b.y;
-        A = b.w;
-        m ? (Y(n.F, n.C, n.D), removeEventListener("message", z), y = y.forEach(B), addEventListener("message", B)) : b.u();
+        var c = (a.instance || a).exports;
+        J = a.module || k.wasm;
+        X = c.v;
+        G = c.x;
+        Y = c.y;
+        E = c.w;
+        m ? (Y(n.F, n.C, n.D), removeEventListener("message", D), C = C.forEach(F), addEventListener("message", F)) : c.u();
         m || X();
     });
 }
 
-m || r();
+m || u();
