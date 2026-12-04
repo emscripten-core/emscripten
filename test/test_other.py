@@ -7877,18 +7877,21 @@ addToLibrary({
     self.node_args += ['--permission', '--allow-fs-read=*', '--allow-fs-write=*']
     self.do_runf('fs/test_nodefs_nofollow.c', 'done\n', cflags=['-lnodefs.js'])
 
-  def test_no_stderr(self):
+  def test_no_output_in_normal_build(self):
     # use a command that exercises more things, to increase the chance of
-    # warnings
+    # warnings and other messages
     cmd = [EMXX, test_file('hello_libcxx.cpp'), '-Oz']
+
     # build once before to make sure system libs etc. exist
     self.run_process(cmd)
-    # check that there is nothing in stderr for a regular compile (we have
+
+    # check that there is nothing in the output for a regular compile (we have
     # other tests that run with -Werror, but this test also verifies that there
     # is absolutely nothing in stderr, normally - not warnings nor anything
     # else)
-    err = self.run_process(cmd, stderr=PIPE).stderr
-    self.assertEqual(err, '')
+    proc = self.run_process(cmd, stdout=PIPE, stderr=PIPE)
+    self.assertEqual(proc.stdout, '')
+    self.assertEqual(proc.stderr, '')
 
   @crossplatform
   def test_dlmalloc_modes(self):
