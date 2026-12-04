@@ -4222,6 +4222,21 @@ More info: https://emscripten.org
     output = self.run_js('a.out.js')
     self.assertContained('hello data', output)
 
+  @crossplatform
+  def test_embed_file_non_ascii(self):
+    # https://github.com/emscripten-core/emscripten/issues/19229
+    create_file('äö.txt', 'hello')
+    create_file('main.c', r'''
+      #include <stdio.h>
+      int main() {
+        char buf[16] = {0};
+        FILE *f = fopen("/äö \"€\".txt", "r");
+        fread(buf, 1, sizeof(buf) - 1, f);
+        puts(buf);
+      }
+    ''')
+    self.do_runf('main.c', 'hello\n', cflags=['--embed-file', 'äö.txt@/äö "€".txt'])
+
   def test_file_packager_preload_and_embed(self):
     create_file('data.txt', 'hello data')
     self.assert_fail([FILE_PACKAGER, 'test.data', '--embed', 'data.txt', '--preload', 'data.txt'], 'file_packager: error: --preload and --embed are mutually exclusive (See https://github.com/emscripten-core/emscripten/issues/24803)')
