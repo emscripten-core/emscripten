@@ -34,7 +34,8 @@ def get_llvm_revision():
 def get_binaryen_revision():
   bindir = building.get_binaryen_bin()
   version = building.get_binaryen_version(bindir)
-  m = re.search(r'\(version_\d+-\d+-g([0-9a-f]+)\)', version)
+  # The tag may carry a suffix, e.g. `version_134.a` or `version_120_b`, or contain hyphens.
+  m = re.search(r'\(version_[^)]+?-\d+-g([0-9a-f]+)\)', version)
   if not m:
     utils.exit_with_error(f'unable to parse binaryen revision from wasm-opt version: {version}')
   return m.group(1)
