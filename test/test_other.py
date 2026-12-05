@@ -5367,8 +5367,8 @@ int main() {
   @with_all_fs
   def test_unlink(self):
     if MACOS and self.get_setting('WASMFS') and ('-DNODEFS' in self.cflags or '-DNODERAWFS' in self.cflags):
-      self.skipTest('TODO: wasmfs+nodefs/noderawfs unlink fails on macOS (test_unlink.cpp:45)')
-    self.do_other_test('test_unlink.cpp')
+      self.skipTest('TODO: wasmfs+nodefs/noderawfs unlink fails on macOS (test_unlink.c:45)')
+    self.do_other_test('test_unlink.c')
 
   @crossplatform
   def test_argv0_node(self):
@@ -9976,7 +9976,7 @@ end
 
   @also_with_wasmfs
   def test_ioctl_window_size(self):
-      self.do_other_test('test_ioctl_window_size.cpp')
+      self.do_other_test('test_ioctl_window_size.c')
 
   @also_with_wasmfs
   def test_ioctl(self):
@@ -9995,21 +9995,21 @@ end
     self.assertIn(b'done\r\n', output)
 
   def test_fd_closed(self):
-    self.do_other_test('test_fd_closed.cpp')
+    self.do_other_test('test_fd_closed.c')
 
   def test_fflush(self):
     # fflush without the full filesystem won't quite work
-    self.do_other_test('test_fflush.cpp')
+    self.do_other_test('test_fflush.c')
 
   @also_with_wasmfs
   def test_fflush_fs(self):
     # fflush with the full filesystem will flush from libc, but not the JS logging, which awaits a newline
-    self.do_other_test('test_fflush_fs.cpp', cflags=['-sFORCE_FILESYSTEM'])
+    self.do_other_test('test_fflush_fs.c', cflags=['-sFORCE_FILESYSTEM'])
 
   @also_with_noderawfs
   def test_fflush_fs_exit(self):
     # on exit, we can send out a newline as no more code will run
-    self.do_other_test('test_fflush_fs_exit.cpp', cflags=['-sFORCE_FILESYSTEM', '-sEXIT_RUNTIME'])
+    self.do_other_test('test_fflush_fs_exit.c', cflags=['-sFORCE_FILESYSTEM', '-sEXIT_RUNTIME'])
 
   def test_extern_weak(self):
     self.do_other_test('test_extern_weak.c')
@@ -11064,7 +11064,7 @@ _d
     # least to hint at increasing the stack size.
 
     def test(args, expected):
-      self.do_runf('other/test_asyncify_stack_overflow.cpp',
+      self.do_runf('other/test_asyncify_stack_overflow.c',
                    cflags=args,
                    assert_returncode=common.NON_ZERO,
                    regex=True,
@@ -11447,10 +11447,10 @@ int main () {
     self.run_process([EMCC, '-sPRECISE_I64_MATH=2', test_file('hello_world.c')])
 
   def test_jsmath(self):
-    self.run_process([EMXX, test_file('other/jsmath.cpp'), '-Os', '-o', 'normal.js', '--closure', '0'])
+    self.run_process([EMCC, test_file('other/jsmath.c'), '-Os', '-o', 'normal.js', '--closure', '0'])
     normal_js_size = os.path.getsize('normal.js')
     normal_wasm_size = os.path.getsize('normal.wasm')
-    self.run_process([EMXX, test_file('other/jsmath.cpp'), '-Os', '-o', 'jsmath.js', '-sJS_MATH', '--closure', '0'])
+    self.run_process([EMCC, test_file('other/jsmath.c'), '-Os', '-o', 'jsmath.js', '-sJS_MATH', '--closure', '0'])
     jsmath_js_size = os.path.getsize('jsmath.js')
     jsmath_wasm_size = os.path.getsize('jsmath.wasm')
     # js math increases JS size, but decreases wasm, and wins overall
@@ -11923,10 +11923,10 @@ int main(void) {
 
   @also_with_asan
   def test_mmap_and_munmap_anonymous(self):
-    self.do_other_test('test_mmap_and_munmap_anonymous.cpp', cflags=['-sNO_FILESYSTEM'])
+    self.do_other_test('test_mmap_and_munmap_anonymous.c', cflags=['-sNO_FILESYSTEM'])
 
   def test_mmap_memorygrowth(self):
-    self.do_other_test('test_mmap_memorygrowth.cpp', ['-sALLOW_MEMORY_GROWTH'])
+    self.do_other_test('test_mmap_memorygrowth.c', ['-sALLOW_MEMORY_GROWTH'])
 
   @also_with_noderawfs
   def test_mmap_empty(self):
@@ -12593,7 +12593,7 @@ int main(void) {
 
   @also_with_wasmfs
   def test_standalone_syscalls(self):
-    self.run_process([EMXX, test_file('other/test_standalone_syscalls.cpp'), '-o', 'test.wasm'])
+    self.run_process([EMCC, test_file('other/test_standalone_syscalls.c'), '-o', 'test.wasm'])
     expected = read_file(test_file('other/test_standalone_syscalls.out'))
     for engine in config.WASM_ENGINES:
       self.assertContained(expected, self.run_js('test.wasm', engine))
@@ -13182,7 +13182,7 @@ exec "$@"
 
   @requires_pthreads
   def test_threadprofiler(self):
-    self.run_process([EMCC, test_file('test_threadprofiler.cpp'), '-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME', '--threadprofiler', '-sASSERTIONS'])
+    self.run_process([EMCC, test_file('test_threadprofiler.c'), '-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME', '--threadprofiler', '-sASSERTIONS'])
     output = self.run_js('a.out.js')
     self.assertRegex(output, r'Thread "Browser main thread" \(0x.*\) now: running.')
     self.assertRegex(output, r'Thread "Application main thread" \(0x.*\) now: waiting for a futex.')
@@ -13367,7 +13367,7 @@ exec "$@"
   def test_runtime_keepalive(self):
     # Depends on Module['onExit']
     self.set_setting('EXIT_RUNTIME')
-    self.do_other_test('test_runtime_keepalive.cpp')
+    self.do_other_test('test_runtime_keepalive.c')
 
   @crossplatform
   def test_em_js_invalid(self):
@@ -15208,7 +15208,7 @@ throw_tag:
     self.cflags += args + ['--post-js', test_file('interop/test_add_function_post.js')]
 
     print('basics')
-    self.do_runf_out_file('interop/test_add_function.cpp')
+    self.do_runf_out_file('interop/test_add_function.c')
 
     print('with ALLOW_TABLE_GROWTH=0')
     self.set_setting('ALLOW_TABLE_GROWTH', 0)
@@ -15220,13 +15220,13 @@ throw_tag:
       # shows a generic error.
       expected = 'wasmTable.grow is not a function'
 
-    self.do_runf('interop/test_add_function.cpp', expected, assert_returncode=NON_ZERO)
+    self.do_runf('interop/test_add_function.c', expected, assert_returncode=NON_ZERO)
 
     print('- with table growth')
     self.set_setting('ALLOW_TABLE_GROWTH')
     # enable costly assertions to verify correct table behavior
     self.set_setting('ASSERTIONS', 2)
-    self.do_runf_out_file('interop/test_add_function.cpp', interleaved_output=False, cflags=['-DGROWTH'])
+    self.do_runf_out_file('interop/test_add_function.c', interleaved_output=False, cflags=['-DGROWTH'])
 
   @parameterized({
     'memory64_wasm_function': (True, True),
@@ -15586,7 +15586,7 @@ addToLibrary({
     self.do_other_test('test_frexp.c')
 
   def test_fcvt(self):
-    self.do_other_test('test_fcvt.cpp')
+    self.do_other_test('test_fcvt.c')
 
   def test_llrint(self):
     self.do_other_test('test_llrint.c')

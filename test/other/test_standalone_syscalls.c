@@ -44,7 +44,7 @@ int main() {
   // The epoll syscalls link against the standalone stubs and report ENOSYS.
   // A zero timeout routes through __syscall_epoll_pwait_nonblocking, a nonzero
   // one through __syscall_epoll_pwait, covering all four stubs.
-  struct epoll_event ev = {};
+  struct epoll_event ev = {0};
   errno = 0;
   assert(epoll_create1(0) < 0);
   assert(errno == ENOSYS);

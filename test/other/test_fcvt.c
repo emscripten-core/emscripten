@@ -6,6 +6,7 @@
  */
 
 /* This example borrowed from MSDN documentation */
+#define _GNU_SOURCE
 #include <stdlib.h>
 #include <stdio.h>
 
