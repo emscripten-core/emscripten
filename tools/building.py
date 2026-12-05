@@ -862,6 +862,17 @@ def metadce(js_file, wasm_file, debug_info, last):
       if settings.EXPORT_ALL or export in required_symbols:
         item['root'] = True
 
+  if settings.MAIN_MODULE and settings.EMULATE_FUNCTION_POINTER_CASTS:
+    # Binaryen's `--fpcast-emu --pass-arg=fpcast-emu-export-thunks` emits
+    # `fpcast$` wrapper exports after `WASM_EXPORTS` is collected. Keep each
+    # wrapper alive whenever its underlying export is kept.
+    for item in list(graph):
+      base = item.get('export')
+      if base and not shared.is_internal_symbol(base):
+        name = f'emcc$export$fpcast${base}'
+        graph.append({'name': name, 'export': f'fpcast${base}'})
+        item['reaches'].append(name)
+
   # fix wasi imports TODO: support wasm stable with an option?
   WASI_IMPORTS = {
     'environ_get',
