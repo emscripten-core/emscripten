@@ -3,8 +3,8 @@
   "a.html.gz": 352,
   "a.js": 2924,
   "a.js.gz": 1515,
-  "a.wasm": 4540,
-  "a.wasm.gz": 2308,
-  "total": 7973,
-  "total_gz": 4175
+  "a.wasm": 4425,
+  "a.wasm.gz": 2274,
+  "total": 7858,
+  "total_gz": 4141
 }

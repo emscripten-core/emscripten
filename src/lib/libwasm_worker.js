@@ -327,8 +327,9 @@ if (ENVIRONMENT_IS_WASM_WORKER
 
   emscripten_lock_async_acquire: (lock, asyncWaitFinished, userData, maxWaitMilliseconds) => {
     asyncAcquire(lock, asyncWaitFinished, userData, maxWaitMilliseconds, (offset, finish) => {
-      var val = Atomics.compareExchange(HEAP32, offset, 0/*zero represents lock being free*/, 1/*one represents lock being acquired*/);
-      if (!val) return finish(0, ATOMICS_WAIT_OK);
+      var val = Atomics.compareExchange(HEAP32, offset, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
+      // Use `!val` (EM_LOCK_UNLOCKED == 0) for smaller Closure output.
+      if (!val) return finish(EM_LOCK_UNLOCKED, ATOMICS_WAIT_OK);
       return val;
     });
   },
