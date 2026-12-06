@@ -1304,6 +1304,12 @@ jobs:
           name: "sockets_node.test_nodejs_sockets_echo*"
           command: "test/runner sockets_node.test_nodejs_sockets_echo*"
       - upload-test-results
+      # NODERAWSOCKETS tests that exercise Windows-specific code paths (AF_UNIX
+      # over named pipes, multicast membership errors).
+      - run:
+          name: "sockets_node NODERAWSOCKETS windows-specific tests"
+          command: "test/runner sockets_node.test_noderawsockets_unix_* sockets_node.test_noderawsockets_nonblock_flags* sockets_node.test_noderawsockets_udp_sockopts*"
+      - upload-test-results
       - run:
           name: "sanity tests"
           command: test/runner sanity.test_windows_path_casing

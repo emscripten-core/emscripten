@@ -67,9 +67,6 @@ var NodeSockFSLibrary = {
     getDgram() {
       return nodeSockHelpers.dgramModule ??= (process.getBuiltinModule || require)('dgram');
     },
-    getPath() {
-      return nodeSockHelpers.pathModule ??= (process.getBuiltinModule || require)('path');
-    },
     getDns() {
       return nodeSockHelpers.dnsModule ??= (process.getBuiltinModule || require)('dns');
     },
@@ -233,12 +230,10 @@ var NodeSockFSLibrary = {
     // The name node knows an AF_UNIX pathname by. On a Windows host node
     // implements local sockets with named pipes, which exist only under
     // \\?\pipe\ (binding any other path fails with EACCES), so the absolute
-    // form of the path is used as a name in that namespace. No file appears
-    // at the path itself: the name is taken while a socket is bound to it and
-    // is free again once that socket is closed, with nothing to unlink().
+    // form of the path is used as a name in that namespace.
     pipePath(path) {
       if (process.platform !== 'win32' || /^\\\\[?.]\\pipe\\/i.test(path)) return path;
-      return '\\\\?\\pipe\\' + nodeSockHelpers.getPath().resolve(path);
+      return '\\\\?\\pipe\\' + nodePath.resolve(path);
     },
     // Synchronously bind an AF_UNIX stream socket to a filesystem path,
     // reserving the entry (EADDRINUSE if already in use) exactly when POSIX
@@ -808,10 +803,13 @@ var NodeSockFSLibrary = {
       });
       // listen on the already-bound handle: accept would-blocks until a
       // connection arrives, surfaced through poll/accept.
-      if (isUnix && !nodeSockHelpers.useBoundPipe() && !(sock.bound.fd >= 0)) {
+      if (isUnix && !nodeSockHelpers.useBoundPipe()) {
         // server.listen() takes over a raw pipe_wrap handle through its fd,
-        // and a Windows named pipe has none. Hand the server the bound handle
-        // directly and start listening the way server.listen() itself does.
+        // wrapping it in a second Pipe and leaving the original handle
+        // unclosed (and a Windows named pipe has no fd at all). Hand the
+        // server the bound handle directly and start listening the way
+        // server.listen() itself does, which is also how it adopts a tcp_wrap
+        // handle as-is.
         server._handle = sock.bound;
         server._listen2(null, -1, -1, backlog || 511);
       } else {

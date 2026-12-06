@@ -75,7 +75,10 @@ a pthread, or when using :ref:`ASYNCIFY`.
 On a Windows host, ``AF_UNIX`` sockets are implemented with named pipes: the
 absolute form of the socket path is used as a name under ``\\?\pipe\``. No file
 is created at the path, so the name is held only while a socket is bound to it,
-and there is no stale socket file to ``unlink()`` afterwards.
+and there is no stale socket file to ``unlink()`` afterwards. Since the name
+does not refer to a socket file, such a socket can only reach other node or
+libuv peers that use the same mapping, not native Windows ``AF_UNIX`` programs,
+which use real socket files.
 
 Full POSIX Sockets over WebSocket Proxy Server
 ==============================================
