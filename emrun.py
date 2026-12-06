@@ -1401,6 +1401,22 @@ def win_get_default_browser():
   return ['cmd', '/C', 'start', '']
 
 
+def macos_app_bundle_executable(app):
+  """Returns the path of the executable inside the given macOS .app bundle.
+
+  Returns None if it cannot be determined. The spaces in the path of the bundle may be escaped
+  with backslashes.
+  """
+  import plistlib
+  app = app.replace('\\ ', ' ')
+  try:
+    with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as f:
+      exe = os.path.join(app, 'Contents', 'MacOS', plistlib.load(f)['CFBundleExecutable'])
+  except Exception:
+    return None
+  return exe if os.path.isfile(exe) else None
+
+
 def find_browser(name):
   if WINDOWS and name == 'start':
     return win_get_default_browser()
@@ -1830,8 +1846,16 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
   options = emrun_options = parse_args(args)
 
   if MACOS and options.browser and options.browser.endswith('.app') and not options.browser.startswith('open'):
-    options.browser_args = f'--new --fresh --background -a {options.browser} {options.browser_args}'
-    options.browser = 'open'
+    # Safari must be launched with 'open -a' (see the Safari handling below). Other browsers are
+    # run via the executable inside the app bundle, so that emrun recognizes them and applies its
+    # browser specific handling (e.g. --safe-firefox-profile, Chrome command line flags, and
+    # tracking and killing the browser process).
+    app_exe = macos_app_bundle_executable(options.browser)
+    if app_exe and 'safari' not in os.path.basename(app_exe).lower():
+      options.browser = app_exe
+    else:
+      options.browser_args = f'--new --fresh --background -a {options.browser} {options.browser_args}'
+      options.browser = 'open'
 
   if options.android_tunnel:
     options.android = True
