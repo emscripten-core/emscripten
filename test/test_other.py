@@ -8086,7 +8086,7 @@ high = 1234
     # no suggestions
     stderr = self.expect_fail([EMCC, test_file('hello_world.c'), '-sCHEEZ'])
     self.assertContained("perhaps a typo in emcc\'s  -sX=Y  notation?", stderr)
-    self.assertContained('(see src/settings.js for valid values)', stderr)
+    self.assertContained('(see src/settings.toml for valid values)', stderr)
     # suggestions do not include renamed legacy settings
     stderr = self.expect_fail([EMCC, test_file('hello_world.c'), '-sZBINARYEN_ASYNC_COMPILATION'])
     self.assertContained("Attempt to set a non-existent setting: 'ZBINARYEN_ASYNC_COMPILATION'", stderr)
@@ -16618,7 +16618,7 @@ console.log('OK');'''
       | set(EXPERIMENTAL_SETTINGS)
     )
     for name in setting_names:
-      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings.py does not exist in settings.js or settings_internal.js")
+      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings.py does not exist in settings.toml or settings_internal.toml")
 
   def test_cross_origin_storage(self):
     self.run_process([EMCC, test_file('hello_world.c'), '-sCROSS_ORIGIN_STORAGE', '-o', 'hello.js'])

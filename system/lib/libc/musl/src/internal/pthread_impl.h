@@ -277,7 +277,7 @@ extern hidden unsigned __default_guardsize;
 
 
 #ifdef __EMSCRIPTEN__
-// Keep in sync with DEFAULT_PTHREAD_STACK_SIZE in settings.js
+// Keep in sync with DEFAULT_PTHREAD_STACK_SIZE in src/settings.toml
 #define DEFAULT_STACK_SIZE (64*1024)
 #else
 #define DEFAULT_STACK_SIZE 131072
