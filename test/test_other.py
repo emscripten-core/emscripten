@@ -260,9 +260,40 @@ def requires_ninja(func):
   return requires_tool('ninja')(func)
 
 
+def rust_target_installed(target):
+  # Rust std for a target lives in <sysroot>/lib/rustlib/<target>. This works
+  # for both rustup and non-rustup toolchains, unlike `rustup target list`.
+  rustc = shutil.which('rustc')
+  if not rustc:
+    return False
+  try:
+    sysroot = subprocess.check_output([rustc, '--print', 'sysroot'], text=True).strip()
+  except (OSError, subprocess.CalledProcessError):
+    return False
+  return os.path.isdir(os.path.join(sysroot, 'lib', 'rustlib', target))
+
+
 def requires_rust(func):
   assert callable(func)
-  return requires_tool('cargo', 'RUST')(func)
+
+  @wraps(func)
+  def decorated(self, *args, **kwargs):
+    env_var = 'EMTEST_SKIP_RUST'
+    if not shutil.which('cargo'):
+      missing = 'cargo (missing in PATH)'
+    elif not rust_target_installed('wasm32-unknown-emscripten'):
+      missing = 'the wasm32-unknown-emscripten Rust target (install with: rustup target add wasm32-unknown-emscripten)'
+    else:
+      return func(self, *args, **kwargs)
+
+    if utils.get_env_bool(env_var):
+      self.skipTest(f'test requires {missing} and {env_var} is set')
+    elif utils.get_env_bool('EMTEST_AUTOSKIP'):
+      self.skipTest(f'test requires {missing} and EMTEST_AUTOSKIP is set')
+    else:
+      self.fail(f'{missing} required to run this test.  Use {env_var} to skip')
+
+  return decorated
 
 
 def requires_wasm_bindgen(func):
