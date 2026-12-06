@@ -477,6 +477,10 @@ user_pref("browser.warnOnQuitShortcut", false);
 user_pref("widget.windows.window_occlusion_tracking.enabled", false);
 
 // Override the GPU blocklist to enable WebGPU
+// (Added in Firefox 100, https://bugzil.la/1760663. Renamed in Firefox 112, https://bugzil.la/1814745)
+user_pref("gfx.webgpu.force-enabled", true);
+
+// Override the GPU blocklist to enable WebGPU
 // (Added in Firefox 100 as gfx.webgpu.force-enabled, https://bugzil.la/1760663. Renamed in Firefox 112, https://bugzil.la/1814745)
 user_pref("gfx.webgpu.ignore-blocklist", true);
 
