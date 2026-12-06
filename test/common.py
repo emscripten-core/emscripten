@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
-from functools import wraps
+from functools import cache, wraps
 from pathlib import Path
 from subprocess import PIPE, STDOUT
 
@@ -372,6 +372,20 @@ def check_node_version(major, minor=0, revision=0):
     return False
   version = shared.get_node_version(nodejs)
   return version >= (major, minor, revision)
+
+
+def uses_closure_compiler(cmd):
+  """Returns whether cmd passes `--closure=N` or `--closure N` with nonzero N (last one wins)."""
+  values = re.findall(r'--closure[= ](\S+)', ' '.join(map(str, cmd)))
+  return bool(values) and values[-1] != '0'
+
+
+@cache
+def closure_compiler_works():
+  """Returns whether Closure runs natively or via the Java fallback (as in building.get_closure_compiler_and_env)."""
+  closure_cmd = building.get_closure_compiler()
+  env = shared.env_with_node_in_path()
+  return any(building.check_closure_compiler(closure_cmd, args, env, allowed_to_fail=True) for args in ([], ['--platform=java']))
 
 
 def clean_js_output(output):
@@ -1266,6 +1280,9 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
     # can fail (in the unittest sense) rather than error'ing.
     # In the long run it would nice to completely remove the dependency on
     # core emscripten code (shared.py) here.
+
+    if utils.get_env_bool('EMTEST_AUTOSKIP') and uses_closure_compiler(cmd) and not closure_compiler_works():
+      self.skipTest('test requires Closure compiler, which does not run on this system (e.g. Java runtime missing), with EMTEST_AUTOSKIP being set')
 
     # Handle buffering for subprocesses.  The python unittest buffering mechanism
     # will only buffer output from the current process (by overriding sys.stdout
