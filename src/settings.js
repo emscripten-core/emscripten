@@ -117,7 +117,7 @@ var STACK_SIZE = 64*1024;
 // is usually worth the extra size. dlmalloc is also a good choice if you want
 // the extra security checks it does (such as noticing metadata corruption in
 // its internal data structures, which emmalloc does not do).
-var MALLOC = "dlmalloc";
+var MALLOC = 'dlmalloc';
 
 // If 1, then when malloc would fail we abort(). This is nonstandard behavior,
 // but makes sense for the web since we have a fixed amount of memory that
@@ -1304,7 +1304,7 @@ var BINARYEN_IGNORE_IMPLICIT_TRAPS = false;
 // A comma-separated list of extra passes to run in the binaryen optimizer.
 // Setting this does not override/replace the default passes. It is appended at
 // the end of the list of passes.
-var BINARYEN_EXTRA_PASSES = "";
+var BINARYEN_EXTRA_PASSES = '';
 
 // Whether to compile the wasm asynchronously, which is more efficient and does
 // not block the main thread. Chrome refuses to synchronously compile modules
@@ -1432,7 +1432,7 @@ var USE_MODPLUG = false;
 var SDL2_IMAGE_FORMATS = [];
 
 // Formats to support in SDL2_mixer. Valid values: ogg, mp3, mod, mid
-var SDL2_MIXER_FORMATS = ["ogg"];
+var SDL2_MIXER_FORMATS = ['ogg'];
 
 // 1 = use sqlite3 from emscripten-ports
 // Alternate syntax: --use-port=sqlite3
@@ -1605,7 +1605,7 @@ var OFFSCREENCANVAS_SUPPORT = false;
 // If you are using PROXY_TO_PTHREAD with OFFSCREENCANVAS_SUPPORT, then specify
 // here a comma separated list of CSS ID selectors to canvases to proxy over
 // to the pthread at program startup, e.g. '#canvas1, #canvas2'.
-var OFFSCREENCANVASES_TO_PTHREAD = "#canvas";
+var OFFSCREENCANVASES_TO_PTHREAD = '#canvas';
 
 // If set to 1, enables support for WebGL contexts to render to an offscreen
 // render target, to avoid the implicit swap behavior of WebGL where exiting any
