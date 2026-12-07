@@ -39,9 +39,9 @@ In general a complete Emscripten environment requires the following tools. First
 Compiler toolchain
 ------------------
 
-When building LLVM and Binaryen from source code, whether "manually" or using the SDK, you will need a *compiler toolchain*:
+When building LLVM and Binaryen from source code, whether "manually" or using the SDK, you will need a *compiler toolchain*. Building LLVM from source `requires CMake 3.31.0 at minimum`_.
 
-- Windows: You will need `Visual Studio <https://visualstudio.microsoft.com/>`_ (2019 or above) and `cmake <http://www.cmake.org/cmake/resources/software.html>`_ (3.20 or above).
+- Windows: You will need `Visual Studio`_ (2019 version 16.10 or newer).
 
   .. note::
 
@@ -68,6 +68,9 @@ When building LLVM and Binaryen from source code, whether "manually" or using th
   -  In **Xcode | Preferences | Downloads**, install *Command Line Tools*.
 
 .. note:: Building LLVM and Clang from source can require a lot of memory and hard drive space. The specific requirements change from LLVM version to another, but you probably need at least 2GB of RAM, preferably 4GB or more. Debug builds or builds with assertions can require even more memory.
+
+.. _requires CMake 3.31.0 at minimum: https://github.com/llvm/llvm-project/pull/223854
+.. _Visual Studio: https://visualstudio.microsoft.com/
 
 .. _toolchain-test-which-dependencies-are-installed:
 
