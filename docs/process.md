@@ -355,7 +355,7 @@ decide collectively to abandon the deprecation, or to delay it.
 
 3. If possible, update emscripten such that it will generate a `deprecated`
    warning when the feature is used.  For settings this is normally as simple
-   as adding it to `DEPRECATED_SETTINGS` in `settings.py`.
+   as adding it to `DEPRECATED_SETTINGS` in `tools/settings_metadata.py`.
 
 4. Perform a [global search][global_github_search] of public GitHub repositories
    for usage of the feature.  If you work for a company with a large internal

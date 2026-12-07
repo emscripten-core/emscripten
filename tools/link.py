@@ -33,14 +33,12 @@ from . import (
 )
 from .cmdline import OFormat, options
 from .minimal_runtime_shell import generate_minimal_runtime_html
-from .settings import (
+from .settings import default_setting, settings, user_settings
+from .settings_metadata import (
   DEPRECATED_SETTINGS,
   EXPERIMENTAL_SETTINGS,
   INCOMPATIBLE_SETTINGS,
   JS_ONLY_SETTINGS,
-  default_setting,
-  settings,
-  user_settings,
 )
 from .shared import DEBUG, DYLIB_EXTENSIONS, do_replace, get_emscripten_temp_dir, in_temp
 from .toolchain_profiler import ToolchainProfiler
