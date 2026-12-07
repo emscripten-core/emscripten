@@ -1497,11 +1497,10 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
     if self.get_setting('STANDALONE_WASM'):
       # TODO once standalone wasm support is more stable, apply use_all_engines
       # like with js engines, but for now as we bring it up, test in all of them
+      if 'EMTEST_SKIP_WASM_ENGINE' in os.environ:
+        self.skipTest('test requires a wasm engine and EMTEST_SKIP_WASM_ENGINE is set')
       if not self.wasm_engines:
-        if 'EMTEST_SKIP_WASM_ENGINE' in os.environ:
-          self.skipTest('no wasm engine was found to run the standalone part of this test')
-        else:
-          logger.warning('no wasm engine was found to run the standalone part of this test (Use EMTEST_SKIP_WASM_ENGINE to skip)')
+        logger.warning('no wasm engine was found to run the standalone part of this test (Use EMTEST_SKIP_WASM_ENGINE to skip)')
       engines += self.wasm_engines
     if len(engines) == 0:
       self.fail(f'No JS engine present to run this test with. Check {config.EM_CONFIG} and the paths therein.')
