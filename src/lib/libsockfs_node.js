@@ -231,10 +231,12 @@ var NodeSockFSLibrary = {
     // implements local sockets with named pipes, which exist only under
     // \\?\pipe\ (binding any other path fails with EACCES), so the absolute
     // form of the path is used as a name in that namespace.
+#if NODERAWFS
     pipePath(path) {
       if (process.platform !== 'win32' || /^\\\\[?.]\\pipe\\/i.test(path)) return path;
       return '\\\\?\\pipe\\' + nodePath.resolve(path);
     },
+#endif
     // Synchronously bind an AF_UNIX stream socket to a filesystem path,
     // reserving the entry (EADDRINUSE if already in use) exactly when POSIX
     // bind() would, and record the path. sock.bound is the resulting bound
