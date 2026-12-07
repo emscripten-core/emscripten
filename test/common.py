@@ -1284,8 +1284,10 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
     if uses_closure_compiler(cmd):
       if utils.get_env_bool('EMTEST_SKIP_CLOSURE'):
         self.skipTest('test requires Closure compiler and EMTEST_SKIP_CLOSURE is set')
-      if utils.get_env_bool('EMTEST_AUTOSKIP') and not closure_compiler_works():
-        self.skipTest('test requires Closure compiler, which does not run on this system (e.g. Java runtime missing), with EMTEST_AUTOSKIP being set')
+      if not closure_compiler_works():
+        if utils.get_env_bool('EMTEST_AUTOSKIP'):
+          self.skipTest('test requires Closure compiler, which does not run on this system (e.g. Java runtime missing), with EMTEST_AUTOSKIP being set')
+        self.fail('test requires Closure compiler, which does not run on this system (e.g. Java runtime missing).  Use EMTEST_SKIP_CLOSURE to skip')
 
     # Handle buffering for subprocesses.  The python unittest buffering mechanism
     # will only buffer output from the current process (by overriding sys.stdout
