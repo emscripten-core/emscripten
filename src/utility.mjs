@@ -42,6 +42,16 @@ export function warningOccured() {
   return warnings;
 }
 
+let showWarnings = true;
+let warningPrefix = '';
+let warningSuffix = '';
+
+export function configureWarnings({show, prefix, suffix}) {
+  showWarnings = show;
+  warningPrefix = prefix;
+  warningSuffix = suffix;
+}
+
 let currentFile = [];
 
 export function pushCurrentFile(f) {
@@ -64,7 +74,12 @@ function errorPrefix(lineNo) {
 
 export function warn(msg, lineNo) {
   warnings = true;
-  printErr(`warning: ${errorPrefix(lineNo)}${msg}`);
+  if (showWarnings) {
+    // Some warnings have a specific flag that controls them. (e.g. -Wfoo-bar).
+    // Others don't, use the generic JS warning suffix for those.
+    const suffix = /\[-W[\w-]+\]$/.test(msg) ? '' : warningSuffix;
+    printErr(`${warningPrefix}warning: ${errorPrefix(lineNo)}${msg}${suffix}`);
+  }
 }
 
 const seenWarnings = new Set();

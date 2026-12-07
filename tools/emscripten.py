@@ -252,7 +252,7 @@ def generate_js_compiler_input_hash(symbols_only=False):
 
 
 @ToolchainProfiler.profile()
-def compile_javascript(symbols_only=False):
+def compile_javascript(symbols_only=False, suppress_warnings=False):
   # Save settings to a file to work around v8 issue 1579
   settings_json = json.dumps(settings.external_dict(), sort_keys=True, indent=2)
   building.write_intermediate(settings_json, 'settings.json')
@@ -261,6 +261,11 @@ def compile_javascript(symbols_only=False):
   args = ['-']
   if symbols_only:
     args += ['--symbols-only']
+  # The JS compiler emits warnings (via a [-Wjs-compiler] tag),
+  # so it needs to know the name of the tool that is running.
+  args += ['--tool-name', diagnostics.tool_name]
+  if suppress_warnings or not diagnostics.is_enabled('js-compiler'):
+    args += ['--no-warnings']
   return shared.run_js_tool(path_from_root('dist/compiler.mjs'),
                             args, input=settings_json, stdout=subprocess.PIPE)
 
@@ -482,7 +487,9 @@ def emscript(in_wasm, out_wasm, outfile_js, js_syms, finalize=True, base_metadat
 
   forwarded_json = json.loads(forwarded_data)
 
-  if forwarded_json['warnings']:
+  # The JS compiler has already printed each individual JS lib warning, so there is
+  # nothing more to report here unless -Werror=js-compiler is in effect.
+  if forwarded_json['warnings'] and diagnostics.is_error('js-compiler'):
     diagnostics.warning('js-compiler', 'warnings in JS library compilation')
 
   pre, post = glue.split('// EMSCRIPTEN_END_FUNCS')

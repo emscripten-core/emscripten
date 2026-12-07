@@ -9,7 +9,14 @@
 
 import assert from 'node:assert';
 import {parseArgs} from 'node:util';
-import {applySettings, loadDefaultSettings, printErr, readFile, timer} from '../src/utility.mjs';
+import {
+  applySettings,
+  configureWarnings,
+  loadDefaultSettings,
+  printErr,
+  readFile,
+  timer,
+} from '../src/utility.mjs';
 import '../src/parseTools_legacy.mjs';
 import {runJSify} from '../src/jsifier.mjs';
 
@@ -20,6 +27,8 @@ loadDefaultSettings();
 const options = {
   help: {type: 'boolean', short: 'h'},
   'symbols-only': {type: 'boolean'},
+  'no-warnings': {type: 'boolean'},
+  'tool-name': {type: 'string'},
   output: {type: 'string', short: 'o'},
 };
 const {values, positionals} = parseArgs({options, allowPositionals: true});
@@ -30,7 +39,7 @@ Main entry point for JS compiler
 
 If no -o file is specified then the generated code is written to stdout.
 
-Usage: compiler.mjs <settings.json> [-o out.js] [--symbols-only]`);
+Usage: compiler.mjs <settings.json> [-o out.js] [--symbols-only] [--no-warnings] [--tool-name=emcc]`);
   process.exit(0);
 }
 
@@ -49,6 +58,12 @@ applySettings(userSettings);
 timer.stop('read settings');
 
 export const symbolsOnly = values['symbols-only'];
+
+configureWarnings({
+  show: !values['no-warnings'],
+  prefix: values['tool-name'] ? `${values['tool-name']}: ` : '',
+  suffix: ' [-Wjs-compiler]',
+});
 
 // TODO(sbc): Remove EMCC_BUILD_DIR at some point.  It used to be required
 // back when ran the JS compiler with overridden CWD.
