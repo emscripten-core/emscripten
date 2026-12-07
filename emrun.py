@@ -1403,12 +1403,8 @@ def win_get_default_browser():
 
 def macos_app_bundle_executable(app):
   """Returns the path of the executable inside the given macOS .app bundle.
-
-  Returns None if it cannot be determined. The spaces in the path of the bundle may be escaped
-  with backslashes.
   """
   import plistlib
-  app = app.replace('\\ ', ' ')
   try:
     with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as f:
       exe = os.path.join(app, 'Contents', 'MacOS', plistlib.load(f)['CFBundleExecutable'])
