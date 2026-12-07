@@ -571,7 +571,18 @@ var NodeSockFSLibrary = {
         } catch (e) {}
         sock.udp = null;
       }
-      if (sock.server) { sock.server.close(); sock.server = null; }
+      if (sock.server) {
+        sock.server.close();
+        sock.server = null;
+        // node already accepted these, so server.close() leaves them open; the
+        // kernel resets whatever is still in a closing listener's accept queue.
+        for (var queued of sock.pending) {
+          // A pipe cannot be reset, so an AF_UNIX peer sees EOF instead.
+          if (sock.family !== AF_UNIX) queued.connection.resetAndDestroy?.();
+          FS.close(queued.stream);
+        }
+        sock.pending = [];
+      }
       if (sock.connection) {
         var conn = sock.connection;
         var linger = sock.opts?.linger;
