@@ -339,7 +339,11 @@ LibraryJSEventLoop = {
     }
 #endif
     if (mode == EM_TIMING_SETTIMEOUT) {
+      if (!MainLoop.scheduler) {
+        MainLoop.tickStartTime = _emscripten_get_now();
+      }
       MainLoop.scheduler = function MainLoop_scheduler_setTimeout() {
+        // Node.js warns if a negative timeout would be passed.
         var timeUntilNextTick = Math.max(0, MainLoop.tickStartTime + value - _emscripten_get_now())|0;
         setTimeout(MainLoop.runner, timeUntilNextTick); // doing this each time means that on exception, we stop
       };
