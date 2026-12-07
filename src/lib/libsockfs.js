@@ -233,9 +233,7 @@ addToLibrary({
         } else {
           // create the actual websocket object and connect
           try {
-            // The default value is 'ws://' the replace is needed because the compiler replaces '//' comments with '#'
-            // comments without checking context, so we'd end up with ws:#, the replace swaps the '#' for '//' again.
-            var url = '{{{ WEBSOCKET_URL }}}'.replace('#', '//');
+            var url = '{{{ WEBSOCKET_URL }}}';
             // Make the WebSocket subprotocol (Sec-WebSocket-Protocol) default to binary if no configuration is set.
             var subProtocols = '{{{ WEBSOCKET_SUBPROTOCOL }}}'; // The default value is 'binary'
             // The default WebSocket options
