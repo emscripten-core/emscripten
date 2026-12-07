@@ -1402,8 +1402,7 @@ def win_get_default_browser():
 
 
 def macos_app_bundle_executable(app):
-  """Returns the path of the executable inside the given macOS .app bundle.
-  """
+  """Returns the path of the executable inside the given macOS .app bundle."""
   import plistlib
   try:
     with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as f:
