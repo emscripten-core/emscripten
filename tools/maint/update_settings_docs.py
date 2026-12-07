@@ -21,7 +21,7 @@ root_dir = os.path.dirname(os.path.dirname(script_dir))
 
 sys.path.insert(0, root_dir)
 
-from tools.settings import (
+from tools.settings_metadata import (
   COMPILE_ONLY_SETTINGS,
   COMPILE_TIME_SETTINGS,
   DEPRECATED_SETTINGS,

@@ -30,7 +30,7 @@ from retryable_unittest import RetryableTestCase
 
 from tools import building, config, shared, utils
 from tools.feature_matrix import Feature
-from tools.settings import COMPILE_TIME_SETTINGS
+from tools.settings_metadata import COMPILE_TIME_SETTINGS
 from tools.utils import (
   WINDOWS,
   exe_path_from_root,
