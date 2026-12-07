@@ -1720,10 +1720,17 @@ addToLibrary({
       // Special handling for Wasm globals.  See `create_receiving` for the
       // static version of this code.
       if (typeof exportedSymbol.value !== 'undefined') {
-#if MEMORY64
-        exportedSymbol = Number(exportedSymbol.value);
-#else
-        exportedSymbol = exportedSymbol.value
+#if HAS_MUTABLE_GLOBAL_EXPORTS
+        try {
+          // Throws for immutable globals, which are then unwrapped below.
+          // Mutable globals are left as WebAssembly.Global objects.
+          exportedSymbol.value = exportedSymbol.value;
+        } catch {
+#endif
+          // Unwrap immutable global to a bare Number.
+          exportedSymbol = {{{ from64Expr('exportedSymbol.value') }}};
+#if HAS_MUTABLE_GLOBAL_EXPORTS
+        }
 #endif
       }
 #if MINIMAL_RUNTIME
