@@ -22,7 +22,7 @@ def default_setting(name, new_default):
 
 class SettingsManager:
   attrs: dict[str, Any] = {}
-  defaults: dict[str, tuple] = {}
+  defaults: dict[str, Any] = {}
   types: dict[str, Any] = {}
   allowed_settings: set[str] = set()
   legacy_settings: dict[str, tuple] = {}
@@ -44,7 +44,7 @@ class SettingsManager:
       # TODO(sbc): This is kind hacky and we should probably convert
       # this file in format that python can read directly (since we
       # no longer read this file from JS at all).
-      settings = settings.replace('//', '#')
+      settings = re.sub(r'^(\s*)//', r'\1#', settings, flags=re.MULTILINE)
       settings = re.sub(r'var ([\w\d]+)', r'attrs["\1"]', settings)
       settings = re.sub(r'=\s+false\s*;', '= False', settings)
       settings = re.sub(r'=\s+true\s*;', '= True', settings)
