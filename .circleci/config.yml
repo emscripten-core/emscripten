@@ -1058,7 +1058,6 @@ jobs:
     executor: ubuntu-lts
     environment:
       EMTEST_SKIP_NODE_25: "1"
-      EMTEST_SKIP_RUST: "1"
       EMTEST_SKIP_NEW_CMAKE: "1"
     steps:
       - install-rust

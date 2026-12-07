@@ -241,10 +241,10 @@ def requires_tool(tool, env_name=None):
         env_var = f'EMTEST_SKIP_{env_name}'
       else:
         env_var = f'EMTEST_SKIP_{tool.upper()}'
+      if utils.get_env_bool(env_var):
+        self.skipTest(f'test requires {tool} and {env_var} is set')
       if not shutil.which(tool):
-        if utils.get_env_bool(env_var):
-          self.skipTest(f'test requires {tool} and {env_var} is set')
-        elif utils.get_env_bool('EMTEST_AUTOSKIP'):
+        if utils.get_env_bool('EMTEST_AUTOSKIP'):
           self.skipTest(f'test requires {tool} (missing in PATH) and EMTEST_AUTOSKIP is set')
         else:
           self.fail(f'{tool} required to run this test.  Use {env_var} to skip')
@@ -275,11 +275,13 @@ def requires_pkg_config(func):
 
   @wraps(func)
   def decorated(self, *args, **kwargs):
+    if utils.get_env_bool('EMTEST_SKIP_PKG_CONFIG'):
+      self.skipTest('test requires pkg-config and EMTEST_SKIP_PKG_CONFIG is set')
     if not shutil.which('pkg-config'):
-      if os.getenv('EMTEST_SKIP_PKG_CONFIG') == '1' or os.getenv('EMTEST_AUTOSKIP') == '1':
-        self.skipTest('test requires pkg-config and EMTEST_SKIP_PKG_CONFIG or EMTEST_AUTOSKIP is set')
+      if utils.get_env_bool('EMTEST_AUTOSKIP'):
+        self.skipTest('test requires pkg-config (missing in PATH) and EMTEST_AUTOSKIP is set')
       else:
-        self.fail('pkg-config is required to run this test')
+        self.fail('pkg-config is required to run this test.  Use EMTEST_SKIP_PKG_CONFIG to skip')
     return func(self, *args, **kwargs)
 
   return decorated
