@@ -460,6 +460,10 @@ user_pref("browser.aboutConfig.showWarning", false);
 // (Added in Firefox 72, https://bugzil.la/1587394)
 user_pref("dom.postMessage.sharedArrayBuffer.bypassCOOP_COEP.insecure.enabled", true);
 
+// Enable WebGPU
+// (Added in Firefox 73, https://bugzil.la/1602880)
+user_pref("dom.webgpu.enabled", true);
+
 // Enable Wasm64
 // (Added in Firefox 92, https://bugzil.la/1717914. Removed in Firefox 141, https://bugzil.la/1967231)
 user_pref("javascript.options.wasm_memory64", true);
@@ -471,6 +475,14 @@ user_pref("browser.warnOnQuitShortcut", false);
 // Disable Window Occlusion tracking so that rAF() and setTimeout() and page loads proceed even if page is hidden.
 // (Added in Firefox 95, https://bugzil.la/1732733)
 user_pref("widget.windows.window_occlusion_tracking.enabled", false);
+
+// Override the GPU blocklist to enable WebGPU
+// (Added in Firefox 100, https://bugzil.la/1760663. Renamed in Firefox 112, https://bugzil.la/1814745)
+user_pref("gfx.webgpu.force-enabled", true);
+
+// Override the GPU blocklist to enable WebGPU
+// (Added in Firefox 100 as gfx.webgpu.force-enabled, https://bugzil.la/1760663. Renamed in Firefox 112, https://bugzil.la/1814745)
+user_pref("gfx.webgpu.ignore-blocklist", true);
 
 // Enable JSPI support
 // (Added in Firefox 127, https://bugzil.la/1850627)
