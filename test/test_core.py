@@ -2794,8 +2794,18 @@ The current type of b is: 9
 
   @requires_pthreads
   @also_with_wasm_workers
+  def test_emscripten_lock_uncontended(self):
+    self.do_runf('wasm_worker/lock_uncontended.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
   def test_emscripten_lock_contention(self):
     self.do_runf('wasm_worker/lock_contention.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_wait_acquire_contention(self):
+    self.do_runf('wasm_worker/lock_wait_acquire_contention.c', 'done\n', cflags=['-pthread'])
 
   @requires_pthreads
   @also_with_wasm_workers
@@ -10161,8 +10171,16 @@ int main() {
     self.do_runf('atomic/test_wait_async.c', cflags=['-sWASM_WORKERS'])
 
   @requires_wasm_workers
+  def test_wasm_worker_lock_uncontended(self):
+    self.do_runf('wasm_worker/lock_uncontended.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
+  @requires_wasm_workers
   def test_wasm_worker_lock_contention(self):
     self.do_runf('wasm_worker/lock_contention.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
+  @requires_wasm_workers
+  def test_wasm_worker_lock_wait_acquire_contention(self):
+    self.do_runf('wasm_worker/lock_wait_acquire_contention.c', 'done\n', cflags=['-sWASM_WORKERS'])
 
   @also_with_minimal_runtime
   @requires_wasm_workers

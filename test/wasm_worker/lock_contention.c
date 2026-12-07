@@ -1,5 +1,4 @@
 #include <assert.h>
-#include <emscripten/console.h>
 #include <emscripten/threading.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -12,22 +11,17 @@
 #include <emscripten/wasm_worker.h>
 #endif
 
-// Tests emscripten_lock_release() fast-path/slow-path state transitions across
-// uncontended loops, multiple sleeping waiters with concurrent try_acquire
-// stealing, and timed wait_acquire timeouts alongside sleeping waiters.
+// Tests wakeup handoff across multiple sleeping waiters while a thief thread
+// concurrently steals the lock with emscripten_lock_try_acquire().
 
 #define NUM_WAITERS 3
 
 emscripten_lock_t lock = EMSCRIPTEN_LOCK_T_STATIC_INITIALIZER;
 
-_Atomic uint32_t phase = 0;
 _Atomic uint32_t waiters_ready = 0;
+_Atomic uint32_t release_started = 0;
 _Atomic uint32_t waiters_done = 0;
 _Atomic uint32_t thief_done = 0;
-_Atomic uint32_t sleeper_ready = 0;
-_Atomic uint32_t timeout_checked = 0;
-_Atomic uint32_t timeout_done = 0;
-_Atomic uint32_t sleeper_done = 0;
 _Atomic uint32_t in_cs = 0;
 uint32_t thief_count = 0;
 int protected_counter = 0;
@@ -53,7 +47,7 @@ void enter_cs(void) {
 
 #ifndef __EMSCRIPTEN_PTHREADS__
 void do_exit(void) {
-  assert(protected_counter == (int)(NUM_WAITERS + thief_count + 2));
+  assert(protected_counter == (int)(NUM_WAITERS + thief_count));
   emscripten_terminate_all_wasm_workers();
   printf("done\n");
   emscripten_force_exit(0);
@@ -61,7 +55,6 @@ void do_exit(void) {
 #endif
 
 void waiter_fn(void) {
-  wait_until_ge(&phase, 1);
   emscripten_atomic_add_u32(&waiters_ready, 1);
   emscripten_atomic_notify(&waiters_ready, 1);
 
@@ -74,7 +67,7 @@ void waiter_fn(void) {
 }
 
 void thief_fn(void) {
-  wait_until_ge(&phase, 1);
+  wait_until_ge(&release_started, 1);
   for (int i = 0; i < 50000; i++) {
     if (emscripten_lock_try_acquire(&lock)) {
       enter_cs();
@@ -86,77 +79,16 @@ void thief_fn(void) {
   emscripten_atomic_notify(&thief_done, 1);
 }
 
-void sleeper_fn(void) {
-  wait_until_ge(&phase, 2);
-  emscripten_atomic_store_u32(&sleeper_ready, 1);
-  emscripten_atomic_notify(&sleeper_ready, 1);
-
-  emscripten_lock_waitinf_acquire(&lock);
-  enter_cs();
-  emscripten_lock_release(&lock);
-
-  emscripten_atomic_store_u32(&sleeper_done, 1);
-  emscripten_atomic_notify(&sleeper_done, 1);
-}
-
-void timeout_fn(void) {
-  wait_until_ge(&phase, 2);
-  assert(!emscripten_lock_wait_acquire(&lock, 0));
-  assert(!emscripten_lock_wait_acquire(&lock, 15 * 1000000ll));
-
-  emscripten_atomic_store_u32(&timeout_checked, 1);
-  emscripten_atomic_notify(&timeout_checked, 1);
-
-  assert(emscripten_lock_wait_acquire(&lock, 5000 * 1000000ll));
-  enter_cs();
-  emscripten_lock_release(&lock);
-
-  emscripten_atomic_store_u32(&timeout_done, 1);
-  emscripten_atomic_notify(&timeout_done, 1);
-}
-
 void controller_fn(void) {
-  // Phase 0: uncontended acquire/release loops across lock variants.
-  for (int i = 0; i < 1000; i++) {
-    emscripten_lock_waitinf_acquire(&lock);
-    assert(!emscripten_lock_try_acquire(&lock));
-    emscripten_lock_release(&lock);
-
-    assert(emscripten_lock_try_acquire(&lock));
-    emscripten_lock_release(&lock);
-
-    assert(emscripten_lock_wait_acquire(&lock, 0));
-    emscripten_lock_release(&lock);
-
-    emscripten_lock_busyspin_waitinf_acquire(&lock);
-    emscripten_lock_release(&lock);
-  }
-
-  // Phase 1: multiple waiters sleeping while a thief steals via try_acquire.
-  emscripten_lock_waitinf_acquire(&lock);
-  emscripten_atomic_store_u32(&phase, 1);
-  emscripten_atomic_notify(&phase, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
-
   wait_until_ge(&waiters_ready, NUM_WAITERS);
   sleep_ms(20);
+  emscripten_atomic_store_u32(&release_started, 1);
+  emscripten_atomic_notify(&release_started, 1);
   emscripten_lock_release(&lock);
 
   wait_until_ge(&waiters_done, NUM_WAITERS);
   wait_until_ge(&thief_done, 1);
   assert(protected_counter == (int)(NUM_WAITERS + thief_count));
-
-  // Phase 2: wait_acquire timeouts while another waiter is sleeping.
-  emscripten_lock_waitinf_acquire(&lock);
-  emscripten_atomic_store_u32(&phase, 2);
-  emscripten_atomic_notify(&phase, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
-
-  wait_until_ge(&sleeper_ready, 1);
-  wait_until_ge(&timeout_checked, 1);
-  sleep_ms(20);
-  emscripten_lock_release(&lock);
-
-  wait_until_ge(&sleeper_done, 1);
-  wait_until_ge(&timeout_done, 1);
 
 #ifndef __EMSCRIPTEN_PTHREADS__
   emscripten_wasm_worker_post_function_v(EMSCRIPTEN_WASM_WORKER_ID_PARENT, do_exit);
@@ -172,13 +104,13 @@ void* pthread_entry(void* arg) {
 #endif
 
 int main(void) {
+  assert(emscripten_lock_try_acquire(&lock));
+
   void (*funcs[])(void) = {
     waiter_fn,
     waiter_fn,
     waiter_fn,
     thief_fn,
-    sleeper_fn,
-    timeout_fn,
     controller_fn,
   };
   const int num_threads = sizeof(funcs) / sizeof(funcs[0]);
@@ -191,7 +123,7 @@ int main(void) {
   for (int i = 0; i < num_threads; i++) {
     assert(pthread_join(threads[i], NULL) == 0);
   }
-  assert(protected_counter == (int)(NUM_WAITERS + thief_count + 2));
+  assert(protected_counter == (int)(NUM_WAITERS + thief_count));
   printf("done\n");
 #else
   for (int i = 0; i < num_threads; i++) {

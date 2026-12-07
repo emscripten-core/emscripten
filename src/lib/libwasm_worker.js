@@ -326,6 +326,9 @@ if (ENVIRONMENT_IS_WASM_WORKER
   },
 
   emscripten_lock_async_acquire: (lock, asyncWaitFinished, userData, maxWaitMilliseconds) => {
+    // Only use CAS(UNLOCKED -> LOCKED) on the first attempt. Once contended,
+    // retries must acquire in EM_LOCK_CONTENDED state so release() still
+    // notifies any remaining waiters.
     var contended;
     asyncAcquire(lock, asyncWaitFinished, userData, maxWaitMilliseconds, (offset, finish) => {
       if (!contended) {
