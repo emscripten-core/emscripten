@@ -227,6 +227,16 @@ var NodeSockFSLibrary = {
       }
       return nodeSockHelpers.pipeModule;
     },
+    // The name node knows an AF_UNIX pathname by. On a Windows host node
+    // implements local sockets with named pipes, which exist only under
+    // \\?\pipe\ (binding any other path fails with EACCES), so the absolute
+    // form of the path is used as a name in that namespace.
+#if NODERAWFS
+    pipePath(path) {
+      if (process.platform !== 'win32' || /^\\\\[?.]\\pipe\\/i.test(path)) return path;
+      return '\\\\?\\pipe\\' + nodePath.resolve(path);
+    },
+#endif
     // Synchronously bind an AF_UNIX stream socket to a filesystem path,
     // reserving the entry (EADDRINUSE if already in use) exactly when POSIX
     // bind() would, and record the path. sock.bound is the resulting bound
@@ -234,11 +244,12 @@ var NodeSockFSLibrary = {
     // listen() (server.listen). node reports no name back for a pipe, so the
     // path we store here is authoritative for getsockname().
     bindPipe(sock, path) {
+      var name = nodeSockHelpers.pipePath(path);
       if (nodeSockHelpers.useBoundPipe()) {
         // The constructor binds synchronously and throws a conflict
         // (EADDRINUSE etc.) right here, matching POSIX bind().
         try {
-          var bh = new (nodeSockHelpers.getNet().BoundSocket)({ path });
+          var bh = new (nodeSockHelpers.getNet().BoundSocket)({ path: name });
         }
         catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }
         sock.bound = bh;
@@ -247,7 +258,7 @@ var NodeSockFSLibrary = {
       }
       var pipe = nodeSockHelpers.getPipe();
       var handle = new pipe.Pipe(pipe.constants.SERVER);
-      var code = handle.bind(path);
+      var code = handle.bind(name);
       if (code) {
         try { handle.close(); } catch (e) {}
         throw new FS.ErrnoError(nodeSockHelpers.codeToErrno(code));
@@ -404,6 +415,9 @@ var NodeSockFSLibrary = {
       // Once bound the kernel decides, and the map just follows it.
       if (sock.udpBound) {
         var err = nodeSockHelpers.udpMembership(sock, group, iface, add);
+        // Windows refuses a join the socket already holds with EINVAL, where
+        // POSIX says EADDRINUSE.
+        if (err === EINVAL && add && m.has(key)) err = EADDRINUSE;
         if (err) return err;
       } else if (add ? m.has(key) : !m.has(key)) {
         return add ? EADDRINUSE : EADDRNOTAVAIL;
@@ -690,7 +704,7 @@ var NodeSockFSLibrary = {
         // ECONNREFUSED, both through wireConnection's 'error' handler and the
         // same SO_ERROR/poll seam as TCP.
         nodeSockHelpers.wireConnection(sock, uconn);
-        uconn.connect({ path: addr });
+        uconn.connect({ path: nodeSockHelpers.pipePath(addr) });
         nodeSockHelpers.connectInProgress(sock);
         return;
       }
@@ -802,7 +816,18 @@ var NodeSockFSLibrary = {
       });
       // listen on the already-bound handle: accept would-blocks until a
       // connection arrives, surfaced through poll/accept.
-      server.listen(sock.bound, backlog || 511);
+      if (isUnix && !nodeSockHelpers.useBoundPipe()) {
+        // server.listen() takes over a raw pipe_wrap handle through its fd,
+        // wrapping it in a second Pipe and leaving the original handle
+        // unclosed (and a Windows named pipe has no fd at all). Hand the
+        // server the bound handle directly and start listening the way
+        // server.listen() itself does, which is also how it adopts a tcp_wrap
+        // handle as-is.
+        server._handle = sock.bound;
+        server._listen2(null, -1, -1, backlog || 511);
+      } else {
+        server.listen(sock.bound, backlog || 511);
+      }
     },
     accept(listensock) {
       if (!listensock.server) throw new FS.ErrnoError(EINVAL);
