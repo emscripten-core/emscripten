@@ -21,6 +21,7 @@ if __name__ == '__main__':
 import clang_native
 import common
 from common import (
+  CLANG_CC,
   CLANG_CXX,
   EMAR,
   EMBUILDER,
@@ -228,6 +229,26 @@ def requires_x64_cpu(func):
     return func(self, *args, **kwargs)
 
   return decorated
+
+
+@utils.memoize
+def host_cpu_supports(feature):
+  write_file('cpu_probe.c', f'int main() {{ return !__builtin_cpu_supports("{feature}"); }}')
+  utils.run_process([CLANG_CC, 'cpu_probe.c', '-o', 'cpu_probe'] + clang_native.get_clang_native_args())
+  return utils.run_process(['./cpu_probe'], check=False).returncode == 0
+
+
+def requires_cpu_feature(feature):
+  def decorator(func):
+    @wraps(func)
+    def decorated(self, *args, **kwargs):
+      if not host_cpu_supports(feature):
+        if utils.get_env_bool('EMTEST_AUTOSKIP'):
+          self.skipTest(f'This test requires a host CPU with {feature.upper()} support')
+        self.fail(f'This test requires a host CPU with {feature.upper()} support. Use EMTEST_AUTOSKIP=1 to skip')
+      return func(self, *args, **kwargs)
+    return decorated
+  return decorator
 
 
 def with_dylink_reversed(func):
@@ -6987,6 +7008,7 @@ void* operator new(size_t size) {
   @wasm_simd
   @requires_native_clang
   @requires_x64_cpu
+  @requires_cpu_feature('avx2')
   @is_slow_test
   @no_asan('local count too large')
   @no_ubsan('local count too large')
@@ -7017,6 +7039,7 @@ void* operator new(size_t size) {
   @wasm_relaxed_simd
   @requires_native_clang
   @requires_x64_cpu
+  @requires_cpu_feature('fma')
   @is_slow_test
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_fma_relaxed(self):
