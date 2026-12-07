@@ -22,10 +22,15 @@ void emscripten_lock_init(emscripten_lock_t *lock) {
 bool emscripten_lock_wait_acquire(emscripten_lock_t *lock, int64_t maxWaitNanoseconds) {
   uint32_t val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
   if (val == EM_LOCK_UNLOCKED) return true;
+  if (maxWaitNanoseconds <= 0) return false;
+  if (val != EM_LOCK_CONTENDED) {
+    val = emscripten_atomic_exchange_u32((void*)lock, EM_LOCK_CONTENDED);
+    if (val == EM_LOCK_UNLOCKED) return true;
+  }
   int64_t waitEnd = (int64_t)(emscripten_performance_now() * 1e6) + maxWaitNanoseconds;
   while (maxWaitNanoseconds > 0) {
-    emscripten_atomic_wait_u32((void*)lock, val, maxWaitNanoseconds);
-    val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
+    emscripten_atomic_wait_u32((void*)lock, EM_LOCK_CONTENDED, maxWaitNanoseconds);
+    val = emscripten_atomic_exchange_u32((void*)lock, EM_LOCK_CONTENDED);
     if (val == EM_LOCK_UNLOCKED) return true;
     maxWaitNanoseconds = waitEnd - (int64_t)(emscripten_performance_now() * 1e6);
   }
@@ -33,13 +38,15 @@ bool emscripten_lock_wait_acquire(emscripten_lock_t *lock, int64_t maxWaitNanose
 }
 
 void emscripten_lock_waitinf_acquire(emscripten_lock_t *lock) {
-  uint32_t val;
-  do {
-    val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
-    if (val != EM_LOCK_UNLOCKED) {
-      emscripten_atomic_wait_u32((void*)lock, val, ATOMICS_WAIT_DURATION_INFINITE);
-    }
-  } while (val != EM_LOCK_UNLOCKED);
+  uint32_t val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
+  if (val == EM_LOCK_UNLOCKED) return;
+  if (val != EM_LOCK_CONTENDED) {
+    val = emscripten_atomic_exchange_u32((void*)lock, EM_LOCK_CONTENDED);
+  }
+  while (val != EM_LOCK_UNLOCKED) {
+    emscripten_atomic_wait_u32((void*)lock, EM_LOCK_CONTENDED, ATOMICS_WAIT_DURATION_INFINITE);
+    val = emscripten_atomic_exchange_u32((void*)lock, EM_LOCK_CONTENDED);
+  }
 }
 
 bool emscripten_lock_busyspin_wait_acquire(emscripten_lock_t *lock, double maxWaitMilliseconds) {
@@ -71,8 +78,10 @@ bool emscripten_lock_try_acquire(emscripten_lock_t *lock) {
 }
 
 void emscripten_lock_release(emscripten_lock_t *lock) {
-  emscripten_atomic_store_u32((void*)lock, EM_LOCK_UNLOCKED);
-  emscripten_atomic_notify((void*)lock, 1);
+  // Skip atomic.notify when the lock was uncontended.
+  if (emscripten_atomic_exchange_u32((void*)lock, EM_LOCK_UNLOCKED) == EM_LOCK_CONTENDED) {
+    emscripten_atomic_notify((void*)lock, 1);
+  }
 }
 
 void emscripten_semaphore_init(emscripten_semaphore_t *sem, int num) {
