@@ -21,12 +21,14 @@ root_dir = os.path.dirname(os.path.dirname(script_dir))
 
 sys.path.insert(0, root_dir)
 
+from tools.settings import settings
 from tools.settings_metadata import (
   COMPILE_ONLY_SETTINGS,
   COMPILE_TIME_SETTINGS,
   DEPRECATED_SETTINGS,
   EXPERIMENTAL_SETTINGS,
   LEGACY_SETTINGS,
+  MEM_SIZE_SETTINGS,
 )
 from tools.utils import path_from_root, read_file, safe_ensure_dirs
 
@@ -76,7 +78,27 @@ for backwards compatibility with older versions:
 output_file = path_from_root('site/source/docs/tools_reference/settings_reference.rst')
 
 
-def write_setting(f, setting_name, setting_default, comment):
+def format_mem_size(value: int) -> str:
+  # Keep small byte values like 1024 (GLOBAL_BASE) unscaled.
+  if value > 1024:
+    for suffix, unit in (('tb', 1024 ** 4), ('gb', 1024 ** 3), ('mb', 1024 ** 2), ('kb', 1024)):
+      if value % unit == 0:
+        return f'{value // unit}{suffix}'
+  return str(value)
+
+
+def format_default(setting_name: str) -> str:
+  value = settings.defaults[setting_name]
+  if setting_name in MEM_SIZE_SETTINGS:
+    return format_mem_size(value)
+  if isinstance(value, bool):
+    return 'true' if value else 'false'
+  if isinstance(value, list):
+    return f'[{",".join(value)}]'
+  return repr(value)
+
+
+def write_setting(f, setting_name, comment):
   # Convert markdown backticks to rst double backticks
   f.write('\n.. _' + setting_name.lower() + ':\n')
   f.write('\n' + setting_name + '\n')
@@ -91,19 +113,15 @@ def write_setting(f, setting_name, setting_default, comment):
     f.write('\n.. note:: This is an experimental setting\n')
   if setting_name in DEPRECATED_SETTINGS:
     f.write('\n.. note:: This setting is deprecated\n')
-  # TODO: Properly handle multi-line values, like for INCOMING_MODULE_JS_API,
-  #       which is [, newline, and then lines of content. For now print a
-  #       placeholder.
-  if setting_default == '[':
-    setting_default = '(multi-line value, see settings.js)'
-  f.write('\nDefault value: ' + setting_default + '\n')
+  f.write('\nDefault value: ' + format_default(setting_name) + '\n')
 
 
 def write_file(f):
   f.write(header)
 
   current_comment = []
-  for line in read_file(path_from_root('src/settings.js')).splitlines():
+  lines = iter(read_file(path_from_root('src/settings.js')).splitlines())
+  for line in lines:
     if not line:
       current_comment = []
     if line.startswith('//'):
@@ -113,12 +131,11 @@ def write_file(f):
         line = line[1:]
       current_comment.append(line)
     elif line.startswith('var'):
-      # Format:
-      #   var NAME = DEFAULT;
-      # Split it and strip the final ';'.
-      _, setting_name, _, setting_default = line.strip(';').split(None, 3)
+      setting_name = line.split()[1]
+      while not line.rstrip().endswith(';'):
+        line = next(lines)
       comment = '\n'.join(current_comment).strip()
-      write_setting(f, setting_name, setting_default, comment)
+      write_setting(f, setting_name, comment)
       current_comment = []
 
   f.write(deprecated_header)
