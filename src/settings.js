@@ -4,31 +4,8 @@
 //
 //   emcc -sOPTION1=VALUE1 -sOPTION2=ITEM1,ITEM2 [..other stuff..]
 //
-// For convenience and readability ``-sOPTION`` expands to ``-sOPTION=1``
-// and ``-sNO_OPTION`` expands to ``-sOPTION=0`` (assuming OPTION is a valid
-// option).
-//
-// See https://github.com/emscripten-core/emscripten/wiki/Code-Generation-Modes/
-//
-// Note that the values here are the defaults which can be affected either
-// directly via ``-s`` flags or indirectly via other options (e.g. -O1,2,3)
-//
-// These flags should only have an effect when compiling to JS, so there
-// should not be a need to have them when just compiling source to
-// bitcode. However, there will also be no harm either, so it is ok to.
-//
 // Settings in this file can be directly set from the command line.  Internal
 // settings that are not part of the user ABI live in the settings_internal.js.
-//
-// In general it is best to pass the same arguments at both compile and link
-// time, as whether wasm object files are used or not affects when codegen
-// happens (without wasm object files, codegen is done entirely during
-// link; otherwise, it is during compile). Flags affecting codegen must
-// be passed when codegen happens, so to let a build easily switch when codegen
-// happens (LTO vs normal), pass the flags at both times.
-//
-
-// Tuning
 
 // Whether we should add runtime assertions. This affects both JS and how
 // system libraries are built.
@@ -825,7 +802,6 @@ var JSPI = 0;
 //
 // By default this includes ``main``.
 var JSPI_EXPORTS = [];
-
 
 // A list of imported module functions that will potentially do asynchronous
 // work. The imported function should return a ``Promise`` when doing
