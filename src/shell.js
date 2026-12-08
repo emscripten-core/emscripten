@@ -53,7 +53,7 @@ if (ENVIRONMENT_IS_AUDIO_WORKLET) ENVIRONMENT_IS_WASM_WORKER = true;
 #endif
 
 // Determine the runtime environment we are in. You can customize this by
-// setting the ENVIRONMENT setting at compile time (see settings.js).
+// setting the ENVIRONMENT setting at compile time.
 
 #if ENVIRONMENT.length == 1 && !ASSERTIONS
 const ENVIRONMENT_IS_WEB = {{{ ENVIRONMENT[0] === 'web' }}};
