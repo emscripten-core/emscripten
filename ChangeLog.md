@@ -18,8 +18,23 @@ to browse the changes between the tags.
 
 See docs/process.md for more on how version tagging works.
 
-7.0.2 (in development)
+7.0.5 (in development)
 ----------------------
+
+7.0.4 - 12/08/26
+----------------
+- This release is made to replace 7.0.2 and 7.0.3 which were effected by
+  an erroneous Binaryen version warning.
+
+7.0.3 - 12/08/26
+----------------
+- *Note*: This release prints a warning about a Binaryen version mismatch.
+  This warning can safely be ignored but we recommend using 7.0.4 instead.
+
+7.0.2 - 12/04/26
+----------------
+- *Note*: This release prints a warning about a Binaryen version mismatch.
+  This warning can safely be ignored but we recommend using 7.0.4 instead.
 - Removed built-in SCons support (`emscons` and `tools/scons`), which was
   deprecated in 6.0.11 (#27848). Projects using SCons with Emscripten can
   configure `CC`, `CXX`, `AR`, and `RANLIB` directly to use `emcc`, `em++`,

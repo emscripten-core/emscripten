@@ -113,7 +113,7 @@ The following functions are currently not implemented:
 EGL extensions
 --------------
 
-Currently, Emscripten does not implement any extensions in the `EGL Extension Registry <http://www.khronos.org/registry/egl/>`_.
+Currently, Emscripten does not implement any extensions in the `EGL Extension Registry <https://registry.khronos.org/egl/>`_.
 
 EGL-related bugs and todos
 ---------------------------

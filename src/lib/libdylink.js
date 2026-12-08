@@ -73,6 +73,17 @@ var LibraryDylink = {
     return true;
   },
 
+  // Asyncify wraps exports, and we need to look through those wrappers.
+  $unwrapAsyncifyExport__internal: true,
+  $unwrapAsyncifyExport: (func) => {
+#if ASYNCIFY
+    if (func.orig) {
+      return func.orig;
+    }
+#endif
+    return func;
+  },
+
   // Dynamic version of shared.py:make_invoke.  This is needed for invokes
   // that originate from side modules since these are not known at JS
   // generation time.
@@ -109,11 +120,23 @@ var LibraryDylink = {
   $resolveGlobalSymbol__internal: true,
   $resolveGlobalSymbol: (symName, direct = false) => {
     var sym;
+#if EMULATE_FUNCTION_POINTER_CASTS || !WASM_BIGINT
+    if (direct) {
+      var baseName = symName;
 #if !WASM_BIGINT
-    // First look for the orig$ symbol which is the symbol without i64
-    // legalization performed.
-    if (direct && ('orig$' + symName in wasmImports)) {
-      symName = 'orig$' + symName;
+      // Look for the orig$ symbol which is the symbol without i64
+      // legalization performed.
+      if ('orig$' + baseName in wasmImports) {
+        symName = 'orig$' + baseName;
+      }
+#endif
+#if EMULATE_FUNCTION_POINTER_CASTS
+      // When populating table slots (GOT.func), prefer the fpcast$ thunk
+      // export which has the fixed (i64 x 16) -> i64 indirect call ABI.
+      if ('fpcast$' + baseName in wasmImports) {
+        symName = 'fpcast$' + baseName;
+      }
+#endif
     }
 #endif
     if (isSymbolDefined(symName)) {
@@ -152,6 +175,38 @@ var LibraryDylink = {
   $unresolvedSymbols__internal: true,
   $unresolvedSymbols: 'new Set()',
 
+  $exportToAddress__internal: true,
+  $exportToAddress: (value) => {
+    if (typeof value === 'function') {
+      return {{{ to64('addFunctionInternal(value)') }}};
+    }
+    return value.value;
+  },
+
+  $isGOTEntryDefined__internal: true,
+  $isGOTEntryDefined: (symName) => {
+    var entry = GOT[symName];
+    return entry && entry.value != UNDEFINED_ADDR;
+  },
+
+  // Returns the GOT entry for `symName`, creating it if needed.
+  $getGOTEntry__internal: true,
+  $getGOTEntry: (symName) => {
+    var entry = GOT[symName];
+    if (!entry) {
+#if DYLINK_DEBUG == 2
+      dbg(`new GOT entry: ${symName}`);
+#endif
+      entry = GOT[symName] = new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true}, UNDEFINED_ADDR);
+    }
+    return entry;
+  },
+
+  $setGOTEntry__internal: true,
+  $setGOTEntry: (symName, addr) => {
+    getGOTEntry(symName).value = addr;
+  },
+
   // Proxy handler used for GOT.mem and GOT.func imports.  Each of these
   // imports is fulfilled dynamically via the `get` method of this proxy
   // handler.  We abuse the `target` of the Proxy in order to pass the set of
@@ -159,12 +214,8 @@ var LibraryDylink = {
   $GOTHandler__internal: true,
   $GOTHandler: {
     get(weakImports, symName) {
-      var rtn = GOT[symName];
-      if (!rtn) {
-#if DYLINK_DEBUG == 2
-        dbg(`new GOT entry: ${symName}`);
-#endif
-        rtn = GOT[symName] = new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true}, UNDEFINED_ADDR);
+      var rtn = getGOTEntry(symName);
+      if (rtn.value == UNDEFINED_ADDR) {
         unresolvedSymbols.add(symName);
       }
       if (!weakImports.has(symName)) {
@@ -212,6 +263,40 @@ var LibraryDylink = {
     ;
   },
 
+#if PTHREADS
+  // Called once the main module is instantiated, before updateGOT.  Unless
+  // functionsInTableMap is created up front like this, the first call to
+  // getFunctionAddress walks the whole table, creating a JS function object
+  // for every entry, which every worker would then keep for its lifetime.
+  // The dynamic linker only looks up the main module's exported functions, so
+  // the main thread records their table slots and workers start
+  // functionsInTableMap with just those.  Side modules add their own slots
+  // when they are loaded.
+  // As a consequence, addFunction in a worker on a main-module function that
+  // is in the table but not exported gives it a new slot (ASSERTIONS=2 reports
+  // this).
+  $initFunctionsInTableMap__internal: true,
+  $initFunctionsInTableMap: (exports) => {
+    if (!ENVIRONMENT_IS_PTHREAD) {
+      mainModuleExportSlots = [];
+      for (var value of Object.values(exports)) {
+        var addr = typeof value == 'function' && getFunctionAddress(value);
+        if (addr) {
+          mainModuleExportSlots.push(addr);
+        }
+      }
+    } else {
+#if ASSERTIONS
+      assert(mainModuleExportSlots);
+#endif
+      functionsInTableMap = new WeakMap();
+      for (var slot of mainModuleExportSlots) {
+        functionsInTableMap.set(getWasmTableEntry(slot), slot);
+      }
+    }
+  },
+#endif
+
   $updateGOT__internal: true,
   $updateGOT__docs: '/** @param {boolean=} replace */',
   $updateGOT: (exports, replace) => {
@@ -219,29 +304,38 @@ var LibraryDylink = {
     dbg(`updateGOT: adding ${Object.keys(exports).length} symbols`);
 #endif
     for (var symName in exports) {
+      var exportName = symName;
+#if EMULATE_FUNCTION_POINTER_CASTS
+      if (symName.startsWith('fpcast$')) {
+        symName = symName.slice(7); // 'fpcast$'.length
+      } else if (('fpcast$' + symName.replace(/^orig\$/, '')) in exports) {
+        // Prefer the fpcast$ thunk for function exports; skip raw/orig$ entries
+        // so we don't allocate extra table slots for unwrapped exports.
+        continue;
+      }
+#endif
       if (isInternalSym(symName)) {
         continue;
       }
 
-      var value = exports[symName];
+      var shouldReplace = replace;
+      var value = exports[exportName];
 #if !WASM_BIGINT
       if (symName.startsWith('orig$')) {
-        symName = symName.split('$')[1];
-        replace = true;
+        symName = symName.slice(5); // 'orig$'.length
+        // `orig$` exports are the non-legalized wasm functions needed in the
+        // table for indirect calls. Always replace any existing GOT entry so
+        // it takes precedence over the legalized export (which may appear
+        // earlier in `exports`).
+        shouldReplace = true;
       }
 #endif
 
-      var existingEntry = GOT[symName] && GOT[symName].value != UNDEFINED_ADDR;
-      if (replace || !existingEntry) {
+      if (shouldReplace || !isGOTEntryDefined(symName)) {
 #if DYLINK_DEBUG == 2
         dbg(`updateGOT: before: ${symName} : ${GOT[symName]?.value}`);
 #endif
-        var newValue;
-        if (typeof value === 'function') {
-          newValue = {{{ to64('addFunctionInternal(value)') }}};
-        } else if (typeof value.value === POINTER_JS_TYPE) {
-          newValue = value;
-        } else {
+        if (typeof value !== 'function' && typeof value.value !== POINTER_JS_TYPE) {
           // The GOT can only contain addresses (i.e data addresses or function
           // addresses so we currently ignore other types export here.
 #if DYLINK_DEBUG
@@ -249,11 +343,11 @@ var LibraryDylink = {
 #endif
           continue;
         }
+        var newValue = exportToAddress(value);
 #if DYLINK_DEBUG == 2
         dbg(`updateGOT:  after: ${symName} : ${newValue} (${value})`);
 #endif
-        GOT[symName] ??= new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true});
-        GOT[symName].value = newValue;
+        setGOTEntry(symName, newValue);
       }
 #if DYLINK_DEBUG
       else if (GOT[symName].value != value) {
@@ -327,7 +421,6 @@ var LibraryDylink = {
           dbg('ignoring undefined weak symbol:', symName);
 #endif
           entry.value = {{{ to64(0) }}};
-          unresolvedSymbols.delete(symName);
           continue;
         }
 #if ASSERTIONS
@@ -350,8 +443,8 @@ var LibraryDylink = {
           throw new Error(`bad export type for '${symName}': ${typeof value} (${value})`);
         }
       }
-      unresolvedSymbols.delete(symName);
     }
+    unresolvedSymbols.clear();
 #if DYLINK_DEBUG
     dbg('done reportUndefinedSymbols');
 #endif
@@ -819,12 +912,7 @@ var LibraryDylink = {
         if (prop in wasmImports && !wasmImports[prop].stub) {
           // No stub needed, symbol already exists in symbol table
           var res = wasmImports[prop];
-#if ASYNCIFY
-          // Asyncify wraps exports, and we need to look through those wrappers.
-          if (res.orig) {
-            res = res.orig;
-          }
-#endif
+          res = unwrapAsyncifyExport(res);
           return res;
         }
         // Return a stub function that will resolve the symbol
@@ -1336,6 +1424,12 @@ var LibraryDylink = {
       exportName = origSym;
     }
 #endif
+#if EMULATE_FUNCTION_POINTER_CASTS
+    var fpcastSym = 'fpcast$' + symbol;
+    if (lib.exports[fpcastSym]) {
+      exportName = fpcastSym;
+    }
+#endif
     var result = lib.exports[exportName];
 
     if (typeof result === 'function') {
@@ -1343,12 +1437,7 @@ var LibraryDylink = {
       dbg(`dlsym_js: ${symbol} getting table slot for: ${result}`);
 #endif
 
-#if ASYNCIFY
-      // Asyncify wraps exports, and we need to look through those wrappers.
-      if (result.orig) {
-        result = result.orig;
-      }
-#endif
+      result = unwrapAsyncifyExport(result);
       var addr = getFunctionAddress(result);
       if (addr) {
 #if DYLINK_DEBUG

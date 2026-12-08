@@ -89,7 +89,6 @@ from decorators import (
   is_slow_test,
   no_bun,
   no_deno,
-  no_mac,
   no_windows,
   only_windows,
   parameterize,
@@ -242,10 +241,10 @@ def requires_tool(tool, env_name=None):
         env_var = f'EMTEST_SKIP_{env_name}'
       else:
         env_var = f'EMTEST_SKIP_{tool.upper()}'
+      if utils.get_env_bool(env_var):
+        self.skipTest(f'test requires {tool} and {env_var} is set')
       if not shutil.which(tool):
-        if utils.get_env_bool(env_var):
-          self.skipTest(f'test requires {tool} and {env_var} is set')
-        elif utils.get_env_bool('EMTEST_AUTOSKIP'):
+        if utils.get_env_bool('EMTEST_AUTOSKIP'):
           self.skipTest(f'test requires {tool} (missing in PATH) and EMTEST_AUTOSKIP is set')
         else:
           self.fail(f'{tool} required to run this test.  Use {env_var} to skip')
@@ -276,11 +275,13 @@ def requires_pkg_config(func):
 
   @wraps(func)
   def decorated(self, *args, **kwargs):
+    if utils.get_env_bool('EMTEST_SKIP_PKG_CONFIG'):
+      self.skipTest('test requires pkg-config and EMTEST_SKIP_PKG_CONFIG is set')
     if not shutil.which('pkg-config'):
-      if os.getenv('EMTEST_SKIP_PKG_CONFIG') == '1' or os.getenv('EMTEST_AUTOSKIP') == '1':
-        self.skipTest('test requires pkg-config and EMTEST_SKIP_PKG_CONFIG or EMTEST_AUTOSKIP is set')
+      if utils.get_env_bool('EMTEST_AUTOSKIP'):
+        self.skipTest('test requires pkg-config (missing in PATH) and EMTEST_AUTOSKIP is set')
       else:
-        self.fail('pkg-config is required to run this test')
+        self.fail('pkg-config is required to run this test.  Use EMTEST_SKIP_PKG_CONFIG to skip')
     return func(self, *args, **kwargs)
 
   return decorated
@@ -1348,6 +1349,44 @@ f.close()
     self.assert_fail(cmd + ['-fsanitize=address'], 'error: --stack-first is not compatible with asan')
     self.assert_fail(cmd + ['-sGLOBAL_BASE=1024'], 'error: --stack-first is not compatible with -sGLOBAL_BASE')
 
+  @parameterized({
+    # In an unoptimized build the stack comes first, and the static data is
+    # placed right after it.
+    '': ([],),
+    'stack_size': (['-sSTACK_SIZE=1mb'],),
+    'no_stack_first': (['-Wl,--no-stack-first'],),
+    'user_global_base': (['-sGLOBAL_BASE=4096'],),
+    # In an optimized build the static data comes first.
+    'O2': (['-O2'],),
+    'O2_stack_first': (['-O2', '-Wl,--stack-first'],),
+  })
+  def test_global_base(self, args):
+    # Verify that the value of the GLOBAL_BASE setting, as seen by JS library
+    # code, is the address where the linker placed the static data.
+    create_file('lib.js', '''
+      addToLibrary({
+        get_global_base__sig: 'p',
+        get_global_base: () => {{{ GLOBAL_BASE }}},
+      });
+    ''')
+    create_file('main.c', r'''
+      #include <stdio.h>
+
+      extern char __global_base;
+
+      void* get_global_base(void);
+
+      int main() {
+        if (get_global_base() != (void*)&__global_base) {
+          printf("GLOBAL_BASE is %p, but __global_base is %p\n", get_global_base(), (void*)&__global_base);
+          return 1;
+        }
+        puts("ok");
+        return 0;
+      }
+    ''')
+    self.do_runf('main.c', 'ok\n', cflags=['--js-library=lib.js'] + args)
+
   def test_side_module_global_base(self):
     expected = 'emcc: error: GLOBAL_BASE is not compatible with SIDE_MODULE'
     self.assert_fail([EMCC, test_file('hello_world.c'), '-Werror', '-sGLOBAL_BASE=1024', '-sSIDE_MODULE'], expected)
@@ -2366,7 +2405,6 @@ Module['postRun'] = () => {
       side = 'main.cpp'
       main = 'side.cpp'
     else:
-      self.skipTest('https://reviews.llvm.org/D128515')
       side = 'side.cpp'
       main = 'main.cpp'
     self.run_process([
@@ -3625,6 +3663,19 @@ More info: https://emscripten.org
 
   def test_embind_return_value_policy(self):
     self.do_runf('embind/test_return_value_policy.cpp', cflags=['-lembind'])
+
+  @parameterized({
+    'function': ('FUNCTION',),
+    'method': ('METHOD',),
+    'class_function': ('CLASS_FUNCTION',),
+    'getter': ('GETTER',),
+    'getter_setter': ('GETTER_SETTER',),
+    'functor_getter': ('FUNCTOR_GETTER',),
+    'smart_ptr': ('SMART_PTR',),
+  })
+  def test_embind_return_value_policy_reference_by_value(self, variant):
+    self.assert_fail([EMXX, '-c', test_file('embind/test_return_value_policy_reference_by_value.cpp'), '-DTEST_' + variant],
+                     'return_value_policy::reference cannot be used when returning by value')
 
   @parameterized({
     '': (),
@@ -5314,10 +5365,11 @@ int main() {
     ''')
     self.do_runf('src.c', 'read: 0\nfile size is 104\n')
 
-  @no_mac("TODO: investigate different Node FS semantics on Mac")
   @no_windows("TODO: investigate different Node FS semantics on Windows")
   @with_all_fs
   def test_unlink(self):
+    if MACOS and self.get_setting('WASMFS') and ('-DNODEFS' in self.cflags or '-DNODERAWFS' in self.cflags):
+      self.skipTest('TODO: wasmfs+nodefs/noderawfs unlink fails on macOS (test_unlink.cpp:45)')
     self.do_other_test('test_unlink.cpp')
 
   @crossplatform
@@ -5756,8 +5808,6 @@ __EMSCRIPTEN_MAJOR__ __EMSCRIPTEN_MINOR__ __EMSCRIPTEN_TINY__ EMSCRIPTEN_KEEPALI
 
   @crossplatform
   def test_strftime_zZ(self):
-    if MACOS:
-      self.skipTest('setting LC_ALL is not compatible with macOS python')
 
     tz_lang_infos = [
       {'env': {'LC_ALL': 'en_GB', 'TZ': 'Europe/London'}, 'expected_utc': 'UTC+0100'},
@@ -6393,9 +6443,8 @@ int main(void) {
   @crossplatform
   @requires_pthreads
   @flaky('https://github.com/emscripten-core/emscripten/issues/19683')
-  # The flakiness of this test is very high on macOS, and deno so just disable it
+  # The flakiness of this test is very high on deno so just disable it
   # completely in these cases.
-  @no_mac('https://github.com/emscripten-core/emscripten/issues/19683')
   @no_deno('https://github.com/emscripten-core/emscripten/issues/19683')
   def test_pthread_print_override_modularize(self):
     self.set_setting('EXPORT_NAME', 'Test')
@@ -6422,7 +6471,7 @@ int main(void) {
       main();
     ''')
 
-    self.emcc('main.c', ['-o' 'test.js'])
+    self.emcc('main.c', ['-o', 'test.js'])
     output = self.run_js('main.js')
     self.assertNotContained('Hello, world!', output)
     self.assertContained('Hello, earth!', output)
@@ -7830,13 +7879,21 @@ addToLibrary({
     self.node_args += ['--permission', '--allow-fs-read=*', '--allow-fs-write=*']
     self.do_runf('fs/test_nodefs_nofollow.c', 'done\n', cflags=['-lnodefs.js'])
 
-  @with_env_modify({'EMCC_LOGGING': '0'})  # this test assumes no emcc output
-  def test_no_warnings(self):
+  def test_no_output_in_normal_build(self):
+    # use a command that exercises more things, to increase the chance of
+    # warnings and other messages
+    cmd = [EMXX, test_file('hello_libcxx.cpp'), '-Oz']
+
     # build once before to make sure system libs etc. exist
-    self.run_process([EMXX, test_file('hello_libcxx.cpp')])
-    # check that there is nothing in stderr for a regular compile
-    err = self.run_process([EMXX, test_file('hello_libcxx.cpp')], stderr=PIPE).stderr
-    self.assertEqual(err, '')
+    self.run_process(cmd)
+
+    # check that there is nothing in the output for a regular compile (we have
+    # other tests that run with -Werror, but this test also verifies that there
+    # is absolutely nothing in stderr, normally - not warnings nor anything
+    # else)
+    proc = self.run_process(cmd, stdout=PIPE, stderr=PIPE)
+    self.assertEqual(proc.stdout, '')
+    self.assertEqual(proc.stderr, '')
 
   @crossplatform
   def test_dlmalloc_modes(self):
@@ -10589,11 +10646,17 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
     self.assertIn(b'somewhere.com/hosted.wasm', read_binary('a.out.wasm'))
 
   @crossplatform
-  def test_dwarf_system_lib(self):
+  @parameterized({
+    '': ('1',),
+    'no_batch': ('0',),
+  })
+  def test_dwarf_system_lib(self, batch_build):
     if config.FROZEN_CACHE:
       self.skipTest("test doesn't work with frozen cache")
-    self.run_process([EMBUILDER, 'build', 'libemmalloc', '--force'])
-    libc = os.path.join(config.CACHE, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
+    cache_dir = os.path.abspath('cache')
+    with env_modify({'EMCC_BATCH_BUILD': batch_build, 'EM_CACHE': cache_dir}):
+      self.run_process([EMBUILDER, 'build', 'libemmalloc'])
+    libc = os.path.join(cache_dir, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
     self.assertExists(libc)
 
     dwdump = self.run_process(
@@ -10765,6 +10828,22 @@ T3:(else) ASSERTIONS >= 2
 T4:ASSERTIONS > 1
 T5:ASSERTIONS
 T6:(else) !ASSERTIONS""", output)
+
+  def test_html_preprocess_minimal_runtime(self):
+    # With MINIMAL_RUNTIME it is a temporary copy of the shell file that gets
+    # preprocessed.  Verify that `<style>` blocks are left alone there too.
+    create_file('shell.html', '''\
+<style>
+#foo {}
+</style>
+#if MINIMAL_RUNTIME
+minimal
+#endif
+{{{ DOWNLOAD_JS_AND_WASM_FILES }}}
+''')
+    self.run_process([EMCC, test_file('hello_world.c'), '-o', 'out.html', '-sMINIMAL_RUNTIME', '--shell-file', 'shell.html'])
+    output = read_file('out.html')
+    self.assertContained('<style>\n#foo {}\n</style>\nminimal\n', output)
 
   def test_shell_file_unused(self):
     create_file('foo.html', '')
@@ -12912,6 +12991,19 @@ exec "$@"
     self.assertContained('wrapping compiler call: ', stdout)
     self.assertExists('test_hello_world.o')
 
+  @no_windows('relies on a shell script')
+  @with_env_modify({'EM_COMPILER_WRAPPER': './wrapper.sh', 'EM_FORCE_RESPONSE_FILES': '1'})
+  def test_compiler_wrapper_response_file(self):
+    create_file('wrapper.sh', '''\
+#!/bin/sh
+echo "wrapping compiler call: $@"
+exec "$@"
+    ''')
+    make_executable('wrapper.sh')
+    stdout = self.run_process([EMCC, '-c', test_file('core/test_hello_world.c')], stdout=PIPE).stdout
+    self.assertContained(f'wrapping compiler call: {CLANG_CC} @', stdout)
+    self.assertExists('test_hello_world.o')
+
   @requires_tool('ccache')
   @with_env_modify({'EM_COMPILER_WRAPPER': 'ccache'})
   def test_compiler_wrapper_ccache(self):
@@ -13395,6 +13487,30 @@ exec "$@"
 
     self.run_process(building.get_command_with_possible_response_file([EMCC, 'main.c'] + files))
     self.assertContained(str(count * (count - 1) // 2), self.run_js('a.out.js'))
+
+  @crossplatform
+  @parameterized({
+    '': ([],),
+    'compile_only': (['-c'],),
+  })
+  def test_windows_long_compile_response_file(self, cflags):
+    # Ensure emcc forwards long command lines to clang via a response file
+    # (exceeding Windows' 32767-char CreateProcess limit) and cleans up temp
+    # response files afterwards on all platforms.
+    flags = [f'-DDEFINE_{"A" * 60}_{i}=1' for i in range(500)]
+    assert sum(len(f) for f in flags) > 32767
+    create_file('main.c', f'''
+      #ifndef DEFINE_{"A" * 60}_499
+      #error missing define
+      #endif
+      int main() {{ return 0; }}
+    ''')
+    create_file('compile.rsp', response_file.create_response_file_contents([*flags, *cflags, 'main.c']))
+    os.mkdir('tmpdir')
+    with env_modify({'EMCC_TEMP_DIR': os.path.abspath('tmpdir'), 'EMCC_VERBOSE': '1'}):
+      err = self.run_process([EMCC, '@compile.rsp'], stderr=PIPE).stderr
+    self.assertContained('.rsp.utf-8', err)
+    self.assertEqual(os.listdir('tmpdir'), [])
 
   @crossplatform
   def test_response_file(self):
@@ -14128,7 +14244,6 @@ void foo() {}
     self.do_runf_out_file('unistd/fstatfs.c', cflags=['-sASSERTIONS=2'])
 
   @no_windows("test is Linux-specific")
-  @no_mac("test is Linux-specific")
   @requires_node
   def test_unistd_close_noderawfs(self):
     self.set_setting('NODERAWFS')
@@ -14705,7 +14820,6 @@ int main() {
     ''')
     self.do_runf('test_em_js_deps.cpp')
 
-  @no_mac('https://github.com/emscripten-core/emscripten/issues/18175')
   @crossplatform
   def test_stack_overflow(self):
     self.set_setting('STACK_OVERFLOW_CHECK', 1)
@@ -16525,14 +16639,14 @@ console.log('OK');'''
     self.assertContained('emcc: warning: USE_PTHREADS is deprecated (prefer the standard -pthread flag). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
 
   def test_setting_sets_validity(self):
-    from tools.settings import (
+    from tools.settings import settings
+    from tools.settings_metadata import (
       COMPILE_ONLY_SETTINGS,
       COMPILE_TIME_SETTINGS,
       EXPERIMENTAL_SETTINGS,
       INTERNAL_SETTINGS,
       JS_ONLY_SETTINGS,
       MEM_SIZE_SETTINGS,
-      settings,
     )
     self.assertTrue(COMPILE_ONLY_SETTINGS <= COMPILE_TIME_SETTINGS)
     setting_names = (
@@ -16543,7 +16657,7 @@ console.log('OK');'''
       | set(EXPERIMENTAL_SETTINGS)
     )
     for name in setting_names:
-      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings.py does not exist in settings.js or settings_internal.js")
+      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings_metadata.py does not exist in settings.js or settings_internal.js")
 
   def test_cross_origin_storage(self):
     self.run_process([EMCC, test_file('hello_world.c'), '-sCROSS_ORIGIN_STORAGE', '-o', 'hello.js'])

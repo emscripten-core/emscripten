@@ -21,6 +21,7 @@ if __name__ == '__main__':
 import clang_native
 import common
 from common import (
+  CLANG_CC,
   CLANG_CXX,
   EMAR,
   EMBUILDER,
@@ -228,6 +229,26 @@ def requires_x64_cpu(func):
     return func(self, *args, **kwargs)
 
   return decorated
+
+
+@utils.memoize
+def host_cpu_supports(feature):
+  write_file('cpu_probe.c', f'int main() {{ return !__builtin_cpu_supports("{feature}"); }}')
+  utils.run_process([CLANG_CC, 'cpu_probe.c', '-o', 'cpu_probe'] + clang_native.get_clang_native_args())
+  return utils.run_process(['./cpu_probe'], check=False).returncode == 0
+
+
+def requires_cpu_feature(feature):
+  def decorator(func):
+    @wraps(func)
+    def decorated(self, *args, **kwargs):
+      if not host_cpu_supports(feature):
+        if utils.get_env_bool('EMTEST_AUTOSKIP'):
+          self.skipTest(f'This test requires a host CPU with {feature.upper()} support')
+        self.fail(f'This test requires a host CPU with {feature.upper()} support. Use EMTEST_AUTOSKIP=1 to skip')
+      return func(self, *args, **kwargs)
+    return decorated
+  return decorator
 
 
 def with_dylink_reversed(func):
@@ -1087,11 +1108,13 @@ class TestCoreBase(RunnerCore):
   def test_longjmp_exc(self):
     self.do_core_test('test_longjmp_exc.c', assert_returncode=NON_ZERO)
 
-  def test_longjmp_throw(self):
-    for disable_throw in (0, 1):
-      print(disable_throw)
-      self.set_setting('DISABLE_EXCEPTION_CATCHING', disable_throw)
-      self.do_core_test('test_longjmp_throw.cpp')
+  @parameterized({
+    '': (0,),
+    'no_catching': (1,),
+  })
+  def test_longjmp_throw(self, disable_catching):
+    self.set_setting('DISABLE_EXCEPTION_CATCHING', disable_catching)
+    self.do_core_test('test_longjmp_throw.cpp')
 
   @with_all_sjlj
   def test_longjmp_unwind(self):
@@ -2069,9 +2092,9 @@ int main(int argc, char **argv) {
 
   def test_em_js_address_taken(self):
     self.do_core_test('test_em_js_address_taken.c')
-    if self.check_dylink():
-      self.set_setting('MAIN_MODULE', 2)
-      self.do_core_test('test_em_js_address_taken.c')
+    self.check_dylink()
+    self.set_setting('MAIN_MODULE', 2)
+    self.do_core_test('test_em_js_address_taken.c')
 
   def test_runtime_stacksave(self):
     self.do_runf('core/test_runtime_stacksave.c', 'done\n')
@@ -2283,8 +2306,6 @@ int main(int argc, char **argv) {
 
   @no_wasm2js('massive switches can break js engines')
   def test_bigswitch(self):
-    if not self.is_optimizing():
-      self.skipTest('nodejs takes ~4GB to compile this if the wasm is not optimized, which OOMs')
     self.set_setting('USE_SDL')
     self.do_runf('core/test_bigswitch.c', '''34962: GL_ARRAY_BUFFER (0x8892)
 26214: what?
@@ -2315,8 +2336,6 @@ Success!''')
   @no_ubsan('local count too large for VMs')
   @no_wasm2js('extremely deep nesting, hits stack limit on some VMs')
   def test_indirectbr_many(self):
-    if not self.is_optimizing():
-      self.skipTest('nodejs takes ~1.8GB to compile this if the wasm is not optimized, which can cause OOM on the test runners')
     self.do_core_test('test_indirectbr_many.c')
 
   def test_pack(self):
@@ -2793,6 +2812,21 @@ The current type of b is: 9
   @no_sanitize('https://github.com/emscripten-core/emscripten/issues/26502')
   def test_emscripten_lock_busyspin_waitinf(self):
     self.do_runf('wasm_worker/lock_busyspin_waitinf_acquire.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_uncontended(self):
+    self.do_runf('wasm_worker/lock_uncontended.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_contention(self):
+    self.do_runf('wasm_worker/lock_contention.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_wait_acquire_contention(self):
+    self.do_runf('wasm_worker/lock_wait_acquire_contention.c', 'done\n', cflags=['-pthread'])
 
   @requires_pthreads
   @also_with_wasm_workers
@@ -4333,6 +4367,76 @@ caught outer int: 123
       header='typedef float (*floatfunc)(float);', force_c=True)
 
   @with_dylink_reversed
+  @parameterized({
+    '': (True,),
+    'nobigint': (False,),
+  })
+  def test_dylink_emulate_function_pointer_casts(self, bigint):
+    if not bigint:
+      if self.is_wasm64():
+        self.skipTest('WASM_BIGINT=0 is not compatible with wasm64')
+      self.set_setting('WASM_BIGINT', 0)
+      self.cflags.append('-Wno-deprecated')
+    self.set_setting('EMULATE_FUNCTION_POINTER_CASTS')
+    self.dylink_test(
+      main=r'''
+      #include <assert.h>
+      #include <dlfcn.h>
+      #include <emscripten.h>
+      #include <stdint.h>
+      #include <stdio.h>
+      #include "header.h"
+
+      void main_void_ii(int a, int b) { printf("main_void_ii: %d %d\n", a, b); }
+      EMSCRIPTEN_KEEPALIVE double main_double_di(double d, int i) { return d * i; }
+
+      int main() {
+        side_check(&main_void_ii, &main_double_di);
+
+        void* sym = dlsym(RTLD_DEFAULT, "side_i64");
+        assert(sym == side_get_i64());
+        assert(sym == (void*)&side_i64);
+        assert(((wrong_side_i64_fn)sym)(42, 7) == 142);
+
+        wrong_double_di_fn sym_double =
+          (wrong_double_di_fn)dlsym(RTLD_DEFAULT, "main_double_di");
+        assert(sym_double(2.5, 4, 99) == 10.0);
+
+        printf("done\n");
+        return 0;
+      }
+      ''',
+      side=r'''
+      #include <assert.h>
+      #include <emscripten.h>
+      #include <stdint.h>
+      #include "header.h"
+
+      EMSCRIPTEN_KEEPALIVE int64_t side_i64(int64_t x) { return x + 100; }
+      void* side_get_i64() { return (void*)&side_i64; }
+
+      void side_check(void (*mv)(int, int), double (*md)(double, int)) {
+        assert(mv == &main_void_ii);
+        assert(md == &main_double_di);
+        ((wrong_void_ii_fn)mv)(1, 2, 999);
+        assert(((wrong_double_di_fn)md)(3.5, 2, 9) == 7.0);
+      }
+      ''',
+      expected='main_void_ii: 1 2\ndone\n',
+      header='''
+      #include <stdint.h>
+      typedef int (*wrong_void_ii_fn)(int, int, int);
+      typedef double (*wrong_double_di_fn)(double, int, int);
+      typedef int64_t (*wrong_side_i64_fn)(int64_t, int);
+      void main_void_ii(int a, int b);
+      double main_double_di(double d, int i);
+      int64_t side_i64(int64_t x);
+      void* side_get_i64();
+      void side_check(void (*mv)(int, int), double (*md)(double, int));
+      ''',
+      force_c=True)
+
+  @with_dylink_reversed
   def test_dylink_global_init(self):
     self.dylink_test(r'''
       #include <stdio.h>
@@ -4413,7 +4517,7 @@ caught outer int: 123
         int64_t r = h(42);
         printf("my fp says: %lld.\n", r);
         int64_t rb = hb(42);
-        printf("my second fp says: %lld.\n", r);
+        printf("my second fp says: %lld.\n", rb);
       }
     ''', '''
       #include <stdint.h>
@@ -4936,6 +5040,56 @@ res64 - external 64\n''', header='''\
         throw 3;
       }
       ''', expected=['side: caught 5.3\nmain: caught 3\n'])
+
+  @with_all_eh_sjlj
+  @with_dylink_reversed
+  def test_dylink_emulate_function_pointer_casts_eh_sjlj(self):
+    self.set_setting('EMULATE_FUNCTION_POINTER_CASTS')
+    self.dylink_test(main=r'''
+      #include <setjmp.h>
+      #include <stdio.h>
+      extern void side_run();
+      static jmp_buf main_jb;
+      void main_throw() {
+        throw 42;
+      }
+      int main() {
+        if (setjmp(main_jb) == 0) {
+          puts("main setjmp");
+          longjmp(main_jb, 1);
+        } else {
+          puts("main longjmp");
+        }
+        try {
+          side_run();
+        } catch (int n) {
+          printf("main caught %d\n", n);
+        }
+        printf("done\n");
+        return 0;
+      }
+    ''', side=r'''
+      #include <setjmp.h>
+      #include <stdio.h>
+      extern void main_throw();
+      static jmp_buf side_jb;
+      void side_run() {
+        if (setjmp(side_jb) == 0) {
+          puts("side setjmp");
+          longjmp(side_jb, 1);
+        } else {
+          puts("side longjmp");
+        }
+        try {
+          main_throw();
+        } catch (int n) {
+          printf("side caught %d\n", n);
+          throw n + 1;
+        }
+      }
+    ''', expected=[
+      'main setjmp\nmain longjmp\nside setjmp\nside longjmp\nside caught 42\nmain caught 43\ndone\n',
+    ])
 
   @with_all_eh_sjlj
   @needs_dylink
@@ -5880,6 +6034,10 @@ got: 10
     self.cflags += ['--embed-file', test_file('test_utf8_bench.txt') + '@/utf8_corpus.txt']
     self.do_runf('test_utf8_bench.c', 'done\n')
 
+  @with_both_text_decoder
+  def test_utf_partial_code_unit(self):
+    self.do_core_test('test_utf_partial_code_unit.c')
+
   # Test that invalid character in UTF8 does not cause decoding to crash.
   @with_both_text_decoder
   @also_with_minimal_runtime
@@ -6272,8 +6430,8 @@ Module.onRuntimeInitialized = () => {
   def test_unistd_unlink(self):
     # symlinks on node.js on non-linux behave differently (e.g. on Windows they require administrative privileges)
     # so skip testing those bits on that combination.
-    if MACOS and any(arg in self.cflags for arg in ('-DNODEFS', '-DNODERAWFS')):
-      self.skipTest('only tested on linux')
+    if MACOS and '-DNODERAWFS' in self.cflags and self.get_setting('WASMFS'):
+      self.skipTest('wasmfs+noderawfs unlink fails on macOS (unlink.c:171)')
     if '-DNODEFS' in self.cflags:
       if WINDOWS:
         self.cflags += ['-DNO_SYMLINK=1']
@@ -6865,6 +7023,7 @@ void* operator new(size_t size) {
   @wasm_simd
   @requires_native_clang
   @requires_x64_cpu
+  @requires_cpu_feature('avx2')
   @is_slow_test
   @no_asan('local count too large')
   @no_ubsan('local count too large')
@@ -6895,6 +7054,7 @@ void* operator new(size_t size) {
   @wasm_relaxed_simd
   @requires_native_clang
   @requires_x64_cpu
+  @requires_cpu_feature('fma')
   @is_slow_test
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_fma_relaxed(self):
@@ -7438,6 +7598,84 @@ void* operator new(size_t size) {
     # call_indirect with unreachable when fpcast-emu will fix them.
     # https://github.com/WebAssembly/binaryen/pull/8475
     self.do_core_test('test_emulate_function_pointer_casts_directize.c', cflags=['-sEMULATE_FUNCTION_POINTER_CASTS'])
+
+  @no_wasm2js('addFunction wrapper module uses wasm')
+  def test_emulate_function_pointer_casts_add_function(self):
+    # Under EMULATE_FUNCTION_POINTER_CASTS, Binaryen's fpcast-emu pass lowers
+    # indirect calls to the uniform (i64 x 16) -> i64 ABI, so addFunction's
+    # Wasm wrapper module must export an adapter with that signature.
+    # Each case registers a JS function with one signature (v, vi, iii, ff, dd,
+    # pp, jij) and deliberately calls it from C via a mismatched function
+    # pointer type (extra trailing `int` arg, plus `int` return for `'vi'`) to
+    # test both adapter thunk generation for each Wasm type and cast emulation.
+    create_file('src.c', r'''
+      #include <assert.h>
+      #include <emscripten.h>
+      #include <stdint.h>
+      #include <stdio.h>
+
+      typedef void (*wrong_v_fn)(int);
+      typedef int (*wrong_vi_fn)(int, int);
+      typedef int (*wrong_iii_fn)(int, int, int);
+      typedef float (*wrong_ff_fn)(float, int);
+      typedef double (*wrong_dd_fn)(double, int);
+      typedef void* (*wrong_pp_fn)(void*, int);
+#ifdef WASM_BIGINT_ENABLED
+      typedef int64_t (*wrong_jij_fn)(int, int64_t, int);
+#endif
+
+      int main() {
+        wrong_v_fn fn_v = (wrong_v_fn)EM_ASM_PTR({
+          return addFunction(() => { Module['calledVoid'] = 1; }, 'v');
+        });
+        fn_v(123);
+        assert(EM_ASM_INT({ return Module['calledVoid']; }) == 1);
+
+        wrong_vi_fn fn_vi = (wrong_vi_fn)EM_ASM_PTR({
+          return addFunction((a) => { Module['gotVi'] = a; }, 'vi');
+        });
+        fn_vi(42, 99);
+        assert(EM_ASM_INT({ return Module['gotVi']; }) == 42);
+
+        wrong_iii_fn fn_iii = (wrong_iii_fn)EM_ASM_PTR({
+          return addFunction((a, b) => a + b, 'iii');
+        });
+        assert(fn_iii(10, 20, 999) == 30);
+
+        wrong_ff_fn fn_ff = (wrong_ff_fn)EM_ASM_PTR({
+          return addFunction((x) => Math.fround(x * 2.5), 'ff');
+        });
+        assert(fn_ff(4.0f, 7) == 10.0f);
+
+        wrong_dd_fn fn_dd = (wrong_dd_fn)EM_ASM_PTR({
+          return addFunction((x) => x * 1.5, 'dd');
+        });
+        assert(fn_dd(6.0, 7) == 9.0);
+
+        int dummy = 7;
+        wrong_pp_fn fn_pp = (wrong_pp_fn)EM_ASM_PTR({
+          return addFunction((p) => p, 'pp');
+        });
+        assert(fn_pp(&dummy, 9) == &dummy);
+
+#ifdef WASM_BIGINT_ENABLED
+        wrong_jij_fn fn_jij = (wrong_jij_fn)EM_ASM_PTR({
+          return addFunction((a, b) => BigInt(a) + b, 'jij');
+        });
+        assert(fn_jij(5, 1000000000000LL, 9) == 1000000000005LL);
+#endif
+        printf("done\n");
+        return 0;
+      }
+    ''')
+    cflags = [
+      '-sEMULATE_FUNCTION_POINTER_CASTS',
+      '-sALLOW_TABLE_GROWTH',
+      '-sEXPORTED_RUNTIME_METHODS=addFunction',
+    ]
+    if self.get_setting('WASM_BIGINT') != 0:
+      cflags.append('-DWASM_BIGINT_ENABLED')
+    self.do_runf('src.c', 'done\n', cflags=cflags)
 
   @no_wasm2js('TODO: nicely printed names in wasm2js')
   @no_bun('https://github.com/emscripten-core/emscripten/issues/26197')
@@ -8026,37 +8264,45 @@ void* operator new(size_t size) {
 
     out_filename = self.output_name('a.out')
     wasm_filename = 'a.out.wasm'
-    no_maps_filename = 'no-maps.out.js'
 
     assert '-gsource-map' not in self.cflags
-    self.emcc('src.cpp', ['-o', out_filename])
-    # the file name may find its way into the generated code, so make sure we
-    # can do an apples-to-apples comparison by compiling with the same file name
-    shutil.move(out_filename, no_maps_filename)
-    no_maps_file = read_file(no_maps_filename)
-    no_maps_file = re.sub(r' *//[@#].*$', '', no_maps_file, flags=re.MULTILINE)
+    no_maps_file = None
+    if not is_sanitizing(self.cflags):
+      # Sanitizers automatically enable LOAD_SOURCE_MAP when -gsource-map is
+      # used (and ASan embeds the input file path into .rodata), so the
+      # generated JS will differ from a non-source-mapped build.
+      self.emcc('src.cpp', ['-o', out_filename])
+      # the file name may find its way into the generated code, so make sure we
+      # can do an apples-to-apples comparison by compiling with the same file name
+      no_maps_filename = 'no-maps.out.js'
+      shutil.move(out_filename, no_maps_filename)
+      no_maps_file = read_file(no_maps_filename)
+      no_maps_file = re.sub(r' *//[@#].*$', '', no_maps_file, flags=re.MULTILINE)
     self.cflags.append('-gsource-map')
 
     self.emcc(os.path.abspath('src.cpp'), ['-o', out_filename])
     map_referent = out_filename if self.is_wasm2js() else wasm_filename
-    # after removing the @line and @sourceMappingURL comments, the build
-    # result should be identical to the non-source-mapped debug version.
-    # this is worth checking because the parser AST swaps strings for token
-    # objects when generating source maps, so we want to make sure the
-    # optimizer can deal with both types.
+    if no_maps_file is not None:
+      # -gsource-map should not change the generated JS: after removing the
+      # sourceMappingURL comment, the output should be identical to the
+      # non-source-mapped debug build.
+      source_mapped_file = read_file(out_filename)
+      source_mapped_file = re.sub(r' *//[@#].*$', '', source_mapped_file, flags=re.MULTILINE)
+      self.assertTextDataIdentical(no_maps_file, source_mapped_file)
     map_filename = map_referent + '.map'
 
     data = json.loads(utils.read_file(map_filename))
-    if hasattr(data, 'file'):
+    if 'file' in data:
       # the file attribute is optional, but if it is present it needs to refer
       # the output file.
       self.assertPathsIdentical(map_referent, data['file'])
     self.assertGreater(len(data['sources']), 1)
     self.assertContained('src.cpp', data['sources'])
     src_index = data['sources'].index('src.cpp')
-    if hasattr(data, 'sourcesContent'):
+    if data.get('sourcesContent'):
       # the sourcesContent attribute is optional, but if it is present it
-      # needs to contain valid source text.
+      # needs to contain valid source text. An empty list means no source
+      # text is embedded (the default), so there is nothing to compare.
       self.assertTextDataIdentical(src, data['sourcesContent'][src_index])
     mappings = json.loads(self.run_js(
       path_from_root('test/sourcemap2json.mjs'),
@@ -8569,14 +8815,13 @@ Module.onRuntimeInitialized = () => {
       # LTO ends up inlining virt(), so ASYNCIFY_ADD does not work as expected.
       # If wasm-opt were aware of LLVM's no-inline mark this would not happen.
       self.skipTest('https://github.com/emscripten-core/emscripten/issues/21757')
-    try:
+    if should_pass:
       self.do_core_test('test_asyncify_indirect_lists.cpp', assert_identical=True, cflags=args)
-      if not should_pass:
-        should_pass = True
-        raise Exception('should not have passed')
-    except Exception:
-      if should_pass:
-        raise
+    else:
+      # The expected failure is an output mismatch. Only that counts as the
+      # expected failure; compile or harness errors must still fail the test.
+      with self.assertRaises(AssertionError):
+        self.do_core_test('test_asyncify_indirect_lists.cpp', assert_identical=True, cflags=args)
 
   @with_dylink_reversed
   @no_esm_integration('WASM_ESM_INTEGRATION is not compatible with ASYNCIFY=1')
@@ -9551,10 +9796,6 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @requires_pthreads
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_pthread_dylink_main_module_1(self):
-    # TODO: For some reason, -lhtml5 must be passed in -sSTRICT mode, but can NOT
-    # be passed when not compiling in -sSTRICT mode. That does not seem intentional?
-    if self.get_setting('STRICT'):
-      self.cflags += ['-lhtml5']
     self.set_setting('MAIN_MODULE')
     self.do_runf('hello_world.c', cflags=['-Wno-experimental', '-pthread'])
 
@@ -9709,10 +9950,6 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @needs_dylink
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_gl_main_module(self):
-    # TODO: For some reason, -lGL must be passed in -sSTRICT mode, but can NOT
-    # be passed when not compiling in -sSTRICT mode. That does not seem intentional?
-    if self.get_setting('STRICT'):
-      self.cflags += ['-lGL']
     self.set_setting('MAIN_MODULE')
     self.do_runf('core/test_gl_get_proc_address.c', cflags=['-sGL_ENABLE_GET_PROC_ADDRESS'])
 
@@ -9923,7 +10160,7 @@ int main() {
 
   @no_modularize_instance('uses Module object directly')
   def test_emscripten_async_load_script(self):
-    create_file('script1.js', 'Module._set(456);''')
+    create_file('script1.js', 'Module._set(456);')
     create_file('file1.txt', 'first')
     create_file('file2.txt', 'second')
     # `--from-emcc` needed here otherwise the output defines `var Module =` which will shadow the
@@ -9961,6 +10198,23 @@ int main() {
   @requires_wasm_workers
   def test_wasm_worker_wait_async(self):
     self.do_runf('atomic/test_wait_async.c', cflags=['-sWASM_WORKERS'])
+
+  @requires_wasm_workers
+  def test_wasm_worker_lock_uncontended(self):
+    self.do_runf('wasm_worker/lock_uncontended.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
+  @requires_wasm_workers
+  def test_wasm_worker_lock_contention(self):
+    self.do_runf('wasm_worker/lock_contention.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
+  @requires_wasm_workers
+  def test_wasm_worker_lock_wait_acquire_contention(self):
+    self.do_runf('wasm_worker/lock_wait_acquire_contention.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
+  @also_with_minimal_runtime
+  @requires_wasm_workers
+  def test_wasm_worker_async_acquire_timeout(self):
+    self.do_runf('wasm_worker/async_acquire_timeout.c', 'done\n', cflags=['-sWASM_WORKERS'])
 
   @parameterized({
     '': ([],),
@@ -10082,7 +10336,7 @@ def make_run(name, cflags=None, settings=None, env=None,
              require_wasm64=False,
              init=None):
   if cflags is None:
-    cflags = {}
+    cflags = []
   if env is None:
     env = {}
   if settings is None:

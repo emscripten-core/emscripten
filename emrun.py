@@ -460,6 +460,10 @@ user_pref("browser.aboutConfig.showWarning", false);
 // (Added in Firefox 72, https://bugzil.la/1587394)
 user_pref("dom.postMessage.sharedArrayBuffer.bypassCOOP_COEP.insecure.enabled", true);
 
+// Enable WebGPU
+// (Added in Firefox 73, https://bugzil.la/1602880)
+user_pref("dom.webgpu.enabled", true);
+
 // Enable Wasm64
 // (Added in Firefox 92, https://bugzil.la/1717914. Removed in Firefox 141, https://bugzil.la/1967231)
 user_pref("javascript.options.wasm_memory64", true);
@@ -471,6 +475,14 @@ user_pref("browser.warnOnQuitShortcut", false);
 // Disable Window Occlusion tracking so that rAF() and setTimeout() and page loads proceed even if page is hidden.
 // (Added in Firefox 95, https://bugzil.la/1732733)
 user_pref("widget.windows.window_occlusion_tracking.enabled", false);
+
+// Override the GPU blocklist to enable WebGPU
+// (Added in Firefox 100, https://bugzil.la/1760663. Renamed in Firefox 112, https://bugzil.la/1814745)
+user_pref("gfx.webgpu.force-enabled", true);
+
+// Override the GPU blocklist to enable WebGPU
+// (Added in Firefox 100 as gfx.webgpu.force-enabled, https://bugzil.la/1760663. Renamed in Firefox 112, https://bugzil.la/1814745)
+user_pref("gfx.webgpu.ignore-blocklist", true);
 
 // Enable JSPI support
 // (Added in Firefox 127, https://bugzil.la/1850627)
@@ -965,6 +977,7 @@ def check_output(cmd, *args, **kwargs):
 # Returns a string with something like "AMD64, Intel(R) Core(TM) i5-2557M CPU @
 # 1.70GHz, Intel64 Family 6 Model 42 Stepping 7, GenuineIntel"
 def get_cpu_info():
+  cpu_name = 'Unknown'
   physical_cores = 1
   logical_cores = 1
   frequency = 0
@@ -991,6 +1004,12 @@ def get_cpu_info():
         if 'model name' in line:
           cpu_name = re.sub(r'.*model name.*:', '', line, count=1).strip()
       lscpu = check_output(['lscpu'])
+      if cpu_name == 'Unknown':
+        # On ARM Linux, /proc/cpuinfo does not have a 'model name' field, but
+        # lscpu reports the CPU model, e.g. "Model name: Cortex-A76".
+        model_name = re.search(r'Model name:\s*(.*)', lscpu)
+        if model_name:
+          cpu_name = model_name.group(1).strip()
       frequency = math.ceil(float(re.search(r'CPU (max )?MHz: (.*)', lscpu).group(2).strip()))
       sockets = int(re.search(r'Socket\(s\): (.*)', lscpu).group(1).strip())
       physical_cores = sockets * int(re.search(r'Core\(s\) per socket: (.*)', lscpu).group(1).strip())
@@ -1392,6 +1411,17 @@ def win_get_default_browser():
   # to interpret as the title. For this purpose, we use the empty string, which will be quoted
   # as "". See #9253 for details.
   return ['cmd', '/C', 'start', '']
+
+
+def macos_app_bundle_executable(app):
+  """Returns the path of the executable inside the given macOS .app bundle."""
+  import plistlib
+  try:
+    with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as f:
+      exe = os.path.join(app, 'Contents', 'MacOS', plistlib.load(f)['CFBundleExecutable'])
+  except Exception:
+    return None
+  return exe if os.path.isfile(exe) else None
 
 
 def find_browser(name):
@@ -1823,8 +1853,16 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
   options = emrun_options = parse_args(args)
 
   if MACOS and options.browser and options.browser.endswith('.app') and not options.browser.startswith('open'):
-    options.browser_args = f'--new --fresh --background -a {options.browser} {options.browser_args}'
-    options.browser = 'open'
+    # Safari must be launched with 'open -a' (see the Safari handling below). Other browsers are
+    # run via the executable inside the app bundle, so that emrun recognizes them and applies its
+    # browser specific handling (e.g. --safe-firefox-profile, Chrome command line flags, and
+    # tracking and killing the browser process).
+    app_exe = macos_app_bundle_executable(options.browser)
+    if app_exe and 'safari' not in os.path.basename(app_exe).lower():
+      options.browser = app_exe
+    else:
+      options.browser_args = f'--new --fresh --background -a {options.browser} {options.browser_args}'
+      options.browser = 'open'
 
   if options.android_tunnel:
     options.android = True

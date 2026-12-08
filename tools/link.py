@@ -33,14 +33,12 @@ from . import (
 )
 from .cmdline import OFormat, options
 from .minimal_runtime_shell import generate_minimal_runtime_html
-from .settings import (
+from .settings import default_setting, settings, user_settings
+from .settings_metadata import (
   DEPRECATED_SETTINGS,
   EXPERIMENTAL_SETTINGS,
   INCOMPATIBLE_SETTINGS,
   JS_ONLY_SETTINGS,
-  default_setting,
-  settings,
-  user_settings,
 )
 from .shared import DEBUG, DYLIB_EXTENSIONS, do_replace, get_emscripten_temp_dir, in_temp
 from .toolchain_profiler import ToolchainProfiler
@@ -313,6 +311,8 @@ def get_binaryen_passes():
     # the rewritten table entries with matching types. It must also run
     # before asyncify so the byn$fpcast-emu thunks get instrumented.
     passes += ['--fpcast-emu']
+    if settings.MAIN_MODULE or settings.SIDE_MODULE:
+      passes += ['--pass-arg=fpcast-emu-export-thunks']
   if optimizing:
     # wasm-emscripten-finalize will strip the features section for us
     # automatically, but if we did not modify the wasm then we didn't run it,
@@ -1276,6 +1276,8 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
       settings.INCLUDE_FULL_LIBRARY = 1
     # Called from preamble.js once the main module is instantiated.
     settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE += ['$loadDylibs']
+    if settings.PTHREADS:
+      settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE += ['$initFunctionsInTableMap']
     # `__stack_pointer` is exported for PIC side modules. `__heap_base` is used
     # by `$getMemory` in `libdylink.js` (cannot be in `$getMemory__deps` because
     # `wasm-ld` processes stub library dependencies before synthesizing optional
@@ -1657,12 +1659,20 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
     # (because stack overflows will trap rather than corrupting data).
     settings.STACK_FIRST = True
 
-  if '--stack-first' in linker_args:
-    settings.STACK_FIRST = True
-    if settings.USE_ASAN:
-      exit_with_error('--stack-first is not compatible with asan')
-    if 'GLOBAL_BASE' in user_settings:
-      exit_with_error('--stack-first is not compatible with -sGLOBAL_BASE')
+  # The position of the stack can also be chosen explicitly using linker flags.
+  # As in the linker itself, the last one wins.
+  stack_first_args = [arg for arg in linker_args if arg in {'--stack-first', '--no-stack-first'}]
+  if stack_first_args:
+    settings.STACK_FIRST = stack_first_args[-1] == '--stack-first'
+    if settings.STACK_FIRST:
+      if settings.USE_ASAN:
+        exit_with_error('--stack-first is not compatible with asan')
+      if 'GLOBAL_BASE' in user_settings:
+        exit_with_error('--stack-first is not compatible with -sGLOBAL_BASE')
+
+  if settings.STACK_FIRST:
+    # The static data comes right after the stack.
+    settings.GLOBAL_BASE = settings.STACK_SIZE
 
   set_max_memory()
 
@@ -2492,6 +2502,8 @@ def module_export_name_substitution():
     # On the web, with MINIMAL_RUNTIME, the Module object is always provided
     # via the shell html in order to provide the .wasm content.
     replacement = settings.EXPORT_NAME
+    if settings.PTHREADS or settings.WASM_WORKERS:
+      replacement = f'self.{settings.EXPORT_NAME}'
   else:
     replacement = f"typeof {settings.EXPORT_NAME} !== 'undefined' ? {settings.EXPORT_NAME} : {{}}"
   new_src = re.sub(r'{\s*[\'"]?__EMSCRIPTEN_PRIVATE_MODULE_EXPORT_NAME_SUBSTITUTION__[\'"]?:\s*1\s*}', replacement, src)
@@ -2685,7 +2697,7 @@ def map_to_js_libs(library_name):
     'GL': ['libwebgl.js', 'libhtml5_webgl.js'],
     'webgl.js': ['libwebgl.js', 'libhtml5_webgl.js'],
     'GLESv2': ['libwebgl.js'],
-    # N.b. there is no GLESv3 to link to (note [f] in https://www.khronos.org/registry/implementers_guide.html)
+    # N.b. there is no GLESv3 to link to (note [f] in https://registry.khronos.org/implementers_guide.html)
     'GLEW': ['libglew.js'],
     'glfw': ['libglfw.js'],
     'glfw3': ['libglfw.js'],

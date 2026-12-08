@@ -16,13 +16,24 @@ em_promise_result_t fail(void** result, void* data, void* value) {
   assert(0 && "promise rejected");
 }
 
+#ifdef __EMSCRIPTEN_PTHREADS__
+void do_exit(void* arg) {
+  exit(0);
+}
+#endif
+
 em_promise_result_t on_waited(void** result, void* data, void* value) {
   assert(stage++ == 3);
   // A void function's promise is fulfilled with NULL.
   assert(value == NULL);
   printf("done\n");
 #ifdef __EMSCRIPTEN_PTHREADS__
-  exit(0);
+  // Exit on the next turn of the event loop rather than from inside this
+  // promise callback. exit() unwinds by throwing, and a throw out of a promise
+  // callback rejects the promise returned by emscripten_promise_then. Nothing
+  // handles that rejection, so the thread would report an uncaught error that
+  // races with the exit proxied to the main thread.
+  emscripten_async_call(do_exit, NULL, 0);
 #endif
   return EM_PROMISE_FULFILL;
 }

@@ -1,10 +1,10 @@
 {
-  "a.out.js": 22798,
-  "a.out.js.gz": 9030,
-  "a.out.nodebug.wasm": 242397,
-  "a.out.nodebug.wasm.gz": 80925,
-  "total": 265195,
-  "total_gz": 89955,
+  "a.out.js": 22837,
+  "a.out.js.gz": 9047,
+  "a.out.nodebug.wasm": 242512,
+  "a.out.nodebug.wasm.gz": 80936,
+  "total": 265349,
+  "total_gz": 89983,
   "sent": [
     "__cxa_begin_catch",
     "__cxa_end_catch",

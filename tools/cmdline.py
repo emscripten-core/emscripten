@@ -20,7 +20,8 @@ from tools import (
   shared,
   utils,
 )
-from tools.settings import MEM_SIZE_SETTINGS, settings, user_settings
+from tools.settings import settings, user_settings
+from tools.settings_metadata import MEM_SIZE_SETTINGS
 from tools.toolchain_profiler import ToolchainProfiler
 from tools.utils import exit_with_error, read_file
 

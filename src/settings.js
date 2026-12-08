@@ -4,31 +4,8 @@
 //
 //   emcc -sOPTION1=VALUE1 -sOPTION2=ITEM1,ITEM2 [..other stuff..]
 //
-// For convenience and readability ``-sOPTION`` expands to ``-sOPTION=1``
-// and ``-sNO_OPTION`` expands to ``-sOPTION=0`` (assuming OPTION is a valid
-// option).
-//
-// See https://github.com/emscripten-core/emscripten/wiki/Code-Generation-Modes/
-//
-// Note that the values here are the defaults which can be affected either
-// directly via ``-s`` flags or indirectly via other options (e.g. -O1,2,3)
-//
-// These flags should only have an effect when compiling to JS, so there
-// should not be a need to have them when just compiling source to
-// bitcode. However, there will also be no harm either, so it is ok to.
-//
 // Settings in this file can be directly set from the command line.  Internal
 // settings that are not part of the user ABI live in the settings_internal.js.
-//
-// In general it is best to pass the same arguments at both compile and link
-// time, as whether wasm object files are used or not affects when codegen
-// happens (without wasm object files, codegen is done entirely during
-// link; otherwise, it is during compile). Flags affecting codegen must
-// be passed when codegen happens, so to let a build easily switch when codegen
-// happens (LTO vs normal), pass the flags at both times.
-//
-
-// Tuning
 
 // Whether we should add runtime assertions. This affects both JS and how
 // system libraries are built.
@@ -117,7 +94,7 @@ var STACK_SIZE = 64*1024;
 // is usually worth the extra size. dlmalloc is also a good choice if you want
 // the extra security checks it does (such as noticing metadata corruption in
 // its internal data structures, which emmalloc does not do).
-var MALLOC = "dlmalloc";
+var MALLOC = 'dlmalloc';
 
 // If 1, then when malloc would fail we abort(). This is nonstandard behavior,
 // but makes sense for the web since we have a fixed amount of memory that
@@ -191,7 +168,7 @@ var MAXIMUM_MEMORY = 2147483648;
 // If false, we abort with an error if we try to allocate more memory than
 // we can (INITIAL_MEMORY). If true, we will grow the memory arrays at
 // runtime, seamlessly and dynamically.
-// See https://code.google.com/p/v8/issues/detail?id=3907 regarding
+// See https://crbug.com/v8/3907 regarding
 // memory growth performance in chrome.
 // Note that growing memory means we replace the JS typed array views, as
 // once created they cannot be resized. (In wasm we can grow the Memory, but
@@ -252,6 +229,9 @@ var ALLOW_TABLE_GROWTH = false;
 // Where global data begins; the start of static memory.
 // A GLOBAL_BASE of 1024 or above is useful for optimizing load/store offsets,
 // as it enables the --low-memory-unused pass
+// When the stack is placed first, which is the default in unoptimized builds
+// and can be requested with ``-Wl,--stack-first``, the global data instead
+// begins right after the stack, and this setting is ignored.
 var GLOBAL_BASE = 1024;
 
 // Where table slots (function addresses) are allocated.
@@ -504,7 +484,7 @@ var FULL_ES3 = false;
 
 // Includes code to emulate various desktop GL features. Incomplete but useful
 // in some cases, see
-// http://kripken.github.io/emscripten-site/docs/porting/multimedia_and_graphics/OpenGL-support.html
+// https://emscripten.org/docs/porting/multimedia_and_graphics/OpenGL-support.html
 var LEGACY_GL_EMULATION = false;
 
 // If you specified LEGACY_GL_EMULATION = 1 and only use fixed function pipeline
@@ -822,7 +802,6 @@ var JSPI = 0;
 //
 // By default this includes ``main``.
 var JSPI_EXPORTS = [];
-
 
 // A list of imported module functions that will potentially do asynchronous
 // work. The imported function should return a ``Promise`` when doing
@@ -1301,7 +1280,7 @@ var BINARYEN_IGNORE_IMPLICIT_TRAPS = false;
 // A comma-separated list of extra passes to run in the binaryen optimizer.
 // Setting this does not override/replace the default passes. It is appended at
 // the end of the list of passes.
-var BINARYEN_EXTRA_PASSES = "";
+var BINARYEN_EXTRA_PASSES = '';
 
 // Whether to compile the wasm asynchronously, which is more efficient and does
 // not block the main thread. Chrome refuses to synchronously compile modules
@@ -1429,7 +1408,7 @@ var USE_MODPLUG = false;
 var SDL2_IMAGE_FORMATS = [];
 
 // Formats to support in SDL2_mixer. Valid values: ogg, mp3, mod, mid
-var SDL2_MIXER_FORMATS = ["ogg"];
+var SDL2_MIXER_FORMATS = ['ogg'];
 
 // 1 = use sqlite3 from emscripten-ports
 // Alternate syntax: --use-port=sqlite3
@@ -1602,7 +1581,7 @@ var OFFSCREENCANVAS_SUPPORT = false;
 // If you are using PROXY_TO_PTHREAD with OFFSCREENCANVAS_SUPPORT, then specify
 // here a comma separated list of CSS ID selectors to canvases to proxy over
 // to the pthread at program startup, e.g. '#canvas1, #canvas2'.
-var OFFSCREENCANVASES_TO_PTHREAD = "#canvas";
+var OFFSCREENCANVASES_TO_PTHREAD = '#canvas';
 
 // If set to 1, enables support for WebGL contexts to render to an offscreen
 // render target, to avoid the implicit swap behavior of WebGL where exiting any

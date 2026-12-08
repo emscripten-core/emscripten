@@ -629,6 +629,7 @@ jobs:
             asan.test_select_blocking
             asan.test_ppoll_blocking
             asan.test_dylink_syslibs_all
+            asan.test_source_map*
             lsan.test_dylink_dso_needed
             lsan.test_stdio_locking
             lsan.test_dlfcn_basic
@@ -636,8 +637,10 @@ jobs:
             lsan.test_pthread_exit_main_stub
             lsan.test_dylink_iostream
             lsan.test_embind_lib_with_asyncify
+            lsan.test_source_map*
             ubsan.test_dlfcn_self
-            ubsan.test_externref_emjs_dynlink"
+            ubsan.test_externref_emjs_dynlink
+            ubsan.test_source_map*"
       - freeze-cache
       - run-tests:
           # also run a single test of EMTEST_BROWSER=node.
@@ -1058,7 +1061,6 @@ jobs:
     executor: ubuntu-lts
     environment:
       EMTEST_SKIP_NODE_25: "1"
-      EMTEST_SKIP_RUST: "1"
       EMTEST_SKIP_NEW_CMAKE: "1"
     steps:
       - install-rust
@@ -1300,10 +1302,10 @@ jobs:
           name: "crossplatform tests"
           command: test/runner --crossplatform-only
       - upload-test-results
-      # Run a single websockify-based test to ensure it works on windows.
+      # Run sockets_node suite.
       - run:
-          name: "sockets_node.test_nodejs_sockets_echo*"
-          command: "test/runner sockets_node.test_nodejs_sockets_echo*"
+          name: "sockets_node"
+          command: "test/runner sockets_node"
       - upload-test-results
       - run:
           name: "sanity tests"
