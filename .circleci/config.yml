@@ -629,6 +629,7 @@ jobs:
             asan.test_select_blocking
             asan.test_ppoll_blocking
             asan.test_dylink_syslibs_all
+            asan.test_source_map*
             lsan.test_dylink_dso_needed
             lsan.test_stdio_locking
             lsan.test_dlfcn_basic
@@ -636,8 +637,10 @@ jobs:
             lsan.test_pthread_exit_main_stub
             lsan.test_dylink_iostream
             lsan.test_embind_lib_with_asyncify
+            lsan.test_source_map*
             ubsan.test_dlfcn_self
-            ubsan.test_externref_emjs_dynlink"
+            ubsan.test_externref_emjs_dynlink
+            ubsan.test_source_map*"
       - freeze-cache
       - run-tests:
           # also run a single test of EMTEST_BROWSER=node.
