@@ -18,8 +18,11 @@ to browse the changes between the tags.
 
 See docs/process.md for more on how version tagging works.
 
-7.0.5 (in development)
+7.0.6 (in development)
 ----------------------
+
+7.0.5 - 12/08/26
+----------------
 
 7.0.4 - 12/08/26
 ----------------
