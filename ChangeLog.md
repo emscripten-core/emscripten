@@ -20,6 +20,10 @@ See docs/process.md for more on how version tagging works.
 
 7.0.4 (in development)
 ----------------------
+- Added `emscripten_dns_lookup_promise` and `emscripten_dns_lookup_callback`,
+  asynchronous variants of `getaddrinfo` completing through an `em_promise_t`
+  or a callback, so a real DNS lookup under `-sNODERAWSOCKETS` can be awaited
+  without blocking from any stack.
 
 7.0.3 - 12/08/26
 ----------------
