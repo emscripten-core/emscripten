@@ -233,8 +233,13 @@ def requires_x64_cpu(func):
 
 @utils.memoize
 def host_cpu_supports(feature):
-  write_file('cpu_probe.c', f'int main() {{ return !__builtin_cpu_supports("{feature}"); }}')
-  utils.run_process([CLANG_CC, 'cpu_probe.c', '-o', 'cpu_probe'] + clang_native.get_clang_native_args())
+  write_file('cpu_probe.c', f'int main() {{ __builtin_cpu_init(); return !__builtin_cpu_supports("{feature}"); }}')
+  args = clang_native.get_clang_native_args()
+  # On MSVC targets clang only links the compiler-rt builtins (which provide
+  # __cpu_model) when explicitly asked to.
+  if WINDOWS:
+    args += ['--rtlib=compiler-rt']
+  utils.run_process([CLANG_CC, 'cpu_probe.c', '-o', 'cpu_probe'] + args)
   return utils.run_process(['./cpu_probe'], check=False).returncode == 0
 
 
