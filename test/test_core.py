@@ -8264,25 +8264,31 @@ void* operator new(size_t size) {
 
     out_filename = self.output_name('a.out')
     wasm_filename = 'a.out.wasm'
-    no_maps_filename = 'no-maps.out.js'
 
     assert '-gsource-map' not in self.cflags
-    self.emcc('src.cpp', ['-o', out_filename])
-    # the file name may find its way into the generated code, so make sure we
-    # can do an apples-to-apples comparison by compiling with the same file name
-    shutil.move(out_filename, no_maps_filename)
-    no_maps_file = read_file(no_maps_filename)
-    no_maps_file = re.sub(r' *//[@#].*$', '', no_maps_file, flags=re.MULTILINE)
+    no_maps_file = None
+    if not is_sanitizing(self.cflags):
+      # Sanitizers automatically enable LOAD_SOURCE_MAP when -gsource-map is
+      # used (and ASan embeds the input file path into .rodata), so the
+      # generated JS will differ from a non-source-mapped build.
+      self.emcc('src.cpp', ['-o', out_filename])
+      # the file name may find its way into the generated code, so make sure we
+      # can do an apples-to-apples comparison by compiling with the same file name
+      no_maps_filename = 'no-maps.out.js'
+      shutil.move(out_filename, no_maps_filename)
+      no_maps_file = read_file(no_maps_filename)
+      no_maps_file = re.sub(r' *//[@#].*$', '', no_maps_file, flags=re.MULTILINE)
     self.cflags.append('-gsource-map')
 
     self.emcc(os.path.abspath('src.cpp'), ['-o', out_filename])
     map_referent = out_filename if self.is_wasm2js() else wasm_filename
-    # -gsource-map should not change the generated JS: after removing the
-    # sourceMappingURL comment, the output should be identical to the
-    # non-source-mapped debug build.
-    source_mapped_file = read_file(out_filename)
-    source_mapped_file = re.sub(r' *//[@#].*$', '', source_mapped_file, flags=re.MULTILINE)
-    self.assertTextDataIdentical(no_maps_file, source_mapped_file)
+    if no_maps_file is not None:
+      # -gsource-map should not change the generated JS: after removing the
+      # sourceMappingURL comment, the output should be identical to the
+      # non-source-mapped debug build.
+      source_mapped_file = read_file(out_filename)
+      source_mapped_file = re.sub(r' *//[@#].*$', '', source_mapped_file, flags=re.MULTILINE)
+      self.assertTextDataIdentical(no_maps_file, source_mapped_file)
     map_filename = map_referent + '.map'
 
     data = json.loads(utils.read_file(map_filename))
