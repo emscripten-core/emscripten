@@ -6,6 +6,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef _WIN32
+#include <sys/time.h>
+#endif
+
 #include "posix_sockets.h"
 #include "threads.h"
 
@@ -545,6 +549,9 @@ static int Translate_Socket_Level(int level) {
 #define MUSL_SO_SNDLOWAT     19
 #define MUSL_SO_RCVTIMEO     20
 #define MUSL_SO_SNDTIMEO     21
+// musl's values when time_t is 64-bit and long is 32-bit, as on wasm32
+#define MUSL_SO_RCVTIMEO_TIME64 66
+#define MUSL_SO_SNDTIMEO_TIME64 67
 #define MUSL_SO_ACCEPTCONN   30
 #define MUSL_SO_SNDBUFFORCE  32
 #define MUSL_SO_RCVBUFFORCE  33
@@ -603,6 +610,8 @@ static int Translate_SOL_SOCKET_option(int sockopt) {
   case MUSL_SO_SNDLOWAT: return SO_SNDLOWAT;
   case MUSL_SO_RCVTIMEO: return SO_RCVTIMEO;
   case MUSL_SO_SNDTIMEO: return SO_SNDTIMEO;
+  case MUSL_SO_RCVTIMEO_TIME64: return SO_RCVTIMEO;
+  case MUSL_SO_SNDTIMEO_TIME64: return SO_SNDTIMEO;
   case MUSL_SO_ACCEPTCONN: return SO_ACCEPTCONN;
 //  case MUSL_SO_SNDBUFFORCE: return SO_SNDBUFFORCE;
 //  case MUSL_SO_RCVBUFFORCE: return SO_RCVBUFFORCE;
@@ -1393,7 +1402,22 @@ void Setsockopt(int client_fd, uint8_t *data, uint64_t numBytes) {
   int ret, errorCode;
 
   if (IsSocketPartOfConnection(client_fd, d->socket)) {
-    ret = setsockopt(d->socket, d->level, d->option_name, (const char *)d->option_value, actualOptionLen);
+    if (d->level == SOL_SOCKET && (d->option_name == SO_RCVTIMEO || d->option_name == SO_SNDTIMEO) && actualOptionLen >= 12) {
+      // The client's struct timeval has a 64-bit tv_sec followed by tv_usec,
+      // which is not the host's layout.
+      int64_t sec;
+      int32_t usec;
+      memcpy(&sec, d->option_value, sizeof(sec));
+      memcpy(&usec, d->option_value + 8, sizeof(usec));
+#ifdef _WIN32
+      DWORD timeout = (DWORD)(sec * 1000 + usec / 1000);
+#else
+      struct timeval timeout = { (time_t)sec, (suseconds_t)usec };
+#endif
+      ret = setsockopt(d->socket, d->level, d->option_name, (const char *)&timeout, sizeof(timeout));
+    } else {
+      ret = setsockopt(d->socket, d->level, d->option_name, (const char *)d->option_value, actualOptionLen);
+    }
     errorCode = (ret != 0) ? GET_SOCKET_ERROR() : 0;
 
 #ifdef POSIX_SOCKET_DEBUG

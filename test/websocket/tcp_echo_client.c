@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <netdb.h>
@@ -105,6 +106,16 @@ int main(int argc , char *argv[]) {
     // echos back what we send it.
     assert(strcmp(server_reply, message) == 0);
   }
+
+  // Nothing is left to read, so recv() should give up after the timeout.
+  struct timeval timeout = { .tv_sec = 0, .tv_usec = 300000 };
+  if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0 ||
+      setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) < 0) {
+    perror("setsockopt failed. Error");
+    return 1;
+  }
+  char buffer[256];
+  assert(recv(sock, buffer, sizeof(buffer), 0) < 0);
 
   close(sock);
   return 0;
