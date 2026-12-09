@@ -896,6 +896,32 @@ class HTTPHandler(SimpleHTTPRequestHandler):
     if 'favicon.ico' not in msg:
       sys.stderr.write(msg)
 
+  def dump_file(self, filename, data):
+    # Writes data to the given file in the dump out directory. Refuses to write
+    # anywhere outside it (e.g. absolute paths, or relative paths that use '..'
+    # or symlinks to escape it). On failure sends an error response and returns
+    # False.
+    base = os.path.realpath(emrun_options.dump_out_directory)
+    filename = os.path.realpath(os.path.join(base, filename))
+    try:
+      is_inside_base = filename != base and os.path.commonpath([base, filename]) == base
+    except ValueError: # Paths on different drives on Windows
+      is_inside_base = False
+    if not is_inside_base:
+      loge(f'Refusing to write file "{filename}" since it is outside the dump out directory "{base}".')
+      self.send_error(403, 'Forbidden: file path is outside the dump out directory')
+      return False
+    try:
+      os.makedirs(os.path.dirname(filename), exist_ok=True)
+      with open(filename, 'wb') as fh:
+        fh.write(data)
+    except OSError as e:
+      loge(f'Failed to write file "{filename}": {e}')
+      self.send_error(500, 'Failed to write file')
+      return False
+    logi(f'Wrote {len(data)} bytes to file "{filename}".')
+    return True
+
   def do_POST(self):  # # noqa: DC04
     global page_exit_code, have_received_messages
 
@@ -905,15 +931,8 @@ class HTTPHandler(SimpleHTTPRequestHandler):
       # Binary file dump/upload handling. Requests to
       # "stdio.html?file=filename" will write binary data to the given file.
       data = self.rfile.read(int(self.headers['Content-Length']))
-      filename = unquote_u(query[len('file='):])
-      filename = os.path.join(emrun_options.dump_out_directory, os.path.normpath(filename))
-      try:
-        os.makedirs(os.path.dirname(filename))
-      except OSError:
-        pass
-      with open(filename, 'wb') as fh:
-        fh.write(data)
-      logi(f'Wrote {len(data)} bytes to file "{filename}".')
+      if not self.dump_file(unquote_u(query[len('file='):]), data):
+        return
       have_received_messages = True
     elif path == '/system_info':
       system_info = json.loads(get_system_info(format_json=True))
