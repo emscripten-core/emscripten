@@ -86,6 +86,20 @@ int main(int argc , char *argv[]) {
   }
 
   puts("Connected\n");
+
+  struct sockaddr_in local, peer;
+  socklen_t len = sizeof(local);
+  if (getsockname(sock, (struct sockaddr *)&local, &len) < 0) {
+    perror("getsockname failed. Error");
+    return 1;
+  }
+  assert(local.sin_port != 0);
+  len = sizeof(peer);
+  if (getpeername(sock, (struct sockaddr *)&peer, &len) < 0) {
+    perror("getpeername failed. Error");
+    return 1;
+  }
+  assert(peer.sin_port == htons(7777));
   for (int i = 0; i < 10; ++i) {
     const char message[] = "hello world";
     if (send(sock, message, strlen(message), 0) < 0) {
