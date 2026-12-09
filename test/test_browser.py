@@ -2609,6 +2609,7 @@ Module["preRun"] = () => {
     'closure': (['-O2', '-g1', '--closure=1'],),
     'full_es2': (['-sFULL_ES2'],),
   })
+  @no_chrome('https://crbug.com/594838280')
   def test_html5_webgl_create_context_no_antialias(self, args):
     self.btest_exit('webgl_create_context.cpp', cflags=args + ['-DNO_ANTIALIAS', '-lGL'])
 
@@ -2620,6 +2621,7 @@ Module["preRun"] = () => {
     'full_es2': (['-sFULL_ES2', '-DFULL_ES2', '-sGL_ASSERTIONS'],),
     'pthread': (['-pthread'],),
   })
+  @no_chrome('https://crbug.com/594838280')
   def test_html5_webgl_create_context(self, args):
     self.btest_exit('webgl_create_context.cpp', cflags=args + ['-lGL'])
 
