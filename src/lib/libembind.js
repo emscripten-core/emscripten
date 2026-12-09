@@ -893,7 +893,7 @@ var LibraryEmbind = {
 #endif
           }
           for (var i = 0; i < elementsLength; ++i) {
-            elements[i].write(ptr, o[i], useStackFrame);
+            elements[i].write(ptr, o[i], useStack);
           }
           // Tag bit 0 on heap-allocated temporaries so C++ fromWireType destroys them.
           return useStackFrame ? ptr : ptr + 1;
@@ -1000,7 +1000,7 @@ var LibraryEmbind = {
 #endif
           }
           for (fieldName in fields) {
-            fields[fieldName].write(ptr, o[fieldName], useStackFrame);
+            fields[fieldName].write(ptr, o[fieldName], useStack);
           }
           // Tag bit 0 on heap-allocated temporaries so C++ fromWireType destroys them.
           return useStackFrame ? ptr : ptr + 1;

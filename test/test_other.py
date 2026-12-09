@@ -3706,6 +3706,7 @@ More info: https://emscripten.org
       '-lembind', '-O2', '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
     ])
 
+  @also_with_wasm64
   def test_embind_wire_ownership_multi_tu(self):
     create_file('common.h', r'''
       union ForwardUnion;
@@ -3782,6 +3783,8 @@ More info: https://emscripten.org
         return 0;
       }
     ''')
+    # -fno-rtti / EMSCRIPTEN_HAS_UNBOUND_TYPE_NAMES=0 avoids typeid() on the
+    # incomplete ForwardUnion in tu1.cpp.
     self.do_runf('tu2.cpp', 'ok\n', cflags=[
       'tu1.cpp', '-lembind', '-O2', '-fno-rtti',
       '-DEMSCRIPTEN_HAS_UNBOUND_TYPE_NAMES=0',

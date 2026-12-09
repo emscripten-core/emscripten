@@ -63,6 +63,17 @@ float sumVec(Id id, Vec3 v) {
   return (float)id.index + v[0] + v[1] + v[2];
 }
 
+// Trivial nested value_object/value_array: both outer and inner fields stay on
+// the wasm stack.
+struct NestedTrivial {
+  Id id;
+  Vec3 v;
+};
+
+float sumNestedTrivial(NestedTrivial nt) {
+  return (float)(nt.id.index + nt.id.world + nt.id.generation) + nt.v[0] + nt.v[1] + nt.v[2];
+}
+
 // Only `regged` is registered below; the wire object must still be
 // value-initialized, so the unregistered field reads back zero.
 struct Partial {
@@ -86,6 +97,18 @@ int Tracked::liveCount = 0;
 
 int useTracked(Tracked t) {
   return t.value;
+}
+
+// Non-trivial outer value_object with a trivial sub-field: in a mixed call with
+// a trivial sibling argument, the trivial sub-field still reuses the invoker's
+// stack frame while the outer object and Tracked field use the heap.
+struct NestedTracked {
+  Id id;
+  Tracked t;
+};
+
+int sumMixedNested(Id id, NestedTracked nt) {
+  return id.index + nt.id.index + nt.t.value;
 }
 
 // Trivial but over-aligned past STACK_ALIGN: must keep the heap path, and the
@@ -118,11 +141,19 @@ EMSCRIPTEN_BINDINGS(trivial_value_stack) {
       .element(emscripten::index<1>())
       .element(emscripten::index<2>());
 
+  emscripten::value_object<NestedTrivial>("NestedTrivial")
+      .field("id", &NestedTrivial::id)
+      .field("v", &NestedTrivial::v);
+
   emscripten::value_object<Partial>("Partial")
       .field("regged", &Partial::regged);
 
   emscripten::value_object<Tracked>("Tracked")
       .field("value", &Tracked::value);
+
+  emscripten::value_object<NestedTracked>("NestedTracked")
+      .field("id", &NestedTracked::id)
+      .field("t", &NestedTracked::t);
 
   emscripten::value_object<BigAligned>("BigAligned")
       .field("x", &BigAligned::x)
@@ -132,8 +163,10 @@ EMSCRIPTEN_BINDINGS(trivial_value_stack) {
 
   emscripten::function("sumId", &sumId);
   emscripten::function("sumVec", &sumVec);
+  emscripten::function("sumNestedTrivial", &sumNestedTrivial);
   emscripten::function("readUnregistered", &readUnregistered);
   emscripten::function("useTracked", &useTracked);
+  emscripten::function("sumMixedNested", &sumMixedNested);
   emscripten::function("useBig", &useBig);
   emscripten::function("bigAddr", &bigAddr);
 }
@@ -146,8 +179,10 @@ int main() {
     var id = ({ index: 1, world: 2, generation: 3 });
     if (Module['sumId'](id) !== 6) throw 'sumId warmup';
     if (Module['sumVec'](id, [1, 2, 3]) !== 7) throw 'sumVec warmup';
+    if (Module['sumNestedTrivial']({ id: id, v: [1, 2, 3] }) !== 12) throw 'sumNestedTrivial warmup';
     if (Module['readUnregistered']({ regged: 9 }) !== 0) throw 'unregistered field not zeroed';
     if (Module['useTracked']({ value: 7 }) !== 7) throw 'useTracked warmup';
+    if (Module['sumMixedNested'](id, { id: id, t: { value: 7 } }) !== 9) throw 'sumMixedNested warmup';
     if (Module['useBig']({ x: 1, y: 2, z: 3, w: 4 }) !== 10) throw 'useBig warmup';
   });
   allocCount = 0;
@@ -159,6 +194,7 @@ int main() {
     for (var i = 0; i < 100; i++) {
       Module['sumId'](id);
       Module['sumVec'](id, [4, 5, 6]);
+      Module['sumNestedTrivial']({ id: id, v: [4, 5, 6] });
       Module['readUnregistered']({ regged: i });
     }
   });
@@ -174,6 +210,21 @@ int main() {
   });
   printf("tracked allocs: %d frees: %d live: %d\n", allocCount, freeCount, Tracked::liveCount);
   assert(allocCount == 10 && freeCount == 10);
+  assert(Tracked::liveCount == 0);
+
+  // A non-trivial value_object with a trivial sub-field reuses the invoker's
+  // stack frame for that sub-field when paired with a trivial argument (2 heap
+  // allocs per call: NestedTracked + Tracked, not 3).
+  allocCount = 0;
+  freeCount = 0;
+  EM_ASM({
+    var id = ({ index: 1, world: 2, generation: 3 });
+    for (var i = 0; i < 10; i++) {
+      if (Module['sumMixedNested'](id, { id: id, t: { value: i } }) !== 2 + i) throw 'sumMixedNested';
+    }
+  });
+  printf("mixed nested allocs: %d frees: %d live: %d\n", allocCount, freeCount, Tracked::liveCount);
+  assert(allocCount == 20 && freeCount == 20);
   assert(Tracked::liveCount == 0);
 
   // The over-aligned trivial type stays on the heap path and its wire object
