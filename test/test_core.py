@@ -6897,6 +6897,23 @@ void* operator new(size_t size) {
   def test_neon_wasm_simd(self):
     self.do_runf('neon/test_neon_wasm_simd.cpp', 'Success!', cflags=['-Wno-c++11-narrowing', '-mfpu=neon', '-msimd128', '-DSIMDE_NO_INLINE'])
 
+  def do_runf_native(self, filename, cflags=None, emcc_cflags=None, **kwargs):
+    """Build and run a test natively with clang, then compare Emscripten output against it."""
+    src = test_file(filename)
+    native_exe = utils.unsuffixed_basename(src)
+    compiler = CLANG_CXX if utils.suffix(src) in {'.cc', '.cxx', '.cpp'} else CLANG_CC
+    cflags = ['-Wpedantic'] + (cflags or [])
+    native_cmd = [
+      compiler, src,
+      '-o', native_exe,
+      '-D_CRT_SECURE_NO_WARNINGS=1',
+    ] + clang_native.get_clang_native_args() + cflags
+    self.run_process(native_cmd)
+    native_result = self.run_process([f'./{native_exe}'], stdout=PIPE).stdout
+
+    self.maybe_closure()
+    self.do_runf(src, native_result, cflags=cflags + (emcc_cflags or []), **kwargs)
+
   # Tests invoking the SIMD API via x86 SSE1 xmmintrin.h header (_mm_x() functions)
   @wasm_simd
   @crossplatform
@@ -6910,12 +6927,7 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse1(self, args):
-    src = test_file('sse/test_sse1.cpp')
-    self.run_process([CLANG_CXX, src, '-msse', '-o', 'test_sse1', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse1', stdout=PIPE).stdout
-
-    self.maybe_closure()
-    self.do_runf(src, native_result, cflags=['-I' + test_file('sse'), '-msse'] + args)
+    self.do_runf_native('sse/test_sse1.cpp', cflags=['-msse'], emcc_cflags=args)
 
   # Tests invoking the SIMD API via x86 SSE2 emmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6931,13 +6943,8 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse2(self, args):
-    src = test_file('sse/test_sse2.cpp')
-    self.run_process([CLANG_CXX, src, '-msse2', '-Wno-argument-outside-range', '-o', 'test_sse2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse2', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse2.cpp', cflags=['-msse2', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-fno-inline-functions', '-sSTACK_SIZE=1MB'] + args)
 
   # Tests invoking the SIMD API via x86 SSE3 pmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6945,13 +6952,7 @@ void* operator new(size_t size) {
   @requires_x64_cpu
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse3(self):
-    src = test_file('sse/test_sse3.cpp')
-    self.run_process([CLANG_CXX, src, '-msse3', '-Wno-argument-outside-range', '-o', 'test_sse3', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse3', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse3', '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse3.cpp', cflags=['-msse3', '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 SSSE3 tmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6959,13 +6960,7 @@ void* operator new(size_t size) {
   @requires_x64_cpu
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_ssse3(self):
-    src = test_file('sse/test_ssse3.cpp')
-    self.run_process([CLANG_CXX, src, '-mssse3', '-Wno-argument-outside-range', '-o', 'test_ssse3', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_ssse3', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mssse3', '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_ssse3.cpp', cflags=['-mssse3', '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 SSE4.1 smmintrin.h header (_mm_x() functions)
   @no_ubsan('https://github.com/emscripten-core/emscripten/issues/19749')
@@ -6975,14 +6970,9 @@ void* operator new(size_t size) {
   @is_slow_test
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse4_1(self):
-    src = test_file('sse/test_sse4_1.cpp')
     # Run with inlining disabled to avoid slow LLVM behavior with lots of macro expanded loops inside a function body.
-    self.run_process([CLANG_CXX, src, '-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range', '-o', 'test_sse4_1', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse4_1', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse4_1.cpp', cflags=['-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'])
 
   # Tests invoking the SIMD API via x86 SSE4.2 nmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6995,13 +6985,7 @@ void* operator new(size_t size) {
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse4(self, use_4_2):
     msse4 = '-msse4.2' if use_4_2 else '-msse4'
-    src = test_file('sse/test_sse4_2.cpp')
-    self.run_process([CLANG_CXX, src, msse4, '-Wno-argument-outside-range', '-o', 'test_sse4_2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse4_2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), msse4, '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse4_2.cpp', cflags=[msse4, '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 AVX avxintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -7016,13 +7000,8 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_avx(self, args):
-    src = test_file('sse/test_avx.cpp')
-    self.run_process([CLANG_CXX, src, '-mavx', '-Wno-argument-outside-range', '-Wpedantic', '-o', 'test_avx', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_avx', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mavx', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_avx.cpp', cflags=['-mavx', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-fno-inline-functions', '-sSTACK_SIZE=1MB'] + args)
 
   # Tests invoking the SIMD API via x86 AVX2 avx2intrin.h header (_mm_x()/_mm256_x() functions)
   @wasm_simd
@@ -7038,13 +7017,8 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_avx2(self, args):
-    src = test_file('sse/test_avx2.cpp')
-    self.run_process([CLANG_CXX, src, '-mavx2', '-Wno-argument-outside-range', '-Wpedantic', '-o', 'test_avx2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_avx2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mavx2', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_avx2.cpp', cflags=['-mavx2', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'] + args)
 
   @wasm_simd
   @no_big_endian('SIMD support is currently not compatible with big endian')
@@ -7063,12 +7037,8 @@ void* operator new(size_t size) {
   @is_slow_test
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_fma_relaxed(self):
-    src = test_file('sse/test_fma_relaxed.cpp')
-    self.run_process([CLANG_CXX, src, '-mfma', '-mavx', '-o', 'test_fma_relaxed', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args())
-    native_result = self.run_process('./test_fma_relaxed', stdout=PIPE).stdout
-
-    self.do_runf(src, native_result,
-                 cflags=['-I' + test_file('sse'), '-mavx', '-mfma', '-sSTACK_SIZE=1MB'])
+    self.do_runf_native('sse/test_fma_relaxed.cpp', cflags=['-mavx', '-mfma'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'])
 
   @wasm_simd
   def test_sse_diagnostics(self):
