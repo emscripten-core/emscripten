@@ -8,6 +8,8 @@ import os
 import re
 import shlex
 import subprocess
+import urllib.error
+import urllib.request
 from subprocess import PIPE
 
 from browser_common import DEFAULT_BROWSER_DATA_DIR, BrowserCore, get_browser, has_browser
@@ -187,3 +189,22 @@ class emrun(RunnerCore):
     self.assertContained('Testing ASCII characters: !"$%&\'()*+,-./:;<=>?@[\\]^_`{|}~', stdout)
     self.assertContained('Testing char sequences: %20%21 &auml;', stdout)
     self.assertContained('hello, error stream!', stderr)
+
+  def test_file_dump_outside_dump_out_directory(self):
+    # Verify that emrun refuses file dump POSTs that would write outside the dump
+    # out directory. This does not need a browser: the POST is sent directly.
+    os.makedirs('serve')
+    create_file('serve/app.html', '')
+    proc = subprocess.Popen([EMRUN, '--no-browser', '--port', '0', 'serve/app.html'],
+                            stdout=PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+      for line in proc.stdout:
+        if m := re.search(r'Now listening at http://[^:]+:(\d+)/', line):
+          break
+      with self.assertRaises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(f'http://127.0.0.1:{m[1]}/?file=../escaped.dat', data=b'DATA')
+      self.assertEqual(e.exception.code, 403)
+      self.assertNotExists('serve/escaped.dat')
+    finally:
+      proc.terminate()
+      print(proc.communicate()[0])
