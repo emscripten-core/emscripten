@@ -80,8 +80,8 @@ processname_killed_atexit = ''
 # By default the web server only accepts connections from the local computer.
 # Pass --public (or --hostname 0.0.0.0) to listen on all interfaces, which allows
 # connecting to this server via LAN addresses.
-default_webserver_hostname = '127.0.0.1'
-public_webserver_hostname = '0.0.0.0'
+DEFAULT_WEBSERVER_HOSTNAME = '127.0.0.1'
+PUBLIC_WEBSERVER_HOSTNAME = '0.0.0.0'
 
 # If user does not specify a --port parameter, this port is used to launch the
 # server.
@@ -1753,13 +1753,13 @@ def parse_args(args):
   # after parsing, since it depends on --android.
   parser.add_argument('--hostname',
                       help='Specifies the hostname the server runs in. '
-                           f'Default: {default_webserver_hostname} (only '
+                           f'Default: {DEFAULT_WEBSERVER_HOSTNAME} (only '
                            'connections from the local computer), or '
-                           f'{public_webserver_hostname} with --android.')
+                           f'{PUBLIC_WEBSERVER_HOSTNAME} with --android.')
 
-  parser.add_argument('--public', dest='hostname', action='store_const', const=public_webserver_hostname,
+  parser.add_argument('--public', dest='hostname', action='store_const', const=PUBLIC_WEBSERVER_HOSTNAME,
                       help='Listen on all network interfaces, so that the server can '
-                           f'be accessed from the LAN. Shorthand for --hostname {public_webserver_hostname}.')
+                           f'be accessed from the LAN. Shorthand for --hostname {PUBLIC_WEBSERVER_HOSTNAME}.')
 
   parser.add_argument('--port', default=default_webserver_port, type=int,
                       help='Specifies the port the server runs in.')
@@ -1881,9 +1881,9 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
     # connects to the web server via the LAN address of this computer. With
     # --android-tunnel the device connects via localhost through adb reverse.
     if options.android and not options.android_tunnel:
-      options.hostname = public_webserver_hostname
+      options.hostname = PUBLIC_WEBSERVER_HOSTNAME
     else:
-      options.hostname = default_webserver_hostname
+      options.hostname = DEFAULT_WEBSERVER_HOSTNAME
 
   if options.android_tunnel:
     options.android = True
