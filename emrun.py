@@ -1967,6 +1967,10 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
       hostname = 'localhost'
     elif options.android:
       hostname = socket.gethostbyname(socket.gethostname())
+    elif options.hostname in {DEFAULT_WEBSERVER_HOSTNAME, PUBLIC_WEBSERVER_HOSTNAME}:
+      # Pages built with --emrun only send their stdout/stderr/exit code back to
+      # emrun when served from 'localhost' (or port 6931), see emrun_postjs.js.
+      hostname = 'localhost'
     else:
       hostname = options.hostname
     # create url for browser after opening the server so we have the final port number in case we are binding to port 0
