@@ -895,7 +895,9 @@ var LibraryEmbind = {
           for (var i = 0; i < elementsLength; ++i) {
             elements[i].write(ptr, o[i], useStack);
           }
-          // Tag bit 0 on heap-allocated temporaries so C++ fromWireType destroys them.
+          // Tag bit 0 on heap-allocated temporaries so C++ fromWireType destroys
+          // them. Use `+ 1` instead of `| 1` to avoid 32-bit truncation under
+          // MEMORY64 / CAN_ADDRESS_2GB.
           return useStackFrame ? ptr : ptr + 1;
         },
         readValueFromPointer: readPointer,
@@ -1002,7 +1004,9 @@ var LibraryEmbind = {
           for (fieldName in fields) {
             fields[fieldName].write(ptr, o[fieldName], useStack);
           }
-          // Tag bit 0 on heap-allocated temporaries so C++ fromWireType destroys them.
+          // Tag bit 0 on heap-allocated temporaries so C++ fromWireType destroys
+          // them. Use `+ 1` instead of `| 1` to avoid 32-bit truncation under
+          // MEMORY64 / CAN_ADDRESS_2GB.
           return useStackFrame ? ptr : ptr + 1;
         },
         readValueFromPointer: readPointer,
