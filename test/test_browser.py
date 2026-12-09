@@ -60,6 +60,7 @@ from decorators import (
   also_with_wasmfs,
   disabled,
   flaky,
+  needs_make,
   no_2gb,
   no_4gb,
   no_highmem,
@@ -1060,7 +1061,7 @@ window.close = () => {
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL'])
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL', '-DDEPTH_ACTIVATED', '-DSTENCIL_ACTIVATED', '-DALPHA_ACTIVATED'])
 
-  # This test supersedes the one above, but it's skipped in the CI because anti-aliasing is not well supported by the Mesa software renderer.
+  # This test supersedes the one above, though anti-aliasing is not well supported by the Mesa software renderer.
   @requires_graphics_hardware
   def test_glut_glutget(self):
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL'])
@@ -1712,6 +1713,7 @@ window.close = () => {
     self.assertNotIn('gl-matrix', read_file('test.html'), 'Should not include glMatrix when not needed')
 
   @requires_graphics_hardware
+  @needs_make('mingw32-make')
   @parameterized({
     'Hello_Triangle': ('CH02_HelloTriangle.o', [], []),
     'Simple_VertexShader': ('CH08_SimpleVertexShader.o', [], []),
@@ -2613,7 +2615,7 @@ Module["preRun"] = () => {
   def test_html5_webgl_create_context_no_antialias(self, args):
     self.btest_exit('webgl_create_context.cpp', cflags=args + ['-DNO_ANTIALIAS', '-lGL'])
 
-  # This test supersedes the one above, but it's skipped in the CI because anti-aliasing is not well supported by the Mesa software renderer.
+  # This test supersedes the one above, though anti-aliasing is not well supported by the Mesa software renderer.
   @requires_graphics_hardware
   @parameterized({
     '': ([],),
