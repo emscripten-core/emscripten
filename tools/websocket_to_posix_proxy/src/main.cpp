@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cctype>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -36,10 +37,21 @@ static void base64_encode(void *dst, const void *src, size_t len) { // thread-sa
 #define on_error(...) { fprintf(stderr, __VA_ARGS__); fflush(stderr); exit(1); }
 #define MIN(a, b) ((a) <= (b) ? (a) : (b))
 
+// Header names are case-insensitive, and some clients (e.g. Node.js) send them in lower case.
+static const char *FindHttpHeader(const char *headers, const char *header) {
+  size_t len = strlen(header);
+  for (const char *pos = headers; *pos; ++pos) {
+    size_t i = 0;
+    while (i < len && pos[i] && std::tolower((unsigned char)pos[i]) == std::tolower((unsigned char)header[i])) ++i;
+    if (i == len) return pos;
+  }
+  return NULL;
+}
+
 // Given a multiline string of HTTP headers, returns a pointer to the beginning
 // of the value of given header inside the string that was passed in.
 static int GetHttpHeader(const char *headers, const char *header, char *out, int maxBytesOut) { // thread-safe, re-entrant
-  const char *pos = strstr(headers, header);
+  const char *pos = FindHttpHeader(headers, header);
   if (!pos) return 0;
   pos += strlen(header);
   const char *end = pos;
