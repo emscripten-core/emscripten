@@ -1969,7 +1969,8 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
       hostname = socket.gethostbyname(socket.gethostname())
     elif options.hostname in {DEFAULT_WEBSERVER_HOSTNAME, PUBLIC_WEBSERVER_HOSTNAME}:
       # Pages built with --emrun only send their stdout/stderr/exit code back to
-      # emrun when served from 'localhost' (or port 6931), see emrun_postjs.js.
+      # emrun when served from 'localhost' or '127.0.0.1' (or port 6931), see
+      # emrun_postjs.js.
       hostname = 'localhost'
     else:
       hostname = options.hostname
