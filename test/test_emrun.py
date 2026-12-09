@@ -8,7 +8,7 @@ import os
 import re
 import shlex
 import subprocess
-from subprocess import PIPE
+from subprocess import PIPE, STDOUT
 
 from browser_common import DEFAULT_BROWSER_DATA_DIR, BrowserCore, get_browser, has_browser
 from common import (
@@ -26,6 +26,27 @@ from decorators import also_with_pthreads, parameterized
 
 
 class emrun(RunnerCore):
+  emrun_proc = None
+
+  def tearDown(self):
+    if self.emrun_proc:
+      print('Terminating emrun server')
+      self.emrun_proc.terminate()
+      self.emrun_proc.communicate()
+      self.emrun_proc = None
+    super().tearDown()
+
+  def start_emrun(self, args, **kwargs):
+    """Start an emrun subprocess that will be terminated in tearDown."""
+    assert self.emrun_proc is None
+    kwargs.setdefault('stdout', PIPE)
+    kwargs.setdefault('stderr', STDOUT)
+    kwargs.setdefault('text', True)
+    cmd = [EMRUN] + args
+    print(f'Starting emrun: {shlex.join(cmd)}')
+    self.emrun_proc = subprocess.Popen(cmd, **kwargs)
+    return self.emrun_proc
+
   def test_emrun_info(self):
     if not has_browser():
       self.skipTest('need a browser')
@@ -44,22 +65,17 @@ class emrun(RunnerCore):
       self.skipTest('need a browser')
 
     self.run_process([EMCC, test_file('test_emrun.c'), '--emrun', '-o', 'hello_world.html'])
-    proc = subprocess.Popen([EMRUN, '--no-browser', '.', '--port=3333', '--timeout', '60'], stdout=PIPE, text=True)
-    try:
-      if get_browser():
-        url = 'http://localhost:3333/hello_world.html?argv0'
-        print(f'Starting browser to {url}')
-        BrowserCore.browser_open(url)
-        try:
-          stdout = proc.stdout.read()
-          self.assertContained('Dumping out file', stdout)
-        finally:
-          print('Terminating browser')
-          BrowserCore.browser_terminate()
-    finally:
-      print('Terminating emrun server')
-      proc.terminate()
-      proc.wait()
+    proc = self.start_emrun(['--no-browser', '.', '--port=3333', '--timeout', '60'])
+    if get_browser():
+      url = 'http://localhost:3333/hello_world.html?argv0'
+      print(f'Starting browser to {url}')
+      BrowserCore.browser_open(url)
+      try:
+        stdout = proc.stdout.read()
+        self.assertContained('Dumping out file', stdout)
+      finally:
+        print('Terminating browser')
+        BrowserCore.browser_terminate()
 
   @parameterized({
     'default': ([], '127.0.0.1'),
@@ -88,20 +104,15 @@ class emrun(RunnerCore):
         create_file('fake_adb/adb', '#!/bin/sh\nexit 0\n')
         os.chmod('fake_adb/adb', 0o755)
       env['PATH'] = self.in_dir('fake_adb') + os.pathsep + env['PATH']
-    proc = subprocess.Popen([EMRUN, '--no-browser', '--verbose', '--port', '0'] + args + [self.in_dir('app.html')],
-                            stdout=PIPE, stderr=subprocess.STDOUT, text=True, env=env)
-    try:
-      host = None
-      for line in proc.stdout:
-        print(line, end='')
-        m = re.search(r'Starting web server: http://([^:/]+):\d+/', line)
-        if m:
-          host = m.group(1)
-          break
-      self.assertEqual(host, expected_host)
-    finally:
-      proc.terminate()
-      proc.communicate()
+    proc = self.start_emrun(['--no-browser', '--verbose', '--port', '0'] + args + [self.in_dir('app.html')], env=env)
+    host = None
+    for line in proc.stdout:
+      print(line, end='')
+      m = re.search(r'Starting web server: http://([^:/]+):\d+/', line)
+      if m:
+        host = m.group(1)
+        break
+    self.assertEqual(host, expected_host)
 
   def test_program_arg_separator(self):
     # Verify that trying to pass argument to the page without the `--` separator will
