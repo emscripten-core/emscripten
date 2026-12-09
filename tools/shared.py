@@ -218,6 +218,17 @@ def exec_process(cmd):
   utils.exec(cmd)
 
 
+def js_tool_path(tool):
+  """Return the path to a JS compiler tool.
+
+  Returns the unbundled source under `tools/` when `EMCC_NO_BUNDLE` is set,
+  or the bundled file under `dist/` otherwise.
+  """
+  if utils.get_env_bool('EMCC_NO_BUNDLE'):
+    return path_from_root('tools', tool)
+  return path_from_root('dist', tool)
+
+
 def run_js_tool(filename, jsargs=[], node_args=[], **kw):  # ruff: ignore[mutable-argument-default]
   """Execute a javascript tool.
 
