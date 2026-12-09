@@ -1713,7 +1713,7 @@ window.close = () => {
     self.assertNotIn('gl-matrix', read_file('test.html'), 'Should not include glMatrix when not needed')
 
   @requires_graphics_hardware
-  @needs_make('mingw32-make')
+  @needs_make('make')
   @parameterized({
     'Hello_Triangle': ('CH02_HelloTriangle.o', [], []),
     'Simple_VertexShader': ('CH08_SimpleVertexShader.o', [], []),
