@@ -37,14 +37,13 @@ class emrun(RunnerCore):
     super().tearDown()
 
   def start_emrun(self, args, **kwargs):
-    """Start an emrun subprocess that will be terminated in tearDown."""
+    """Start an emrun subprocess and ensure it is terminated in tearDown."""
     assert self.emrun_proc is None
     kwargs.setdefault('stdout', PIPE)
     kwargs.setdefault('stderr', STDOUT)
-    kwargs.setdefault('text', True)
-    cmd = [EMRUN] + args
+    cmd = [EMRUN, '--timeout', '30'] + args
     print(f'Starting emrun: {shlex.join(cmd)}')
-    self.emrun_proc = subprocess.Popen(cmd, **kwargs)
+    self.emrun_proc = subprocess.Popen(cmd, text=True, encoding='utf-8', **kwargs)
     return self.emrun_proc
 
   def test_emrun_info(self):
@@ -65,7 +64,7 @@ class emrun(RunnerCore):
       self.skipTest('need a browser')
 
     self.run_process([EMCC, test_file('test_emrun.c'), '--emrun', '-o', 'hello_world.html'])
-    proc = self.start_emrun(['--no-browser', '.', '--port=3333', '--timeout', '60'])
+    proc = self.start_emrun(['--no-browser', '.', '--port=3333'])
     if get_browser():
       url = 'http://localhost:3333/hello_world.html?argv0'
       print(f'Starting browser to {url}')
@@ -146,7 +145,7 @@ class emrun(RunnerCore):
     if '-pthread' in self.cflags:
       port = '6940'
 
-    args_base = [EMRUN, '--timeout', '30', '--safe_firefox_profile',
+    args_base = ['--safe_firefox_profile',
                  '--kill-exit', '--port', port, '--verbose',
                  '--log-stdout', self.in_dir('stdout.txt'),
                  '--log-stderr', self.in_dir('stderr.txt')]
@@ -177,9 +176,9 @@ class emrun(RunnerCore):
         args_base += ['--browser_args', ' ' + shlex.join(browser_args)]
 
     args = args_base + args + [self.in_dir('test_emrun.html'), '--', '1', '2', '--3', 'escaped space', 'with_underscore']
-    print(shlex.join(args))
-    proc = self.run_process(args, check=False)
-    self.assertEqual(proc.returncode, 100)
+    proc = self.start_emrun(args)
+    print(proc.stdout.read(), end='')
+    self.assertEqual(proc.wait(), 100)
     dump_dir = 'dump_out'
     if '--dump_out_directory' in args:
       dump_dir = 'other dir/multiple'
