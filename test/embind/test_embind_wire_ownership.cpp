@@ -181,7 +181,7 @@ EMSCRIPTEN_BINDINGS(wire_ownership) {
   function("sumMixed", &sumMixed);
   function("sumPairArr", &sumPairArr);
   function("readNonMovableRval", &readNonMovableRval);
-  // Compile-time check that non-deletable types bypass WireRef via can_own_wire_ptr.
+  // Compile-time check that WireRef does not instantiate raw_destructor at borrowed call sites.
   function("readDeletedOpDelete", &readDeletedOpDelete);
   function("readGlobalByte", &readGlobalByte);
   function("getGlobalSecond", &getGlobalSecond, allow_raw_pointers());
