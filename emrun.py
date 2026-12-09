@@ -488,9 +488,17 @@ user_pref("gfx.webgpu.ignore-blocklist", true);
 // (Added in Firefox 127, https://bugzil.la/1850627)
 user_pref("javascript.options.wasm_js_promise_integration", true);
 
+// Don't register Firefox to launch automatically on Windows login on first run
+// (Added in Firefox 153, https://bugzil.la/2038097)
+user_pref("browser.startup.windowsLaunchOnLogin.defaultEnabled", false);
+
 // Don't show OS-level prompts like "Would you like to pin Firefox to your taskbar?" on startup
 // (Added in Firefox 154, https://bugzil.la/2055457)
 user_pref("browser.bypassAutoTriggerActions", true);
+
+// Mark the first-run launch-on-login default as already applied, so Nimbus can't turn it on
+// (Added in Firefox 154, https://bugzil.la/2049494)
+user_pref("browser.startup.windowsLaunchOnLogin.alreadyApplied", true);
 '''
 
 
