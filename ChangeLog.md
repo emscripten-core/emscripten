@@ -24,6 +24,10 @@ See docs/process.md for more on how version tagging works.
   interfaces. Pass the new `--public` flag (a shorthand for
   `--hostname 0.0.0.0`) to make the web server accessible from other computers
   on the LAN. `--android` implies `--public`.
+- With a WebGL context proxied to the main thread, `glGetIntegerv()` of
+  `GL_CURRENT_PROGRAM`, `GL_STENCIL_WRITEMASK`, `GL_STENCIL_BACK_WRITEMASK` and
+  `GL_STENCIL_CLEAR_VALUE` is answered on the calling thread once known,
+  without a synchronous round trip to the main thread.
 
 7.0.4 - 12/08/26
 ----------------

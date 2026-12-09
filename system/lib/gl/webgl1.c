@@ -7,6 +7,7 @@
 #include <assert.h>
 #include <emscripten/threading.h>
 #include <emscripten/console.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
@@ -72,6 +73,35 @@ static inline pthread_t GetCurrentTargetThread() {
   return GetOwningThread(emscripten_webgl_get_current_context());
 }
 
+// State the calling thread keeps for a context proxied to the main thread, so
+// that reading it back needs no synchronous round trip. It assumes that no
+// other thread changes this state while the context is current here.
+typedef struct ProxiedContextState {
+  bool hasProgram, hasStencilWriteMask, hasStencilBackWriteMask, hasStencilClearValue;
+  GLint program, stencilWriteMask, stencilBackWriteMask, stencilClearValue;
+} ProxiedContextState;
+
+static _Thread_local ProxiedContextState proxiedState;
+
+static GLint *GetProxiedStateValue(GLenum pname, bool **known) {
+  switch (pname) {
+    case GL_CURRENT_PROGRAM:
+      *known = &proxiedState.hasProgram;
+      return &proxiedState.program;
+    case GL_STENCIL_WRITEMASK:
+      *known = &proxiedState.hasStencilWriteMask;
+      return &proxiedState.stencilWriteMask;
+    case GL_STENCIL_BACK_WRITEMASK:
+      *known = &proxiedState.hasStencilBackWriteMask;
+      return &proxiedState.stencilBackWriteMask;
+    case GL_STENCIL_CLEAR_VALUE:
+      *known = &proxiedState.hasStencilClearValue;
+      return &proxiedState.stencilClearValue;
+    default:
+      return NULL;
+  }
+}
+
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE emscripten_webgl_create_context(const char *target, const EmscriptenWebGLContextAttributes *attributes) {
   GL_FUNCTION_TRACE();
   if (!attributes) {
@@ -94,6 +124,8 @@ EMSCRIPTEN_RESULT emscripten_webgl_make_context_current(EMSCRIPTEN_WEBGL_CONTEXT
   GL_FUNCTION_TRACE();
   if (emscripten_webgl_get_current_context() == context)
     return EMSCRIPTEN_RESULT_SUCCESS;
+
+  memset(&proxiedState, 0, sizeof(proxiedState));
 
   if (context && GetOwningThread(context) == pthread_self()) {
     EMSCRIPTEN_RESULT r = _emscripten_webgl_make_context_current_calling_thread(context);
@@ -194,7 +226,16 @@ RET_SYNC_GL_FUNCTION_1(EM_FUNC_SIG_II, GLenum, glCheckFramebufferStatus, GLenum)
 ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glClear, GLbitfield);
 ASYNC_GL_FUNCTION_4(EM_FUNC_SIG_VFFFF, void, glClearColor, GLfloat, GLfloat, GLfloat, GLfloat);
 ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VF, void, glClearDepthf, GLfloat);
-ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glClearStencil, GLint);
+void glClearStencil(GLint s) {
+  GL_FUNCTION_TRACE();
+  if (pthread_getspecific(currentThreadOwnsItsWebGLContext)) {
+    emscripten_glClearStencil(s);
+    return;
+  }
+  proxiedState.stencilClearValue = s;
+  proxiedState.hasStencilClearValue = true;
+  emscripten_async_run_in_main_runtime_thread(EM_FUNC_SIG_VI, &emscripten_glClearStencil, s);
+}
 ASYNC_GL_FUNCTION_4(EM_FUNC_SIG_VIIII, void, glColorMask, GLboolean, GLboolean, GLboolean, GLboolean);
 ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glCompileShader, GLuint);
 VOID_SYNC_GL_FUNCTION_8(EM_FUNC_SIG_VIIIIIIII, void, glCompressedTexImage2D, GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *);
@@ -206,7 +247,17 @@ RET_SYNC_GL_FUNCTION_1(EM_FUNC_SIG_II, GLuint, glCreateShader, GLenum);
 ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glCullFace, GLenum);
 VOID_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glDeleteBuffers, GLsizei, const GLuint *);
 VOID_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glDeleteFramebuffers, GLsizei, const GLuint *);
-ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glDeleteProgram, GLuint);
+void glDeleteProgram(GLuint program) {
+  GL_FUNCTION_TRACE();
+  if (pthread_getspecific(currentThreadOwnsItsWebGLContext)) {
+    emscripten_glDeleteProgram(program);
+    return;
+  }
+  // libwebgl.js reports a deleted program as no longer current.
+  if (program && proxiedState.program == (GLint)program)
+    proxiedState.hasProgram = false;
+  emscripten_async_run_in_main_runtime_thread(EM_FUNC_SIG_VI, &emscripten_glDeleteProgram, program);
+}
 VOID_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glDeleteRenderbuffers, GLsizei, const GLuint *);
 ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glDeleteShader, GLuint);
 VOID_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glDeleteTextures, GLsizei, const GLuint *);
@@ -244,7 +295,24 @@ VOID_SYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIIP, void, glGetBufferParameteriv, GLenum, 
 RET_SYNC_GL_FUNCTION_0(EM_FUNC_SIG_I, GLenum, glGetError);
 VOID_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_VIP, void, glGetFloatv, GLenum, GLfloat *);
 VOID_SYNC_GL_FUNCTION_4(EM_FUNC_SIG_VIIII, void, glGetFramebufferAttachmentParameteriv, GLenum, GLenum, GLenum, GLint *);
-VOID_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_VIP, void, glGetIntegerv, GLenum, GLint *);
+void glGetIntegerv(GLenum pname, GLint *data) {
+  GL_FUNCTION_TRACE();
+  if (pthread_getspecific(currentThreadOwnsItsWebGLContext)) {
+    emscripten_glGetIntegerv(pname, data);
+    return;
+  }
+  bool *known;
+  GLint *value = GetProxiedStateValue(pname, &known);
+  if (value && *known && data) {
+    *data = *value;
+    return;
+  }
+  emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_VIP, &emscripten_glGetIntegerv, pname, data);
+  if (value && data) {
+    *value = *data;
+    *known = true;
+  }
+}
 VOID_SYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIIP, void, glGetProgramiv, GLuint, GLenum, GLint *);
 VOID_SYNC_GL_FUNCTION_4(EM_FUNC_SIG_VIIPP, void, glGetProgramInfoLog, GLuint, GLsizei, GLsizei *, GLchar *);
 VOID_SYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIIP, void, glGetRenderbufferParameteriv, GLenum, GLenum, GLint *);
@@ -282,8 +350,33 @@ VOID_SYNC_GL_FUNCTION_5(EM_FUNC_SIG_VIIIII, void, glShaderBinary, GLsizei, const
 VOID_SYNC_GL_FUNCTION_4(EM_FUNC_SIG_VIIPP, void, glShaderSource, GLuint, GLsizei, const GLchar *const*, const GLint *);
 ASYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIII, void, glStencilFunc, GLenum, GLint, GLuint);
 ASYNC_GL_FUNCTION_4(EM_FUNC_SIG_VIIII, void, glStencilFuncSeparate, GLenum, GLenum, GLint, GLuint);
-ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glStencilMask, GLuint);
-ASYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glStencilMaskSeparate, GLenum, GLuint);
+void glStencilMask(GLuint mask) {
+  GL_FUNCTION_TRACE();
+  if (pthread_getspecific(currentThreadOwnsItsWebGLContext)) {
+    emscripten_glStencilMask(mask);
+    return;
+  }
+  proxiedState.stencilWriteMask = proxiedState.stencilBackWriteMask = (GLint)mask;
+  proxiedState.hasStencilWriteMask = proxiedState.hasStencilBackWriteMask = true;
+  emscripten_async_run_in_main_runtime_thread(EM_FUNC_SIG_VI, &emscripten_glStencilMask, mask);
+}
+
+void glStencilMaskSeparate(GLenum face, GLuint mask) {
+  GL_FUNCTION_TRACE();
+  if (pthread_getspecific(currentThreadOwnsItsWebGLContext)) {
+    emscripten_glStencilMaskSeparate(face, mask);
+    return;
+  }
+  if (face == GL_FRONT || face == GL_FRONT_AND_BACK) {
+    proxiedState.stencilWriteMask = (GLint)mask;
+    proxiedState.hasStencilWriteMask = true;
+  }
+  if (face == GL_BACK || face == GL_FRONT_AND_BACK) {
+    proxiedState.stencilBackWriteMask = (GLint)mask;
+    proxiedState.hasStencilBackWriteMask = true;
+  }
+  emscripten_async_run_in_main_runtime_thread(EM_FUNC_SIG_VII, &emscripten_glStencilMaskSeparate, face, mask);
+}
 ASYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIII, void, glStencilOp, GLenum, GLenum, GLenum);
 ASYNC_GL_FUNCTION_4(EM_FUNC_SIG_VIIII, void, glStencilOpSeparate, GLenum, GLenum, GLenum, GLenum);
 
@@ -581,7 +674,16 @@ void glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose, cons
   emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_VIIIP, &emscripten_glUniformMatrix4fv, location, count, transpose, value);
 }
 
-ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glUseProgram, GLuint);
+void glUseProgram(GLuint program) {
+  GL_FUNCTION_TRACE();
+  if (pthread_getspecific(currentThreadOwnsItsWebGLContext)) {
+    emscripten_glUseProgram(program);
+    return;
+  }
+  proxiedState.program = (GLint)program;
+  proxiedState.hasProgram = true;
+  emscripten_async_run_in_main_runtime_thread(EM_FUNC_SIG_VI, &emscripten_glUseProgram, program);
+}
 ASYNC_GL_FUNCTION_1(EM_FUNC_SIG_VI, void, glValidateProgram, GLuint);
 ASYNC_GL_FUNCTION_2(EM_FUNC_SIG_VIF, void, glVertexAttrib1f, GLuint, GLfloat);
 VOID_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glVertexAttrib1fv, GLuint, const GLfloat *);

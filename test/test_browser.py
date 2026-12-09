@@ -4349,6 +4349,12 @@ Module["preRun"] = () => {
   def test_webgl_proxied_implicit_swap(self):
     self.btest_exit('webgl_proxied_implicit_swap.c', cflags=['-lGL', '-pthread', '-sPROXY_TO_PTHREAD', '-sOFFSCREEN_FRAMEBUFFER', '-sGL_SUPPORT_EXPLICIT_SWAP_CONTROL'])
 
+  # Tests that program and stencil state read back from a WebGL context that is
+  # proxied to the main thread matches the context's own.
+  @requires_graphics_hardware
+  def test_webgl_proxied_state_reads(self):
+    self.btest_exit('webgl_proxied_state_reads.c', cflags=['-lGL', '-pthread', '-sPROXY_TO_PTHREAD', '-sOFFSCREEN_FRAMEBUFFER'])
+
   # Tests that VAOs can be used even if WebGL enableExtensionsByDefault is set to 0.
   @requires_graphics_hardware
   def test_webgl_vao_without_automatic_extensions(self):
