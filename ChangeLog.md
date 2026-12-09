@@ -20,6 +20,10 @@ See docs/process.md for more on how version tagging works.
 
 7.0.5 (in development)
 ----------------------
+- emrun now listens only on `127.0.0.1` by default, instead of on all network
+  interfaces. Pass the new `--public` flag (a shorthand for
+  `--hostname 0.0.0.0`) to make the web server accessible from other computers
+  on the LAN. `--android` implies `--public`.
 
 7.0.4 - 12/08/26
 ----------------

@@ -5,12 +5,23 @@
 
 import argparse
 import os
+import re
 import shlex
 import subprocess
 from subprocess import PIPE
 
 from browser_common import DEFAULT_BROWSER_DATA_DIR, BrowserCore, get_browser, has_browser
-from common import EMCC, EMRUN, RunnerCore, force_delete_dir, path_from_root, read_file, test_file
+from common import (
+  EMCC,
+  EMRUN,
+  WINDOWS,
+  RunnerCore,
+  create_file,
+  force_delete_dir,
+  path_from_root,
+  read_file,
+  test_file,
+)
 from decorators import also_with_pthreads, parameterized
 
 
@@ -49,6 +60,48 @@ class emrun(RunnerCore):
       print('Terminating emrun server')
       proc.terminate()
       proc.wait()
+
+  @parameterized({
+    'default': ([], '127.0.0.1'),
+    'public': (['--public'], '0.0.0.0'),
+    'hostname': (['--hostname', '0.0.0.0'], '0.0.0.0'),
+    # When both --public and --hostname are passed, the last one takes effect.
+    'public_then_hostname': (['--public', '--hostname', '127.0.0.1'], '127.0.0.1'),
+    'hostname_then_public': (['--hostname', '127.0.0.1', '--public'], '0.0.0.0'),
+    # --android implies --public, unless --hostname is given.
+    'android': (['--android'], '0.0.0.0'),
+    'android_hostname': (['--android', '--hostname', '127.0.0.1'], '127.0.0.1'),
+    # With --android-tunnel the device connects via localhost.
+    'android_tunnel': (['--android-tunnel'], '127.0.0.1'),
+  })
+  def test_hostname(self, args, expected_host):
+    # Verify which network interface the emrun web server listens on. This does
+    # not need a browser or an Android device.
+    create_file('app.html', 'page')
+    env = os.environ.copy()
+    if '--android' in args or '--android-tunnel' in args:
+      # --android requires adb in PATH. Put a stub adb there that does nothing.
+      os.mkdir('fake_adb')
+      if WINDOWS:
+        create_file('fake_adb/adb.bat', '@exit /b 0\n')
+      else:
+        create_file('fake_adb/adb', '#!/bin/sh\nexit 0\n')
+        os.chmod('fake_adb/adb', 0o755)
+      env['PATH'] = self.in_dir('fake_adb') + os.pathsep + env['PATH']
+    proc = subprocess.Popen([EMRUN, '--no-browser', '--verbose', '--port', '0'] + args + [self.in_dir('app.html')],
+                            stdout=PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    try:
+      host = None
+      for line in proc.stdout:
+        print(line, end='')
+        m = re.search(r'Starting web server: http://([^:/]+):\d+/', line)
+        if m:
+          host = m.group(1)
+          break
+      self.assertEqual(host, expected_host)
+    finally:
+      proc.terminate()
+      proc.communicate()
 
   def test_program_arg_separator(self):
     # Verify that trying to pass argument to the page without the `--` separator will
