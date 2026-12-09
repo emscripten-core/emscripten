@@ -77,10 +77,11 @@ page_exit_code = None
 # browser itself.
 processname_killed_atexit = ''
 
-# Using "0.0.0.0" means "all interfaces", which should allow connecting to this
-# server via LAN addresses. Using "localhost" should allow only connecting from
-# local computer.
-default_webserver_hostname = '0.0.0.0'
+# By default the web server only accepts connections from the local computer.
+# Pass --public (or --hostname 0.0.0.0) to listen on all interfaces, which allows
+# connecting to this server via LAN addresses.
+DEFAULT_WEBSERVER_HOSTNAME = '127.0.0.1'
+PUBLIC_WEBSERVER_HOSTNAME = '0.0.0.0'
 
 # If user does not specify a --port parameter, this port is used to launch the
 # server.
@@ -1755,8 +1756,18 @@ def parse_args(args):
   parser.add_argument('--verbose', action='store_true',
                       help='Enable verbose logging from emrun internal operation.')
 
-  parser.add_argument('--hostname', default=default_webserver_hostname,
-                      help='Specifies the hostname the server runs in.')
+  # --hostname and --public both set options.hostname, so the last one given on
+  # the command line takes effect. If neither is given, the default is chosen
+  # after parsing, since it depends on --android.
+  parser.add_argument('--hostname',
+                      help='Specifies the hostname the server runs in. '
+                           f'Default: {DEFAULT_WEBSERVER_HOSTNAME} (only '
+                           'connections from the local computer), or '
+                           f'{PUBLIC_WEBSERVER_HOSTNAME} with --android.')
+
+  parser.add_argument('--public', dest='hostname', action='store_const', const=PUBLIC_WEBSERVER_HOSTNAME,
+                      help='Listen on all network interfaces, so that the server can '
+                           f'be accessed from the LAN. Shorthand for --hostname {PUBLIC_WEBSERVER_HOSTNAME}.')
 
   parser.add_argument('--port', default=default_webserver_port, type=int,
                       help='Specifies the port the server runs in.')
@@ -1797,7 +1808,8 @@ def parse_args(args):
 
   parser.add_argument('--android', action='store_true',
                       help='Launches the page in a browser of an Android '
-                           'device connected to an USB on the local system. (via adb)')
+                           'device connected to an USB on the local system. (via adb) '
+                           'Implies --public, unless --hostname is given.')
 
   parser.add_argument('--android-tunnel', action='store_true',
                       help='Expose the port directly to the Android device '
@@ -1871,6 +1883,15 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
     else:
       options.browser_args = f'--new --fresh --background -a {options.browser} {options.browser_args}'
       options.browser = 'open'
+
+  if options.hostname is None:
+    # --android (without --android-tunnel) implies --public, since the device
+    # connects to the web server via the LAN address of this computer. With
+    # --android-tunnel the device connects via localhost through adb reverse.
+    if options.android and not options.android_tunnel:
+      options.hostname = PUBLIC_WEBSERVER_HOSTNAME
+    else:
+      options.hostname = DEFAULT_WEBSERVER_HOSTNAME
 
   if options.android_tunnel:
     options.android = True
