@@ -622,7 +622,12 @@ private:
     if constexpr (std::is_void_v<Ret>) {
       invokeEmval<RetWire>(mc, handle, methodName, argv);
     } else {
-      return unwrapWire(BindingType<Ret>::fromWireType(invokeEmval<RetWire>(mc, handle, methodName, argv)));
+      using FromWire = decltype(BindingType<Ret>::fromWireType(std::declval<RetWire>()));
+      if constexpr (is_wire_ref<std::remove_cv_t<std::remove_reference_t<FromWire>>>::value) {
+        return BindingType<Ret>::fromWireType(invokeEmval<RetWire>(mc, handle, methodName, argv)).get();
+      } else {
+        return BindingType<Ret>::fromWireType(invokeEmval<RetWire>(mc, handle, methodName, argv));
+      }
     }
   }
 

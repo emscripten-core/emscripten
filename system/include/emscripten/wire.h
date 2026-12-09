@@ -282,7 +282,7 @@ using WireDestructorFn = void (*)(void*);
 
 template<typename T>
 void destroyOwnedWire(void* ptr) {
-    raw_destructor(static_cast<T*>(ptr));
+    internal::raw_destructor<T>(static_cast<T*>(ptr));
 }
 
 template<typename T>
@@ -291,7 +291,11 @@ EMBIND_VISIBILITY_DEFAULT inline WireDestructorFn owned_wire_destructor = nullpt
 template<typename T>
 EMSCRIPTEN_ALWAYS_INLINE void markOwnedWireType() {
     using C = typename Canonicalized<T>::type;
-    owned_wire_destructor<C> = &destroyOwnedWire<C>;
+    // Workers re-run EMSCRIPTEN_BINDINGS on startup; skip redundant writes to
+    // avoid data races with concurrent WireRef reads on other threads.
+    if (!owned_wire_destructor<C>) {
+        owned_wire_destructor<C> = &destroyOwnedWire<C>;
+    }
 }
 
 template<typename T>
@@ -323,7 +327,7 @@ struct WireRef {
     }
 
     EMSCRIPTEN_ALWAYS_INLINE ActualT& get() const {
-        if ((raw & 1) && getOwnedWireDestructor<ActualT>() != nullptr) {
+        if (isOwned()) {
             return *reinterpret_cast<ActualT*>(raw - 1);
         }
         return *reinterpret_cast<ActualT*>(raw);
