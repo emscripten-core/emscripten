@@ -11,6 +11,13 @@ EMSCRIPTEN_KEEPALIVE void sync1() {
   printf("done\n");
 }
 
+EMSCRIPTEN_KEEPALIVE void async1() {}
+
+EM_JS(void, checkAddresses, (em_callback_func sync, em_callback_func async), {
+  if (addFunction(wasmExports['sync1']) != sync) throw new Error('sync1 added twice');
+  if (addFunction(wasmExports['async1']) != async) throw new Error('async1 added twice');
+});
+
 EM_JS(int, getFunc, (em_callback_func func), {
   /* this calls updateTableMap, which will call getWasmTableEntry on all functions
      in the wasmTable. If sync1 was registered as asynchronous, that function will fail */
@@ -18,6 +25,7 @@ EM_JS(int, getFunc, (em_callback_func func), {
 });
 
 int main() {
+  checkAddresses(&sync1, &async1);
   int (*callback)() = (int (*)())getFunc(&sync1);
   callback();
 }

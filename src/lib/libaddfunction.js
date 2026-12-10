@@ -220,6 +220,9 @@ addToLibrary({
         var item = getWasmTableEntry(i);
         // Ignore null values.
         if (item) {
+#if ASYNCIFY == 2
+          item = item.orig || item;
+#endif
           functionsInTableMap.set(item, i);
         }
       }
@@ -232,6 +235,9 @@ addToLibrary({
       functionsInTableMap = new WeakMap();
       updateTableMap(0, {{{ from64Expr('wasmTable.length') }}});
     }
+#if ASYNCIFY == 2
+    func = func.orig || func;
+#endif
     return functionsInTableMap.get(func) || 0;
   },
 
@@ -258,6 +264,9 @@ addToLibrary({
 #if ASSERTIONS
     assert(typeof func !== 'undefined');
 #endif // ASSERTIONS
+#if ASYNCIFY == 2
+    func = func.orig || func;
+#endif
     // Check if the function is already in the table, to ensure each function
     // gets a unique index.
     var rtn = getFunctionAddress(func);
@@ -303,7 +312,12 @@ addToLibrary({
   },
 
   $removeFunction: (index) => {
+#if ASYNCIFY == 2
+    var func = getWasmTableEntry(index);
+    functionsInTableMap.delete(func?.orig || func);
+#else
     functionsInTableMap.delete(getWasmTableEntry(index));
+#endif
     setWasmTableEntry(index, null);
     freeTableIndexes.push(index);
   },

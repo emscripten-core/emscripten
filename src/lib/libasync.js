@@ -469,7 +469,10 @@ addToLibrary({
 #if ASYNCIFY_DEBUG
       dbg('asyncify: makeAsyncFunction for', original);
 #endif
-      return WebAssembly.promising(original);
+      var wrapper = WebAssembly.promising(original);
+      // The table map and dynamic linking key on the wasm function.
+      wrapper.orig = original;
+      return wrapper;
     },
 #endif
   },
