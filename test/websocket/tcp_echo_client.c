@@ -93,12 +93,14 @@ int main(int argc , char *argv[]) {
     perror("getsockname failed. Error");
     return 1;
   }
+  assert(len == sizeof(local));
   assert(local.sin_port != 0);
   len = sizeof(peer);
   if (getpeername(sock, (struct sockaddr *)&peer, &len) < 0) {
     perror("getpeername failed. Error");
     return 1;
   }
+  assert(len == sizeof(peer));
   assert(peer.sin_port == htons(7777));
   for (int i = 0; i < 10; ++i) {
     const char message[] = "hello world";
