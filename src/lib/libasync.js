@@ -624,13 +624,15 @@ addToLibrary({
       return (...args) => {
         var ret = func(...args);
         var act = Asyncify.act;
-        if (ret instanceof Promise && Asyncify.canSuspend && act) {
+        // JSPI suspends on any return value, resolving it as a promise.
+        if (Asyncify.canSuspend && act) {
           act.sp = stackSave();
           if (!act.inPlace) Asyncify.checkStack(act, act.sp);
           act.suspended = true;
           if (Asyncify.armed === act) Asyncify.disarm();
-          ret = ret.then((v) => Asyncify.resume(act).then(() => v),
-                         (e) => Asyncify.resume(act).then(() => { throw e; }));
+          ret = Promise.resolve(ret).then(
+            (v) => Asyncify.resume(act).then(() => v),
+            (e) => Asyncify.resume(act).then(() => { throw e; }));
         }
         return ret;
       };
