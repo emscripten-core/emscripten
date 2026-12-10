@@ -85,7 +85,8 @@ def fetch_deps(emsdk_hash):
   )
   if VERBOSE:
     print(f'Fetching {deps_file} file from {url}...')
-  return base64.b64decode(fetch_url(url)).decode('utf-8')
+  response = fetch_url(url)
+  return base64.b64decode(response).decode('utf-8')
 
 
 def parse_deps(content):
