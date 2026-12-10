@@ -553,7 +553,9 @@ class TestCoreBase(RunnerCore):
       generated_libs = ['src/BulletDynamics/libBulletDynamics.a',
                         'src/BulletCollision/libBulletCollision.a',
                         'src/LinearMath/libLinearMath.a']
+      make = ['cmake', '--build', '.', '--']
     else:
+      assert not WINDOWS, 'on windows, get_bullet_library only supports cmake'
       configure_commands = ['sh', './configure']
       # Force a nondefault --host= so that the configure script will interpret
       # that we are doing cross-compilation
@@ -565,10 +567,12 @@ class TestCoreBase(RunnerCore):
       generated_libs = ['src/.libs/libBulletDynamics.a',
                         'src/.libs/libBulletCollision.a',
                         'src/.libs/libLinearMath.a']
+      make = None
 
     return self.get_library('third_party/bullet', generated_libs,
                             configure=configure_commands,
                             configure_args=configure_args,
+                            make=make,
                             cache_name_extra=configure_commands[0])
 
   @crossplatform
@@ -5326,7 +5330,6 @@ side init sees 82, 72, -534.
 main main sees -524, -534, 72.
 '''])
 
-  @needs_make('mingw32-make')
   @needs_dylink
   @parameterized({
     'cmake': (True,),
@@ -5343,8 +5346,11 @@ main main sees -524, -534, 72.
       if (cmake_version >= (4, 2, 0) and cmake_version < (4, 2, 6)) or \
          (cmake_version >= (4, 3, 0) and cmake_version < (4, 3, 3)):
         self.skipTest(f'incompatible cmake version {cmake_version}')
-    elif self.get_setting('STRICT'):
-      self.skipTest('autoconfiguring is not compatible with STRICT')
+    else:
+      if WINDOWS:
+        self.skipTest('Windows cannot run configure sh scripts')
+      if self.get_setting('STRICT'):
+        self.skipTest('autoconfiguring is not compatible with STRICT')
     zlib_archive = self.get_zlib_library(cmake=cmake, target='libz.so.1.2.5', cflags=['-fPIC'])[0]
     zlib_basename = os.path.basename(zlib_archive)
     shutil.copyfile(zlib_archive, zlib_basename)
@@ -7112,7 +7118,7 @@ void* operator new(size_t size) {
       self.cflags += ['-lstubs']
     self.do_runf_out_file('sqlite/test.c', cflags=['-sUSE_SQLITE3'])
 
-  @needs_make('mingw32-make')
+  @crossplatform
   @is_slow_test
   @parameterized({
     'cmake': (True,),
@@ -7132,7 +7138,6 @@ void* operator new(size_t size) {
     self.cflags += ['-Wno-deprecated-non-prototype', '-Wno-unused-command-line-argument']
     self.do_core_test('test_zlib.c', libraries=zlib, includes=[test_file('third_party/zlib')])
 
-  @needs_make('make')
   @is_slow_test
   @no_ubsan('it seems that bullet contains UB')
   @parameterized({
