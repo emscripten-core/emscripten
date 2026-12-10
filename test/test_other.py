@@ -3760,6 +3760,7 @@ More info: https://emscripten.org
     if jspi:
       self.require_jspi()
       self.set_setting('JSPI_EXPORTS', 'promising_inner')
+      self.set_setting('JSPI_IMPORTS', 'sync_value')
     else:
       self.set_setting('ASYNCIFY')
     self.do_runf('other/test_can_suspend.c', 'done\n', cflags=args)

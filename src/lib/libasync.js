@@ -472,20 +472,24 @@ addToLibrary({
 #if ASYNCIFY_DEBUG
       dbg('asyncify: makeAsyncFunction for', original);
 #endif
-      return Asyncify.trackEntry(WebAssembly.promising(original.orig || original), true);
+      var func = original.orig || original;
+      var wrapper = Asyncify.trackEntry(WebAssembly.promising(func), true);
+      wrapper.orig = func;
+      return wrapper;
     },
-    // Module['canSuspend'] is whether a suspending import called now would
-    // suspend. Only the value seen by running wasm matters: every JS->wasm
-    // entry sets it for its duration, and every resume sets it before the
-    // activation continues.
+    // canSuspend is whether a suspending import called now would suspend.
+    // Only the value seen by running wasm matters: every JS->wasm entry sets
+    // it for its duration, and every resume sets it before the activation
+    // continues.
+    canSuspend: false,
     trackEntry(func, canSuspend) {
       var wrapper = (...args) => {
-        var prev = Module['canSuspend'];
-        Module['canSuspend'] = canSuspend;
+        var prev = Asyncify.canSuspend;
+        Asyncify.canSuspend = canSuspend;
         try {
           return func(...args);
         } finally {
-          Module['canSuspend'] = prev;
+          Asyncify.canSuspend = prev;
         }
       };
       // Allows dynamic linking and the table map to see the wasm function.
@@ -494,15 +498,10 @@ addToLibrary({
     },
     // JSPI resumes a suspended activation from a microtask without going
     // through any entry wrapper, so set the flag in a reaction on the promise
-    // that JSPI waits on.
+    // that JSPI waits on. JSPI suspends on any return value, resolving it as
+    // a promise, so the same applies here.
     trackResume(func) {
-      return (...args) => {
-        var ret = func(...args);
-        if (ret instanceof Promise) {
-          ret = ret.finally(() => Module['canSuspend'] = true);
-        }
-        return ret;
-      };
+      return (...args) => Promise.resolve(func(...args)).finally(() => Asyncify.canSuspend = true);
     },
 #endif
   },
@@ -511,7 +510,7 @@ addToLibrary({
   // Any export can be unwound, but only one async operation at a time.
   emscripten_can_suspend: () => Asyncify.state === Asyncify.State.Normal && !Asyncify.currData,
 #else
-  emscripten_can_suspend: () => !!Module['canSuspend'],
+  emscripten_can_suspend: () => Asyncify.canSuspend,
 #endif
 
   emscripten_sleep__async: 'auto',
