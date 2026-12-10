@@ -313,6 +313,74 @@ LibraryJSEventLoop = {
         MainLoop.fakeRequestAnimationFrame(func);
       }
     },
+
+    checkIsRunning(mainLoopId) {
+      if (mainLoopId < MainLoop.currentlyRunningMainloop) {
+#if RUNTIME_DEBUG
+        dbg('main loop exiting');
+#endif
+#if !MINIMAL_RUNTIME
+        maybeExit();
+#endif
+        return false;
+      }
+      return true;
+    },
+
+    tick(mainLoopId) {
+      if (ABORT) return;
+      if (MainLoop.queue.length > 0) {
+        var start = Date.now();
+        var blocker = MainLoop.queue.shift();
+        blocker.func(blocker.arg);
+        if (MainLoop.remainingBlockers) {
+          var remaining = MainLoop.remainingBlockers;
+          var next = remaining % 1 == 0 ? remaining - 1 : Math.floor(remaining);
+          if (blocker.counted) {
+            MainLoop.remainingBlockers = next;
+          } else {
+            // not counted, but move the progress along a tiny bit
+            next = next + 0.5; // do not steal all the next one's progress
+            MainLoop.remainingBlockers = (8*remaining + next)/9;
+          }
+        }
+#if RUNTIME_DEBUG
+        dbg(`main loop blocker '${blocker.name}' took ${Date.now() - start} ms`); //, left: ' + MainLoop.remainingBlockers);
+#endif
+        MainLoop.updateStatus();
+
+        // catches pause/resume main loop from blocker execution
+        if (!MainLoop.checkIsRunning(mainLoopId)) return;
+
+        setTimeout(MainLoop.runner, 0);
+        return;
+      }
+
+      // catch pauses from non-main loop sources
+      if (!MainLoop.checkIsRunning(mainLoopId)) return;
+
+      // Implement very basic swap interval control
+      MainLoop.currentFrameNumber = MainLoop.currentFrameNumber + 1 | 0;
+      if (MainLoop.timingMode == EM_TIMING_RAF && MainLoop.timingValue > 1 && MainLoop.currentFrameNumber % MainLoop.timingValue != 0) {
+        // Not the scheduled time to render this frame - skip.
+        MainLoop.scheduler();
+        return;
+      } else if (MainLoop.timingMode == EM_TIMING_SETTIMEOUT) {
+        MainLoop.tickStartTime = _emscripten_get_now();
+#if ASSERTIONS
+        if (Module['ctx']) {
+          warnOnce('Looks like you are rendering without using requestAnimationFrame for the main loop. You should use 0 for the frame rate in emscripten_set_main_loop in order to use requestAnimationFrame, as that can greatly improve your frame rates!');
+        }
+#endif
+      }
+
+      MainLoop.runIter(MainLoop.func);
+
+      // catch pauses from the main loop itself
+      if (!MainLoop.checkIsRunning(mainLoopId)) return;
+
+      MainLoop.scheduler();
+    },
   },
 
   emscripten_get_main_loop_timing: (mode, value) => {
@@ -419,76 +487,10 @@ LibraryJSEventLoop = {
     MainLoop.arg = arg;
 
     var thisMainLoopId = MainLoop.currentlyRunningMainloop;
-    function checkIsRunning() {
-      if (thisMainLoopId < MainLoop.currentlyRunningMainloop) {
-#if RUNTIME_DEBUG
-        dbg('main loop exiting');
-#endif
-#if !MINIMAL_RUNTIME
-        maybeExit();
-#endif
-        return false;
-      }
-      return true;
-    }
-
     // We create the loop runner here but it is not actually running until
     // _emscripten_set_main_loop_timing is called (which might happen at a
     // later time).
-    MainLoop.runner = function MainLoop_runner() {
-      if (ABORT) return;
-      if (MainLoop.queue.length > 0) {
-        var start = Date.now();
-        var blocker = MainLoop.queue.shift();
-        blocker.func(blocker.arg);
-        if (MainLoop.remainingBlockers) {
-          var remaining = MainLoop.remainingBlockers;
-          var next = remaining%1 == 0 ? remaining-1 : Math.floor(remaining);
-          if (blocker.counted) {
-            MainLoop.remainingBlockers = next;
-          } else {
-            // not counted, but move the progress along a tiny bit
-            next = next + 0.5; // do not steal all the next one's progress
-            MainLoop.remainingBlockers = (8*remaining + next)/9;
-          }
-        }
-#if RUNTIME_DEBUG
-        dbg(`main loop blocker '${blocker.name}' took ${Date.now() - start} ms`); //, left: ' + MainLoop.remainingBlockers);
-#endif
-        MainLoop.updateStatus();
-
-        // catches pause/resume main loop from blocker execution
-        if (!checkIsRunning()) return;
-
-        setTimeout(MainLoop.runner, 0);
-        return;
-      }
-
-      // catch pauses from non-main loop sources
-      if (!checkIsRunning()) return;
-
-      // Implement very basic swap interval control
-      MainLoop.currentFrameNumber = MainLoop.currentFrameNumber + 1 | 0;
-      if (MainLoop.timingMode == EM_TIMING_RAF && MainLoop.timingValue > 1 && MainLoop.currentFrameNumber % MainLoop.timingValue != 0) {
-        // Not the scheduled time to render this frame - skip.
-        MainLoop.scheduler();
-        return;
-      } else if (MainLoop.timingMode == EM_TIMING_SETTIMEOUT) {
-        MainLoop.tickStartTime = _emscripten_get_now();
-#if ASSERTIONS
-        if (Module['ctx']) {
-          warnOnce('Looks like you are rendering without using requestAnimationFrame for the main loop. You should use 0 for the frame rate in emscripten_set_main_loop in order to use requestAnimationFrame, as that can greatly improve your frame rates!');
-        }
-#endif
-      }
-
-      MainLoop.runIter(iterFunc);
-
-      // catch pauses from the main loop itself
-      if (!checkIsRunning()) return;
-
-      MainLoop.scheduler();
-    }
+    MainLoop.runner = () => { MainLoop.tick(thisMainLoopId); };
 
     if (!noSetTiming) {
       if (fps > 0) {
