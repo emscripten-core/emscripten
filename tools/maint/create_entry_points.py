@@ -12,6 +12,7 @@ breaks MINGW users on windows who want to use the shell script launcher but don'
 have symlink support.
 """
 
+import argparse
 import os
 import platform
 import shutil
@@ -60,9 +61,18 @@ entry_remap = {
 }
 
 
-windows_exe = os.path.join(__rootdir__, 'tools/pylauncher/pylauncher.exe')
-if platform.machine().lower() in {'arm64', 'aarch64'}:
-  windows_exe = os.path.join(__rootdir__, 'tools/pylauncher/pylauncher-arm64.exe')
+def get_windows_exe(arch):
+  if arch is None:
+    arch_lower = platform.machine().lower()
+  else:
+    arch_lower = arch.lower()
+    if arch_lower not in {'arm64', 'aarch64', 'x64', 'x86_64', 'amd64'}:
+      raise ValueError(f'unsupported architecture: {arch}')
+  if arch_lower in {'arm64', 'aarch64'}:
+    exe = 'pylauncher-arm64.exe'
+  else:
+    exe = 'pylauncher.exe'
+  return os.path.join(__rootdir__, 'tools/pylauncher', exe)
 
 
 def make_executable(filename):
@@ -86,18 +96,36 @@ def write_file(filename, content):
     f.write(content)
 
 
-def main(all_platforms):
+def main():
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument('--all', action='store_true', dest='all_platforms',
+    help='Generate entry points for both Unix and Windows platforms',
+  )
+  parser.add_argument('--arch',
+    help='Target architecture for Windows launchers (default: host architecture)',
+  )
+  parser.add_argument('--target-dir', default=__rootdir__,
+    help='Directory in which to generate entry points (default: emscripten root)',
+  )
+  args = parser.parse_args()
+
+  try:
+    windows_exe = get_windows_exe(args.arch)
+  except ValueError as e:
+    parser.error(str(e))
+
+  target_dir = os.path.abspath(args.target_dir)
   is_windows = sys.platform.startswith('win')
   is_msys2 = 'MSYSTEM' in os.environ
-  do_unix = all_platforms or not is_windows or is_msys2
-  do_windows = all_platforms or is_windows
+  do_unix = args.all_platforms or not is_windows or is_msys2
+  do_windows = args.all_platforms or is_windows
 
   def generate_entry_points(cmd, path):
     sh_file = read_file(path + '.sh')
 
     for entry_point in cmd:
-
-      launcher = os.path.join(__rootdir__, entry_point)
+      launcher = os.path.join(target_dir, entry_point)
+      os.makedirs(os.path.dirname(launcher), exist_ok=True)
       if do_unix:
         sh_data = sh_file
         if entry_point in entry_remap:
@@ -116,4 +144,4 @@ def main(all_platforms):
 
 
 if __name__ == '__main__':
-  sys.exit(main('--all' in sys.argv))
+  sys.exit(main())

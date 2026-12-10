@@ -16439,6 +16439,25 @@ addToLibrary({
     # install.
     self.assertNotExists('newdir/tools/maint/')
 
+  @crossplatform
+  @parameterized({
+    'x64': ('x64', 'pylauncher.exe'),
+    'arm64': ('arm64', 'pylauncher-arm64.exe'),
+  })
+  def test_create_entry_points(self, arch, expected_exe):
+    outdir = f'entry_points_{arch}'
+    self.run_process([
+      PYTHON,
+      path_from_root('tools/maint/create_entry_points.py'),
+      '--all',
+      f'--arch={arch}',
+      f'--target-dir={outdir}',
+    ])
+    self.assertExists(os.path.join(outdir, 'emcc'))
+    expected = path_from_root('tools/pylauncher', expected_exe)
+    self.assertBinaryEqual(os.path.join(outdir, 'emcc.exe'), expected)
+    self.assertBinaryEqual(os.path.join(outdir, 'test/runner.exe'), expected)
+
   @requires_node
   @also_with_pthreads
   @parameterized({
