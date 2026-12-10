@@ -1968,11 +1968,33 @@ addToLibrary({
     _exit(status);
   },
 
+#if PTHREADS && !MINIMAL_RUNTIME && (expectToReceiveOnModule('print') || expectToReceiveOnModule('printErr'))
+  $doPrint__internal: true,
+  $doPrint__deps: ['pthread_self'],
+  $doPrint: (isErr, isProxy, str, len) => {
+    if (ENVIRONMENT_IS_PTHREAD && isProxy && _pthread_self()) {
+      proxyPrint(isErr, str, len);
+      return;
+    }
+    (isErr ? err : out)(UTF8ToString(str, len >= 0 ? len : undefined));
+  },
+#endif
+
+#if PTHREADS && !MINIMAL_RUNTIME && expectToReceiveOnModule('print')
+  emscripten_out: (str) => doPrint(0, out === proxyOut, str, -1),
+  emscripten_outn: (str, len) => doPrint(0, out === proxyOut, str, len),
+#else
   emscripten_out: (str) => out(UTF8ToString(str)),
   emscripten_outn: (str, len) => out(UTF8ToString(str, len)),
+#endif
 
+#if PTHREADS && !MINIMAL_RUNTIME && expectToReceiveOnModule('printErr')
+  emscripten_err: (str) => doPrint(1, err === proxyErr, str, -1),
+  emscripten_errn: (str, len) => doPrint(1, err === proxyErr, str, len),
+#else
   emscripten_err: (str) => err(UTF8ToString(str)),
   emscripten_errn: (str, len) => err(UTF8ToString(str, len)),
+#endif
 
 #if ASSERTIONS || RUNTIME_DEBUG
   emscripten_dbg: (str) => dbg(UTF8ToString(str)),

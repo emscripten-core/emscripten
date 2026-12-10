@@ -85,6 +85,15 @@ var LibraryPThread = {
     'exit',
     'pthread_self',
     '__set_thread_state',
+#if !MINIMAL_RUNTIME
+    // Referenced in runtime_pthread.js, which is not scanned for __deps.
+#if expectToReceiveOnModule('print')
+    '$proxyOut',
+#endif
+#if expectToReceiveOnModule('printErr')
+    '$proxyErr',
+#endif
+#endif
   ],
   $PThread: {
     // Contains all Workers that are idle/unused and not currently hosting an
@@ -1343,7 +1352,46 @@ var LibraryPThread = {
       }
       worker.postMessage({cmd: CMD_CHECK_MAILBOX});
     }
-  }
+  },
+
+#if !MINIMAL_RUNTIME && (expectToReceiveOnModule('print') || expectToReceiveOnModule('printErr'))
+  // Recursion guard for proxyPrintText. Because out/err (and therefore
+  // proxyPrintText) are called from the lowest-level runtime functions such as
+  // abort(), a failure in stackAlloc/stringToUTF8OnStack/proxyPrint can
+  // re-enter here; fall back to postMessage rather than recursing infinitely.
+  $proxyPrintActive__internal: true,
+  $proxyPrintActive: false,
+
+  $proxyPrint__internal: true,
+  $proxyPrint__proxy: 'sync',
+  $proxyPrint: (isErr, ptr, len) => (isErr ? err : out)(UTF8ToString(ptr, len >= 0 ? len : undefined)),
+
+  $proxyPrintText__internal: true,
+  $proxyPrintText__deps: ['pthread_self'],
+  $proxyPrintText: (isErr, args) => {
+    if (runtimeInitialized && _pthread_self() && !proxyPrintActive) {
+      var text = args.length === 1 ? String(args[0]) : args.join(' ');
+      proxyPrintActive = true;
+      withStackSave(() => proxyPrint(isErr, stringToUTF8OnStack(text), -1));
+      proxyPrintActive = false;
+      return;
+    }
+    var handler = isErr ? 'printErr' : 'print';
+#if RUNTIME_DEBUG
+    dbg(`worker: calling print handler on main thread: ${handler}`);
+#endif
+    postMessage({ cmd: CMD_CALL_HANDLER, handler, args });
+  },
+
+#if expectToReceiveOnModule('print')
+  $proxyOut__internal: true,
+  $proxyOut: (...args) => proxyPrintText(0, args),
+#endif
+#if expectToReceiveOnModule('printErr')
+  $proxyErr__internal: true,
+  $proxyErr: (...args) => proxyPrintText(1, args),
+#endif
+#endif
 };
 
 addToLibrary(LibraryPThread);

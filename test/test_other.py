@@ -6457,25 +6457,10 @@ int main(void) {
     self.set_setting('EXIT_RUNTIME')
     self.set_setting('MODULARIZE')
     create_file('main.c', '''
-      #include <math.h>
       #include <emscripten/console.h>
-      #include <emscripten/threading.h>
-
-      _Atomic int printed = 0;
-
-      EMSCRIPTEN_KEEPALIVE void on_printed() {
-        printed = 1;
-        emscripten_futex_wake(&printed, 1);
-      }
 
       int main() {
         emscripten_out("Hello, world!");
-        // Wait for the main thread's print handler to run before exiting to
-        // avoid racing between postMessage and exitOnMainThread.
-        // See https://github.com/emscripten-core/emscripten/issues/19683
-        while (!printed) {
-          emscripten_futex_wait(&printed, 0, INFINITY);
-        }
         return 0;
       }
     ''')
@@ -6483,12 +6468,9 @@ int main(void) {
       const Test = require('./test.js');
 
       async function main() {
-        const instance = await Test({
+        await Test({
           // world -> earth
-          print: (text) => {
-            console.log(text.replace('world', 'earth'));
-            instance._on_printed();
-          }
+          print: (text) => console.log(text.replace('world', 'earth'))
         });
       }
       main();
@@ -6498,6 +6480,52 @@ int main(void) {
     output = self.run_js('main.js')
     self.assertNotContained('Hello, world!', output)
     self.assertContained('Hello, earth!', output)
+
+  @crossplatform
+  @requires_pthreads
+  @also_with_wasmfs
+  def test_pthread_print_override_order(self):
+    create_file('main.c', '''
+      #include <assert.h>
+      #include <pthread.h>
+      #include <stdio.h>
+      #include <emscripten.h>
+      #include <emscripten/console.h>
+
+      void* thread_main(void* arg) {
+        emscripten_out("1: emscripten_out");
+        emscripten_err("2: emscripten_err");
+        printf("3: printf\\n");
+        EM_ASM({
+          out('4: js_out');
+          err('5: js_err');
+        });
+        return NULL;
+      }
+
+      int main() {
+        pthread_t t;
+        assert(pthread_create(&t, NULL, thread_main, NULL) == 0);
+        assert(pthread_join(t, NULL) == 0);
+        emscripten_out("done");
+        return 0;
+      }
+    ''')
+    create_file('pre.js', '''
+      if (!ENVIRONMENT_IS_PTHREAD) {
+        Module['print'] = (text) => console.log('OUT:' + text);
+        Module['printErr'] = (text) => console.log('OUT:' + text);
+      }
+    ''')
+    expected = (
+      'OUT:1: emscripten_out\n'
+      'OUT:2: emscripten_err\n'
+      'OUT:3: printf\n'
+      'OUT:4: js_out\n'
+      'OUT:5: js_err\n'
+      'OUT:done\n'
+    )
+    self.do_runf('main.c', expected, cflags=['--pre-js=pre.js'])
 
   def test_define_modularize(self):
     self.run_process([EMCC, test_file('hello_world.c'), '-sMODULARIZE', '-sASSERTIONS=0'])
