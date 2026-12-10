@@ -243,7 +243,7 @@ class interactive(BrowserCore):
             '-sPTHREAD_POOL_SIZE=16',
             '-sINITIAL_MEMORY=64mb',
             '--shell-file', test_file('pthread/test_pthread_mandelbrot_shell.html')]
-    self.btest_exit('pthread/test_pthread_mandelbrot.cpp', cflags=args)
+    self.btest_exit('pthread/test_pthread_mandelbrot.c', cflags=args)
 
   # Test that event backproxying works.
   def test_html5_callbacks_on_calling_thread(self):

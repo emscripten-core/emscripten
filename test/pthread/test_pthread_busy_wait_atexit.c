@@ -11,7 +11,7 @@ void exit_handler() {
   printf("exit_handler\n");
 }
 
-void* thread_main(void*) {
+void* thread_main(void* arg) {
   // Avoid using printf here since stdio is proxied back to the
   // main thread which is busy looping
   emscripten_out("in thread");

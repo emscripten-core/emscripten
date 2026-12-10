@@ -5,7 +5,7 @@
 
 #include <emscripten.h>
 
-EMSCRIPTEN_KEEPALIVE extern "C" void finish() {
+EMSCRIPTEN_KEEPALIVE void finish() {
   REPORT_RESULT(1);
 }
 
