@@ -253,8 +253,6 @@ Options that are modified or new in *emcc* are listed below:
   to the names. This is a simpler format than source maps, but less detailed
   because it only describes function names and not source locations.
 
-  .. note:: When used with ``-sWASM=2``, two symbol files are created. ``[name].js.symbols`` (with WASM symbols) and ``[name].wasm.js.symbols`` (with wasm2js symbols)
-
 .. _emcc-emit-minification-map:
 
 ``--emit-minification-map <file>``

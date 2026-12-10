@@ -1021,7 +1021,7 @@ def minify_wasm_imports_and_exports(wasm_file, minify_exports, debug_info):
   return mapping
 
 
-def wasm2js(js_file, wasm_file, opt_level, use_closure_compiler, debug_info, symbols_file=None, symbols_file_js=None):
+def wasm2js(js_file, wasm_file, opt_level, use_closure_compiler, debug_info, symbols_file=None):
   logger.debug('wasm2js')
   args = ['--emscripten']
   if opt_level > 0:
@@ -1039,8 +1039,8 @@ def wasm2js(js_file, wasm_file, opt_level, use_closure_compiler, debug_info, sym
     passes = []
     if not debug_info and not settings.PTHREADS:
       passes += ['minifyNames']
-      if symbols_file_js:
-        passes += [f'symbolMap={symbols_file_js}']
+      if symbols_file:
+        passes += [f'symbolMap={symbols_file}']
     if settings.MINIFY_WHITESPACE:
       passes += ['--minify-whitespace']
     if passes:

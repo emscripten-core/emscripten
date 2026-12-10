@@ -43,7 +43,7 @@ addToLibrary({
     return code;
   })),
 
-#if !WASM2JS || WASM == 2
+#if !WASM2JS
   // Compiled wrapper modules used by convertJsFunctionToWasm, keyed by
   // signature. The module bytes depend only on the signature, so each one only
   // needs to be compiled once.
@@ -187,7 +187,7 @@ addToLibrary({
     var wrappedFunc = instance.exports['f'];
     return wrappedFunc;
   },
-#endif // !WASM2JS || WASM == 2
+#endif // !WASM2JS
 
   $freeTableIndexes: [],
 
@@ -287,7 +287,7 @@ addToLibrary({
 
     var ret = getEmptyTableSlot();
 
-#if WASM2JS && WASM != 2
+#if WASM2JS
     setWasmTableEntry(ret, func);
 #else
     // Set the new value.

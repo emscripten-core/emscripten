@@ -5114,18 +5114,14 @@ int main() {
     self.assertContained('Hello, world!', self.run_js('a.out.js'))
 
   @crossplatform
+  @also_with_wasm2js
   @parameterized({
     'O2': (['-O2'],),
     'O3': (['-O3'],),
   })
-  @parameterized({
-    '': (1,),
-    'wasm2js': (0,),
-    'wasm2js_2': (2,),
-  })
   @no_bun('https://github.com/emscripten-core/emscripten/issues/26197')
   @no_deno('https://github.com/emscripten-core/emscripten/issues/26234')
-  def test_symbol_map(self, opts, wasm):
+  def test_symbol_map(self, opts):
     def read_symbol_map(symbols_file):
       symbols = read_file(symbols_file)
       lines = [line.split(':', 1) for line in symbols.splitlines()]
@@ -5172,14 +5168,12 @@ int main() {
   EM_ASM({ _middle() });
 }
 ''')
-    cmd = [EMXX, 'src.cpp', '--emit-symbol-map'] + opts
-    if wasm != 1:
-      cmd.append(f'-sWASM={wasm}')
+    cmd = [EMXX, 'src.cpp', '--emit-symbol-map'] + opts + self.get_cflags()
     self.run_process(cmd)
 
     minified_middle = get_minified_middle('a.out.js.symbols')
     self.assertNotEqual(minified_middle, None, "Missing minified 'middle' function")
-    if wasm:
+    if not self.is_wasm2js():
       # stack traces are standardized enough that we can easily check that the
       # minified name is actually in the output
       stack_trace_reference = 'wasm-function[%s]' % minified_middle
@@ -5191,24 +5185,18 @@ int main() {
         self.assertNotContained(func_start, wat)
 
     # Ensure symbols file type according to `-sWASM=` mode
-    if wasm == 0:
+    if self.is_wasm2js():
       self.assertTrue(is_js_symbol_map('a.out.js.symbols'), 'Primary symbols file should store JS mappings')
-    elif wasm == 1:
+    else:
       self.assertFalse(is_js_symbol_map('a.out.js.symbols'), 'Primary symbols file should store Wasm mappings')
       if '-O2' in opts:
         self.assertFilesMatch(test_file('other/test_symbol_map.O2.symbols'), 'a.out.js.symbols')
       else:
         self.assertFilesMatch(test_file('other/test_symbol_map.O3.symbols'), 'a.out.js.symbols')
-    elif wasm == 2:
-      # special case when both JS and Wasm targets are created
-      minified_middle_2 = get_minified_middle('a.out.wasm.js.symbols')
-      self.assertNotEqual(minified_middle_2, None, "Missing minified 'middle' function")
-      self.assertFalse(is_js_symbol_map('a.out.js.symbols'), 'Primary symbols file should store Wasm mappings')
-      self.assertTrue(is_js_symbol_map('a.out.wasm.js.symbols'), 'Secondary symbols file should store JS mappings')
 
     # check we don't keep unnecessary debug info with wasm2js when emitting
     # a symbol map
-    if wasm == 0:
+    if self.is_wasm2js():
       UNMINIFIED_HEAP8 = 'var HEAP8 = new '
       UNMINIFIED_MIDDLE = 'function middle'
       js = read_file('a.out.js')
@@ -13136,6 +13124,12 @@ exec "$@"
   def test_wasm2js_standalone(self):
     self.do_runf_out_file('hello_world.c', cflags=['-sSTANDALONE_WASM', '-sWASM=0', '-Wno-deprecated'])
 
+  def test_wasm_invalid(self):
+    self.assert_fail([EMCC, test_file('hello_world.c'), '-sWASM=2'],
+                     'emcc: error: WASM=2 is no longer supported')
+    self.assert_fail([EMCC, test_file('hello_world.c'), '-sWASM=3'],
+                     'emcc: error: WASM must be 0 or 1')
+
   def test_oformat(self):
     self.run_process([EMCC, test_file('hello_world.c'), '--oformat=wasm', '-o', 'out.foo'])
     self.assertTrue(webassembly.is_wasm('out.foo'))
@@ -15269,17 +15263,13 @@ throw_tag:
     self.setup_nodefs_test()
     self.do_run(src)
 
-  @parameterized({
-    '': ([],),
-    'wasm2js': (['-sWASM=0', '-Wno-deprecated'],),
-    'wasm2js_fallback': (['-sWASM=2', '-Wno-deprecated'],),
-  })
-  def test_add_js_function(self, args):
+  @also_with_wasm2js
+  def test_add_js_function(self):
     self.set_setting('INVOKE_RUN', 0)
     self.set_setting('WASM_ASYNC_COMPILATION', 0)
     self.set_setting('ALLOW_TABLE_GROWTH')
     self.set_setting('EXPORTED_RUNTIME_METHODS', ['callMain'])
-    self.cflags += args + ['--post-js', test_file('interop/test_add_function_post.js')]
+    self.cflags += ['--post-js', test_file('interop/test_add_function_post.js')]
 
     print('basics')
     self.do_runf_out_file('interop/test_add_function.c')
@@ -15287,7 +15277,7 @@ throw_tag:
     print('with ALLOW_TABLE_GROWTH=0')
     self.set_setting('ALLOW_TABLE_GROWTH', 0)
     expected = 'Unable to grow wasm table'
-    if '-sWASM=0' in args:
+    if self.is_wasm2js():
       # in wasm2js the error message doesn't come from the VM, but from our
       # emulation code. when ASSERTIONS are enabled we show a clear message, but
       # in optimized builds we don't waste code size on that, and the JS engine
