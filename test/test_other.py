@@ -428,6 +428,26 @@ class other(RunnerCore):
     self.assertContained('acorn-optimizer.mjs', proc.stderr)
     self.assertNotExists('a.out.js')
 
+  @parameterized({
+    'bundle': ('0', 'dist', 'tools'),
+    'no_bundle': ('1', 'tools', 'dist'),
+  })
+  def test_emcc_no_bundle(self, env_val, tool_dir, other_dir):
+    create_file('pre.js', '#preprocess\n')
+    create_file('lib.js', 'addToLibrary({});\n')
+    with env_modify({'EMCC_NO_BUNDLE': env_val, 'EMCC_VERBOSE': '1'}):
+      proc = self.run_process([EMCC, '-O3', '--js-library=lib.js', '--extern-pre-js=pre.js', '--preload-file=pre.js', '-sLZ4', test_file('hello_world.c')], stdout=PIPE, stderr=PIPE)
+      self.assertContained(path_from_root(tool_dir, 'compiler.mjs'), proc.stderr)
+      self.assertContained(path_from_root(tool_dir, 'preprocessor.mjs'), proc.stderr)
+      self.assertContained(path_from_root(tool_dir, 'acorn-optimizer.mjs'), proc.stderr)
+      self.assertContained(path_from_root(tool_dir, 'lz4-compress.mjs'), proc.stderr)
+      self.assertNotContained(path_from_root(other_dir, 'compiler.mjs'), proc.stderr)
+      self.assertNotContained(path_from_root(other_dir, 'preprocessor.mjs'), proc.stderr)
+      self.assertNotContained(path_from_root(other_dir, 'acorn-optimizer.mjs'), proc.stderr)
+      self.assertNotContained(path_from_root(other_dir, 'lz4-compress.mjs'), proc.stderr)
+      self.assertContained('Hello, world!', self.run_js('a.out.js'))
+      self.run_process(config.NODE_JS + [shared.js_tool_path('unsafe_optimizations.mjs'), '--test'])
+
   def test_emcc_check(self):
     proc = self.run_process([EMCC, '--check'], stdout=PIPE, stderr=PIPE)
     self.assertEqual(proc.stdout, '')
@@ -3244,7 +3264,7 @@ More info: https://emscripten.org
     filename = test_file('js_optimizer', filename)
     expected_file = utils.unsuffixed(filename) + '-output.js'
     # test calling optimizer
-    js = self.run_process(config.NODE_JS + [path_from_root('dist/acorn-optimizer.mjs'), filename] + passes, stdin=PIPE, stdout=PIPE).stdout
+    js = self.run_process(config.NODE_JS + [shared.js_tool_path('acorn-optimizer.mjs'), filename] + passes, stdin=PIPE, stdout=PIPE).stdout
     self.assertFileContents(expected_file, js)
 
   def test_js_optimizer_huge(self):
@@ -14592,7 +14612,7 @@ int main() {
   def test_unsafe_optimizations(self):
     # Note: Here we use config.NODE_JS (the version of node used by the compiler) rather than the
     # version of node in JS_ENGINES.
-    self.run_process(config.NODE_JS + [path_from_root('dist/unsafe_optimizations.mjs'), '--test'])
+    self.run_process(config.NODE_JS + [shared.js_tool_path('unsafe_optimizations.mjs'), '--test'])
 
   @requires_v8
   def test_extended_const(self):
