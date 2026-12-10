@@ -16,6 +16,12 @@ EM_ASYNC_JS(void, sleep_ms, (int ms), {
   await new Promise((resolve) => setTimeout(resolve, ms));
 });
 
+// A suspending import under JSPI, which suspends even though it returns a
+// plain value.
+EM_JS(int, sync_value, (), {
+  return 1;
+});
+
 EM_JS(void, throw_error, (), {
   throw new Error('expected');
 });
@@ -74,6 +80,10 @@ int main() {
   assert(emscripten_can_suspend());
 
   assert(call_plain_throws());
+  assert(emscripten_can_suspend());
+
+  // The first suspension of main returns through its entry.
+  assert(sync_value());
   assert(emscripten_can_suspend());
 
   sleep_ms(0);
