@@ -13,7 +13,7 @@ EMSCRIPTEN_KEEPALIVE void sync1() {
 
 EMSCRIPTEN_KEEPALIVE void async1() {}
 
-EM_JS(void, checkAddresses, (em_callback_func sync, em_callback_func async), {
+EM_JS(void, checkAddFunction, (em_callback_func sync, em_callback_func async), {
   if (addFunction(wasmExports['sync1']) != sync) throw new Error('sync1 added twice');
   if (addFunction(wasmExports['async1']) != async) throw new Error('async1 added twice');
 });
@@ -25,7 +25,7 @@ EM_JS(int, getFunc, (em_callback_func func), {
 });
 
 int main() {
-  checkAddresses(&sync1, &async1);
+  checkAddFunction(&sync1, &async1);
   int (*callback)() = (int (*)())getFunc(&sync1);
   callback();
 }
