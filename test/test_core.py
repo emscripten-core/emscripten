@@ -2857,6 +2857,33 @@ The current type of b is: 9
   def test_emscripten_condvar_waitinf(self):
     self.do_runf('wasm_worker/condvar_waitinf.c', 'done\n', cflags=['-pthread'])
 
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_async_acquire_timeout(self):
+    self.do_runf('wasm_worker/async_acquire_timeout.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_lock_async_and_sync_acquire(self):
+    self.do_runf('wasm_worker/lock_async_and_sync_acquire.c', 'on_acquire: released lock.\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_semaphore_async_and_sync_acquire(self):
+    self.do_runf('wasm_worker/semaphore_async_and_sync_acquire.c', 'on_acquire: released semaphore.\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_async_acquire(self):
+    self.do_runf('wasm_worker/lock_async_acquire.c', 'do_exit\n', cflags=['-pthread', '-sEXIT_RUNTIME'])
+
+  @requires_pthreads
+  def test_pthread_async_acquire(self):
+    self.do_runf('pthread/test_pthread_async_acquire.c', 'done\n', cflags=['-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'])
+
   def test_tcgetattr(self):
     self.do_runf('termios/test_tcgetattr.c', 'done\n')
 
