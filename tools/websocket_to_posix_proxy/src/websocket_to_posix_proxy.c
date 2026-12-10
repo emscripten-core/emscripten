@@ -1377,6 +1377,19 @@ void Getsockopt(int client_fd, uint8_t *data, uint64_t numBytes) {
   free(r);
 }
 
+// The client's struct timeval has a 64-bit tv_sec followed by tv_usec, which
+// is not the host's layout.
+static struct timeval Translate_Timeval(const uint8_t *musl_timeval) {
+  int64_t sec;
+  int32_t usec;
+  memcpy(&sec, musl_timeval, sizeof(sec));
+  memcpy(&usec, musl_timeval + 8, sizeof(usec));
+  struct timeval tv;
+  tv.tv_sec = sec;
+  tv.tv_usec = usec;
+  return tv;
+}
+
 // int setsockopt(int socket, int level, int option_name, const void *option_value, socklen_t option_len);
 void Setsockopt(int client_fd, uint8_t *data, uint64_t numBytes) {
   typedef struct MSG {
@@ -1403,16 +1416,11 @@ void Setsockopt(int client_fd, uint8_t *data, uint64_t numBytes) {
 
   if (IsSocketPartOfConnection(client_fd, d->socket)) {
     if (d->level == SOL_SOCKET && (d->option_name == SO_RCVTIMEO || d->option_name == SO_SNDTIMEO) && actualOptionLen >= 12) {
-      // The client's struct timeval has a 64-bit tv_sec followed by tv_usec,
-      // which is not the host's layout.
-      int64_t sec;
-      int32_t usec;
-      memcpy(&sec, d->option_value, sizeof(sec));
-      memcpy(&usec, d->option_value + 8, sizeof(usec));
+      struct timeval tv = Translate_Timeval(d->option_value);
 #ifdef _WIN32
-      DWORD timeout = (DWORD)(sec * 1000 + usec / 1000);
+      DWORD timeout = (DWORD)((int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000);
 #else
-      struct timeval timeout = { (time_t)sec, (suseconds_t)usec };
+      struct timeval timeout = tv;
 #endif
       ret = setsockopt(d->socket, d->level, d->option_name, (const char *)&timeout, sizeof(timeout));
     } else {
