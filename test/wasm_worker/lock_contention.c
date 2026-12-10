@@ -32,10 +32,10 @@ void sleep_ms(int ms) {
 }
 
 void wait_until_ge(_Atomic uint32_t* addr, uint32_t target) {
-  uint32_t v = emscripten_atomic_load_u32(addr);
+  uint32_t v = *addr;
   while (v < target) {
     emscripten_atomic_wait_u32(addr, v, ATOMICS_WAIT_DURATION_INFINITE);
-    v = emscripten_atomic_load_u32(addr);
+    v = *addr;
   }
 }
 
@@ -75,14 +75,14 @@ void thief_fn(void) {
       emscripten_lock_release(&lock);
     }
   }
-  emscripten_atomic_store_u32(&thief_done, 1);
+  thief_done = 1;
   emscripten_atomic_notify(&thief_done, 1);
 }
 
 void controller_fn(void) {
   wait_until_ge(&waiters_ready, NUM_WAITERS);
   sleep_ms(20);
-  emscripten_atomic_store_u32(&release_started, 1);
+  release_started = 1;
   emscripten_atomic_notify(&release_started, 1);
   emscripten_lock_release(&lock);
 
