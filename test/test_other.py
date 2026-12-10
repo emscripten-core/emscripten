@@ -6442,20 +6442,31 @@ int main(void) {
 
   @crossplatform
   @requires_pthreads
-  @flaky('https://github.com/emscripten-core/emscripten/issues/19683')
-  # The flakiness of this test is very high on deno so just disable it
-  # completely in these cases.
-  @no_deno('https://github.com/emscripten-core/emscripten/issues/19683')
   def test_pthread_print_override_modularize(self):
     self.set_setting('EXPORT_NAME', 'Test')
     self.set_setting('PROXY_TO_PTHREAD')
     self.set_setting('EXIT_RUNTIME')
     self.set_setting('MODULARIZE')
     create_file('main.c', '''
+      #include <math.h>
       #include <emscripten/console.h>
+      #include <emscripten/threading.h>
+
+      _Atomic int printed = 0;
+
+      EMSCRIPTEN_KEEPALIVE void on_printed() {
+        printed = 1;
+        emscripten_futex_wake(&printed, 1);
+      }
 
       int main() {
         emscripten_out("Hello, world!");
+        // Wait for the main thread's print handler to run before exiting to
+        // avoid racing between postMessage and exitOnMainThread.
+        // See https://github.com/emscripten-core/emscripten/issues/19683
+        while (!printed) {
+          emscripten_futex_wait(&printed, 0, INFINITY);
+        }
         return 0;
       }
     ''')
@@ -6463,9 +6474,12 @@ int main(void) {
       const Test = require('./test.js');
 
       async function main() {
-        await Test({
+        const instance = await Test({
           // world -> earth
-          print: (text) => console.log(text.replace('world', 'earth'))
+          print: (text) => {
+            console.log(text.replace('world', 'earth'));
+            instance._on_printed();
+          }
         });
       }
       main();
