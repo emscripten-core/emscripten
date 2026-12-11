@@ -107,22 +107,19 @@ def process_embind_metadata(metadata):
 
   if metadata.embind_invokers:
     # Expand embind invokers from the `em_embind` section with cleanup modes
-    # (`n`: none, `s`: stack frame, `d`: destructor stack) since runtime type
-    # registration isn't known at compile time.
+    # (`n`: none, `s`: stack frame) since runtime type registration isn't known
+    # at compile time.
     imports_set = set(metadata.imports)
     has_value_types = bool(imports_set & {
       '_embind_register_value_object',
       '_embind_register_value_array',
     })
-    has_smart_ptr = '_embind_register_smart_ptr' in imports_set
     expanded_invokers = set()
     for inv in metadata.embind_invokers:
       prefix = f'{tf(inv.is_method)}{tf(inv.returns)}{tf(inv.is_async)}'
       expanded_invokers.add(f'{prefix}n{inv.arg_count}')
       if has_value_types and inv.arg_count > 0 and not inv.is_async and settings.ASYNCIFY != 1:
         expanded_invokers.add(f'{prefix}s{inv.arg_count}')
-      if (has_value_types and inv.arg_count > 0) or (has_smart_ptr and (inv.arg_count > 0 or inv.is_method)):
-        expanded_invokers.add(f'{prefix}d{inv.arg_count}')
     settings.EMBIND_INVOKERS = sorted(expanded_invokers)
   if metadata.emval_invokers:
     settings.EMVAL_INVOKERS = sorted(

@@ -3711,6 +3711,108 @@ More info: https://emscripten.org
       self.require_wasm64()
     self.do_runf('embind/test_embind_trivial_value_stack.cpp', 'done\n', cflags=['-lembind', *extra_args])
 
+  @also_with_wasm64
+  def test_embind_wire_ownership(self):
+    self.do_runf('embind/test_embind_wire_ownership.cpp', 'ok\n', cflags=[
+      '-lembind', '-O2', '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
+      '-sEXPORTED_RUNTIME_METHODS=count_emval_handles',
+    ])
+
+  @also_with_wasm64
+  def test_embind_wire_ownership_dylink(self):
+    self.emcc('embind/test_embind_wire_ownership_dylink_side.cpp', [
+      '-o', 'libside_pt.wasm', '-sSIDE_MODULE=2', '-O2', '-fvisibility=hidden',
+    ])
+    self.do_runf('embind/test_embind_wire_ownership_dylink_main.cpp', 'ok\n', cflags=[
+      'libside_pt.wasm', '-sMAIN_MODULE=2', '-fvisibility=hidden',
+      '-lembind', '-O2', '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
+    ])
+
+  @also_with_wasm64
+  def test_embind_wire_ownership_multi_tu(self):
+    create_file('common.h', r'''
+      union ForwardUnion;
+      struct BorrowedSpec {
+        int x;
+        ~BorrowedSpec(); // intentionally undefined
+      };
+      int readForwardUnion(const ForwardUnion& u);
+      int readBorrowedSpec(const BorrowedSpec& b);
+    ''')
+    create_file('tu1.cpp', r'''
+      #include "common.h"
+      #include <emscripten/bind.h>
+
+      EMSCRIPTEN_BINDINGS(tu1) {
+        emscripten::function("readForwardUnion", &readForwardUnion);
+        emscripten::function("readBorrowedSpec", &readBorrowedSpec);
+      }
+    ''')
+    create_file('tu2.cpp', r'''
+      #include "common.h"
+      #include <cassert>
+      #include <cstdint>
+      #include <cstdio>
+      #include <emscripten/bind.h>
+      #include <emscripten/val.h>
+
+      union ForwardUnion {
+        static int live;
+        int x;
+        ForwardUnion() : x(0) { ++live; }
+        ForwardUnion(const ForwardUnion& o) : x(o.x) { ++live; }
+        ~ForwardUnion() { --live; }
+      };
+      int ForwardUnion::live = 0;
+
+      namespace emscripten::internal {
+      template<> void raw_destructor<BorrowedSpec>(BorrowedSpec*) {}
+      }
+
+      int readForwardUnion(const ForwardUnion& u) {
+        assert((reinterpret_cast<uintptr_t>(&u) & 1) == 0);
+        return u.x;
+      }
+
+      int readBorrowedSpec(const BorrowedSpec& b) {
+        return b.x;
+      }
+
+      BorrowedSpec* getBorrowedSpec() {
+        static BorrowedSpec* inst = new BorrowedSpec{77};
+        return inst;
+      }
+
+      EMSCRIPTEN_BINDINGS(tu2) {
+        emscripten::value_object<ForwardUnion>("ForwardUnion")
+          .field("x", &ForwardUnion::x);
+        emscripten::class_<BorrowedSpec>("BorrowedSpec");
+        emscripten::function("getBorrowedSpec", &getBorrowedSpec,
+                             emscripten::allow_raw_pointers());
+      }
+
+      int main() {
+        emscripten::val obj = emscripten::val::object();
+        obj.set("x", 0x12345678);
+        assert(emscripten::val::module_property("readForwardUnion")(obj).as<int>() == 0x12345678);
+        assert(ForwardUnion::live == 0);
+
+        emscripten::val borrowed = emscripten::val::module_property("getBorrowedSpec")();
+        assert(emscripten::val::module_property("readBorrowedSpec")(borrowed).as<int>() == 77);
+        borrowed.call<void>("delete");
+
+        printf("ok\n");
+        return 0;
+      }
+    ''')
+    # -fno-rtti / EMSCRIPTEN_HAS_UNBOUND_TYPE_NAMES=0 avoids typeid() on the
+    # incomplete ForwardUnion in tu1.cpp.
+    self.do_runf('tu2.cpp', 'ok\n', cflags=[
+      'tu1.cpp', '-lembind', '-O2', '-fno-rtti',
+      '-DEMSCRIPTEN_HAS_UNBOUND_TYPE_NAMES=0',
+      '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
+    ])
+
   @requires_node_25
   def test_embind_resource_management(self):
     self.node_args.append('--js-explicit-resource-management')
