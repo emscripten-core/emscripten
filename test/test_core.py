@@ -21,6 +21,7 @@ if __name__ == '__main__':
 import clang_native
 import common
 from common import (
+  CLANG_CC,
   CLANG_CXX,
   EMAR,
   EMBUILDER,
@@ -228,6 +229,31 @@ def requires_x64_cpu(func):
     return func(self, *args, **kwargs)
 
   return decorated
+
+
+@utils.memoize
+def host_cpu_supports(feature):
+  write_file('cpu_probe.c', f'int main() {{ __builtin_cpu_init(); return !__builtin_cpu_supports("{feature}"); }}')
+  args = clang_native.get_clang_native_args()
+  # On MSVC targets clang only links the compiler-rt builtins (which provide
+  # __cpu_model) when explicitly asked to.
+  if WINDOWS:
+    args += ['--rtlib=compiler-rt']
+  utils.run_process([CLANG_CC, 'cpu_probe.c', '-o', 'cpu_probe'] + args)
+  return utils.run_process(['./cpu_probe'], check=False).returncode == 0
+
+
+def requires_cpu_feature(feature):
+  def decorator(func):
+    @wraps(func)
+    def decorated(self, *args, **kwargs):
+      if not host_cpu_supports(feature):
+        if utils.get_env_bool('EMTEST_AUTOSKIP'):
+          self.skipTest(f'This test requires a host CPU with {feature.upper()} support')
+        self.fail(f'This test requires a host CPU with {feature.upper()} support. Use EMTEST_AUTOSKIP=1 to skip')
+      return func(self, *args, **kwargs)
+    return decorated
+  return decorator
 
 
 def with_dylink_reversed(func):
@@ -527,7 +553,9 @@ class TestCoreBase(RunnerCore):
       generated_libs = ['src/BulletDynamics/libBulletDynamics.a',
                         'src/BulletCollision/libBulletCollision.a',
                         'src/LinearMath/libLinearMath.a']
+      make = ['cmake', '--build', '.', '--']
     else:
+      assert not WINDOWS, 'on windows, get_bullet_library only supports cmake'
       configure_commands = ['sh', './configure']
       # Force a nondefault --host= so that the configure script will interpret
       # that we are doing cross-compilation
@@ -539,10 +567,12 @@ class TestCoreBase(RunnerCore):
       generated_libs = ['src/.libs/libBulletDynamics.a',
                         'src/.libs/libBulletCollision.a',
                         'src/.libs/libLinearMath.a']
+      make = None
 
     return self.get_library('third_party/bullet', generated_libs,
                             configure=configure_commands,
                             configure_args=configure_args,
+                            make=make,
                             cache_name_extra=configure_commands[0])
 
   @crossplatform
@@ -2005,7 +2035,7 @@ int main(int argc, char **argv) {
 
   # Tests MAIN_THREAD_EM_ASM_INT() function call with different signatures.
   def test_main_thread_em_asm_signatures(self):
-    self.do_core_test('test_em_asm_signatures.cpp')
+    self.do_core_test('test_em_asm_signatures.c')
 
   @crossplatform
   def test_em_asm_unicode(self):
@@ -2019,7 +2049,7 @@ int main(int argc, char **argv) {
     self.do_core_test('test_em_asm_types.cpp', force_c=True)
 
   def test_em_asm_unused_arguments(self):
-    self.do_core_test('test_em_asm_unused_arguments.cpp')
+    self.do_core_test('test_em_asm_unused_arguments.c')
 
   # Verify that EM_ASM macros support getting called with multiple arities.
   # Maybe tests will later be joined into larger compilation units?
@@ -2794,6 +2824,21 @@ The current type of b is: 9
 
   @requires_pthreads
   @also_with_wasm_workers
+  def test_emscripten_lock_uncontended(self):
+    self.do_runf('wasm_worker/lock_uncontended.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_contention(self):
+    self.do_runf('wasm_worker/lock_contention.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_wait_acquire_contention(self):
+    self.do_runf('wasm_worker/lock_wait_acquire_contention.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
   def test_emscripten_semaphore_waitinf_acquire(self):
     self.do_runf('wasm_worker/semaphore_waitinf_acquire.c', 'done\n', cflags=['-pthread'])
 
@@ -2811,6 +2856,33 @@ The current type of b is: 9
   @also_with_wasm_workers
   def test_emscripten_condvar_waitinf(self):
     self.do_runf('wasm_worker/condvar_waitinf.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_async_acquire_timeout(self):
+    self.do_runf('wasm_worker/async_acquire_timeout.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_lock_async_and_sync_acquire(self):
+    self.do_runf('wasm_worker/lock_async_and_sync_acquire.c', 'on_acquire: released lock.\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_semaphore_async_and_sync_acquire(self):
+    self.do_runf('wasm_worker/semaphore_async_and_sync_acquire.c', 'on_acquire: released semaphore.\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_async_acquire(self):
+    self.do_runf('wasm_worker/lock_async_acquire.c', 'do_exit\n', cflags=['-pthread', '-sEXIT_RUNTIME'])
+
+  @requires_pthreads
+  def test_pthread_async_acquire(self):
+    self.do_runf('pthread/test_pthread_async_acquire.c', 'done\n', cflags=['-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'])
 
   def test_tcgetattr(self):
     self.do_runf('termios/test_tcgetattr.c', 'done\n')
@@ -4331,6 +4403,76 @@ caught outer int: 123
       header='typedef float (*floatfunc)(float);', force_c=True)
 
   @with_dylink_reversed
+  @parameterized({
+    '': (True,),
+    'nobigint': (False,),
+  })
+  def test_dylink_emulate_function_pointer_casts(self, bigint):
+    if not bigint:
+      if self.is_wasm64():
+        self.skipTest('WASM_BIGINT=0 is not compatible with wasm64')
+      self.set_setting('WASM_BIGINT', 0)
+      self.cflags.append('-Wno-deprecated')
+    self.set_setting('EMULATE_FUNCTION_POINTER_CASTS')
+    self.dylink_test(
+      main=r'''
+      #include <assert.h>
+      #include <dlfcn.h>
+      #include <emscripten.h>
+      #include <stdint.h>
+      #include <stdio.h>
+      #include "header.h"
+
+      void main_void_ii(int a, int b) { printf("main_void_ii: %d %d\n", a, b); }
+      EMSCRIPTEN_KEEPALIVE double main_double_di(double d, int i) { return d * i; }
+
+      int main() {
+        side_check(&main_void_ii, &main_double_di);
+
+        void* sym = dlsym(RTLD_DEFAULT, "side_i64");
+        assert(sym == side_get_i64());
+        assert(sym == (void*)&side_i64);
+        assert(((wrong_side_i64_fn)sym)(42, 7) == 142);
+
+        wrong_double_di_fn sym_double =
+          (wrong_double_di_fn)dlsym(RTLD_DEFAULT, "main_double_di");
+        assert(sym_double(2.5, 4, 99) == 10.0);
+
+        printf("done\n");
+        return 0;
+      }
+      ''',
+      side=r'''
+      #include <assert.h>
+      #include <emscripten.h>
+      #include <stdint.h>
+      #include "header.h"
+
+      EMSCRIPTEN_KEEPALIVE int64_t side_i64(int64_t x) { return x + 100; }
+      void* side_get_i64() { return (void*)&side_i64; }
+
+      void side_check(void (*mv)(int, int), double (*md)(double, int)) {
+        assert(mv == &main_void_ii);
+        assert(md == &main_double_di);
+        ((wrong_void_ii_fn)mv)(1, 2, 999);
+        assert(((wrong_double_di_fn)md)(3.5, 2, 9) == 7.0);
+      }
+      ''',
+      expected='main_void_ii: 1 2\ndone\n',
+      header='''
+      #include <stdint.h>
+      typedef int (*wrong_void_ii_fn)(int, int, int);
+      typedef double (*wrong_double_di_fn)(double, int, int);
+      typedef int64_t (*wrong_side_i64_fn)(int64_t, int);
+      void main_void_ii(int a, int b);
+      double main_double_di(double d, int i);
+      int64_t side_i64(int64_t x);
+      void* side_get_i64();
+      void side_check(void (*mv)(int, int), double (*md)(double, int));
+      ''',
+      force_c=True)
+
+  @with_dylink_reversed
   def test_dylink_global_init(self):
     self.dylink_test(r'''
       #include <stdio.h>
@@ -4936,6 +5078,56 @@ res64 - external 64\n''', header='''\
       ''', expected=['side: caught 5.3\nmain: caught 3\n'])
 
   @with_all_eh_sjlj
+  @with_dylink_reversed
+  def test_dylink_emulate_function_pointer_casts_eh_sjlj(self):
+    self.set_setting('EMULATE_FUNCTION_POINTER_CASTS')
+    self.dylink_test(main=r'''
+      #include <setjmp.h>
+      #include <stdio.h>
+      extern void side_run();
+      static jmp_buf main_jb;
+      void main_throw() {
+        throw 42;
+      }
+      int main() {
+        if (setjmp(main_jb) == 0) {
+          puts("main setjmp");
+          longjmp(main_jb, 1);
+        } else {
+          puts("main longjmp");
+        }
+        try {
+          side_run();
+        } catch (int n) {
+          printf("main caught %d\n", n);
+        }
+        printf("done\n");
+        return 0;
+      }
+    ''', side=r'''
+      #include <setjmp.h>
+      #include <stdio.h>
+      extern void main_throw();
+      static jmp_buf side_jb;
+      void side_run() {
+        if (setjmp(side_jb) == 0) {
+          puts("side setjmp");
+          longjmp(side_jb, 1);
+        } else {
+          puts("side longjmp");
+        }
+        try {
+          main_throw();
+        } catch (int n) {
+          printf("side caught %d\n", n);
+          throw n + 1;
+        }
+      }
+    ''', expected=[
+      'main setjmp\nmain longjmp\nside setjmp\nside longjmp\nside caught 42\nmain caught 43\ndone\n',
+    ])
+
+  @with_all_eh_sjlj
   @needs_dylink
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_dylink_exceptions_try_catch_6(self):
@@ -5165,7 +5357,6 @@ side init sees 82, 72, -534.
 main main sees -524, -534, 72.
 '''])
 
-  @needs_make('mingw32-make')
   @needs_dylink
   @parameterized({
     'cmake': (True,),
@@ -5182,8 +5373,11 @@ main main sees -524, -534, 72.
       if (cmake_version >= (4, 2, 0) and cmake_version < (4, 2, 6)) or \
          (cmake_version >= (4, 3, 0) and cmake_version < (4, 3, 3)):
         self.skipTest(f'incompatible cmake version {cmake_version}')
-    elif self.get_setting('STRICT'):
-      self.skipTest('autoconfiguring is not compatible with STRICT')
+    else:
+      if WINDOWS:
+        self.skipTest('Windows cannot run configure sh scripts')
+      if self.get_setting('STRICT'):
+        self.skipTest('autoconfiguring is not compatible with STRICT')
     zlib_archive = self.get_zlib_library(cmake=cmake, target='libz.so.1.2.5', cflags=['-fPIC'])[0]
     zlib_basename = os.path.basename(zlib_archive)
     shutil.copyfile(zlib_archive, zlib_basename)
@@ -5893,7 +6087,7 @@ got: 10
     self.do_runf('test_utf16_bench.c', 'done\n')
 
   def test_wprintf(self):
-    self.do_core_test('test_wprintf.cpp')
+    self.do_core_test('test_wprintf.c')
 
   def test_write_stdout_fileno(self):
     self.do_core_test('test_write_stdout_fileno.c')
@@ -6419,14 +6613,14 @@ PORT: 3979
     self.do_core_test('test_phiundef.c')
 
   def test_netinet_in(self):
-    self.do_runf_out_file('netinet/in.cpp')
+    self.do_runf_out_file('netinet/in.c')
 
   @needs_dylink
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_main_module_static_align(self):
     if self.get_setting('ALLOW_MEMORY_GROWTH'):
       self.skipTest('no shared modules with memory growth')
-    self.do_core_test('test_main_module_static_align.cpp', cflags=['-sMAIN_MODULE'])
+    self.do_core_test('test_main_module_static_align.c', cflags=['-sMAIN_MODULE'])
 
   # libc++ tests
 
@@ -6736,6 +6930,23 @@ void* operator new(size_t size) {
   def test_neon_wasm_simd(self):
     self.do_runf('neon/test_neon_wasm_simd.cpp', 'Success!', cflags=['-Wno-c++11-narrowing', '-mfpu=neon', '-msimd128', '-DSIMDE_NO_INLINE'])
 
+  def do_runf_native(self, filename, cflags=None, emcc_cflags=None, **kwargs):
+    """Build and run a test natively with clang, then compare Emscripten output against it."""
+    src = test_file(filename)
+    native_exe = utils.unsuffixed_basename(src)
+    compiler = CLANG_CXX if utils.suffix(src) in {'.cc', '.cxx', '.cpp'} else CLANG_CC
+    cflags = ['-Wpedantic'] + (cflags or [])
+    native_cmd = [
+      compiler, src,
+      '-o', native_exe,
+      '-D_CRT_SECURE_NO_WARNINGS=1',
+    ] + clang_native.get_clang_native_args() + cflags
+    self.run_process(native_cmd)
+    native_result = self.run_process([f'./{native_exe}'], stdout=PIPE).stdout
+
+    self.maybe_closure()
+    self.do_runf(src, native_result, cflags=cflags + (emcc_cflags or []), **kwargs)
+
   # Tests invoking the SIMD API via x86 SSE1 xmmintrin.h header (_mm_x() functions)
   @wasm_simd
   @crossplatform
@@ -6749,12 +6960,7 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse1(self, args):
-    src = test_file('sse/test_sse1.cpp')
-    self.run_process([CLANG_CXX, src, '-msse', '-o', 'test_sse1', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse1', stdout=PIPE).stdout
-
-    self.maybe_closure()
-    self.do_runf(src, native_result, cflags=['-I' + test_file('sse'), '-msse'] + args)
+    self.do_runf_native('sse/test_sse1.cpp', cflags=['-msse'], emcc_cflags=args)
 
   # Tests invoking the SIMD API via x86 SSE2 emmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6770,13 +6976,8 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse2(self, args):
-    src = test_file('sse/test_sse2.cpp')
-    self.run_process([CLANG_CXX, src, '-msse2', '-Wno-argument-outside-range', '-o', 'test_sse2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse2', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse2.cpp', cflags=['-msse2', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-fno-inline-functions', '-sSTACK_SIZE=1MB'] + args)
 
   # Tests invoking the SIMD API via x86 SSE3 pmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6784,13 +6985,7 @@ void* operator new(size_t size) {
   @requires_x64_cpu
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse3(self):
-    src = test_file('sse/test_sse3.cpp')
-    self.run_process([CLANG_CXX, src, '-msse3', '-Wno-argument-outside-range', '-o', 'test_sse3', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse3', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse3', '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse3.cpp', cflags=['-msse3', '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 SSSE3 tmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6798,13 +6993,7 @@ void* operator new(size_t size) {
   @requires_x64_cpu
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_ssse3(self):
-    src = test_file('sse/test_ssse3.cpp')
-    self.run_process([CLANG_CXX, src, '-mssse3', '-Wno-argument-outside-range', '-o', 'test_ssse3', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_ssse3', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mssse3', '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_ssse3.cpp', cflags=['-mssse3', '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 SSE4.1 smmintrin.h header (_mm_x() functions)
   @no_ubsan('https://github.com/emscripten-core/emscripten/issues/19749')
@@ -6814,14 +7003,9 @@ void* operator new(size_t size) {
   @is_slow_test
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse4_1(self):
-    src = test_file('sse/test_sse4_1.cpp')
     # Run with inlining disabled to avoid slow LLVM behavior with lots of macro expanded loops inside a function body.
-    self.run_process([CLANG_CXX, src, '-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range', '-o', 'test_sse4_1', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse4_1', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse4_1.cpp', cflags=['-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'])
 
   # Tests invoking the SIMD API via x86 SSE4.2 nmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6834,13 +7018,7 @@ void* operator new(size_t size) {
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse4(self, use_4_2):
     msse4 = '-msse4.2' if use_4_2 else '-msse4'
-    src = test_file('sse/test_sse4_2.cpp')
-    self.run_process([CLANG_CXX, src, msse4, '-Wno-argument-outside-range', '-o', 'test_sse4_2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse4_2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), msse4, '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse4_2.cpp', cflags=[msse4, '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 AVX avxintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6855,18 +7033,14 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_avx(self, args):
-    src = test_file('sse/test_avx.cpp')
-    self.run_process([CLANG_CXX, src, '-mavx', '-Wno-argument-outside-range', '-Wpedantic', '-o', 'test_avx', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_avx', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mavx', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_avx.cpp', cflags=['-mavx', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-fno-inline-functions', '-sSTACK_SIZE=1MB'] + args)
 
   # Tests invoking the SIMD API via x86 AVX2 avx2intrin.h header (_mm_x()/_mm256_x() functions)
   @wasm_simd
   @requires_native_clang
   @requires_x64_cpu
+  @requires_cpu_feature('avx2')
   @is_slow_test
   @no_asan('local count too large')
   @no_ubsan('local count too large')
@@ -6876,13 +7050,8 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_avx2(self, args):
-    src = test_file('sse/test_avx2.cpp')
-    self.run_process([CLANG_CXX, src, '-mavx2', '-Wno-argument-outside-range', '-Wpedantic', '-o', 'test_avx2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_avx2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mavx2', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_avx2.cpp', cflags=['-mavx2', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'] + args)
 
   @wasm_simd
   @no_big_endian('SIMD support is currently not compatible with big endian')
@@ -6897,22 +7066,19 @@ void* operator new(size_t size) {
   @wasm_relaxed_simd
   @requires_native_clang
   @requires_x64_cpu
+  @requires_cpu_feature('fma')
   @is_slow_test
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_fma_relaxed(self):
-    src = test_file('sse/test_fma_relaxed.cpp')
-    self.run_process([CLANG_CXX, src, '-mfma', '-mavx', '-o', 'test_fma_relaxed', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args())
-    native_result = self.run_process('./test_fma_relaxed', stdout=PIPE).stdout
-
-    self.do_runf(src, native_result,
-                 cflags=['-I' + test_file('sse'), '-mavx', '-mfma', '-sSTACK_SIZE=1MB'])
+    self.do_runf_native('sse/test_fma_relaxed.cpp', cflags=['-mavx', '-mfma'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'])
 
   @wasm_simd
   def test_sse_diagnostics(self):
     self.cflags.remove('-Werror')
-    src = test_file('sse/test_sse_diagnostic.cpp')
+    src = test_file('sse/test_sse_diagnostic.c')
 
-    p = self.run_process([EMXX, src, '-msse', '-DWASM_SIMD_COMPAT_SLOW'] + self.get_cflags(), stderr=PIPE)
+    p = self.run_process([EMCC, src, '-msse', '-DWASM_SIMD_COMPAT_SLOW'] + self.get_cflags(), stderr=PIPE)
     self.assertContained('Instruction emulated via slow path.', p.stderr)
 
   @wasm_relaxed_simd
@@ -6979,7 +7145,7 @@ void* operator new(size_t size) {
       self.cflags += ['-lstubs']
     self.do_runf_out_file('sqlite/test.c', cflags=['-sUSE_SQLITE3'])
 
-  @needs_make('mingw32-make')
+  @crossplatform
   @is_slow_test
   @parameterized({
     'cmake': (True,),
@@ -6999,7 +7165,6 @@ void* operator new(size_t size) {
     self.cflags += ['-Wno-deprecated-non-prototype', '-Wno-unused-command-line-argument']
     self.do_core_test('test_zlib.c', libraries=zlib, includes=[test_file('third_party/zlib')])
 
-  @needs_make('make')
   @is_slow_test
   @no_ubsan('it seems that bullet contains UB')
   @parameterized({
@@ -7227,7 +7392,7 @@ void* operator new(size_t size) {
 
     self.set_setting('EXPORTED_FUNCTIONS', ['_get_int', '_get_float', '_get_bool', '_get_string', '_print_int', '_print_float', '_print_bool', '_print_string', '_multi', '_pointer', '_call_ccall_again', '_malloc'])
     self.maybe_closure()
-    self.do_core_test('test_ccall.cpp')
+    self.do_core_test('test_ccall.c')
 
   @no_modularize_instance('ccall is not compatible with MODULARIZE=instance')
   def test_ccall_cwrap_fast_path(self):
@@ -7240,7 +7405,7 @@ void* operator new(size_t size) {
       ''')
 
     self.set_setting('EXPORTED_FUNCTIONS', ['_print_bool'])
-    self.do_runf('core/test_ccall.cpp', 'true', cflags=['--post-js=post.js', '-Wno-return-stack-address'])
+    self.do_runf('core/test_ccall.c', 'true', cflags=['--post-js=post.js', '-Wno-return-stack-address'])
 
   @no_modularize_instance('ccall is not yet compatible with MODULARIZE=instance')
   def test_ccall_return_pointer(self):
@@ -7340,7 +7505,7 @@ void* operator new(size_t size) {
     def test(output_prefix='', args=None, assert_returncode=0):
       args += extra_args
       print(args)
-      self.do_runf('core/FS_exports.cpp',
+      self.do_runf('core/FS_exports.c',
                    (read_file(test_file('core/FS_exports' + output_prefix + '.out')),
                     read_file(test_file('core/FS_exports' + output_prefix + '_2.out'))),
                    assert_returncode=assert_returncode, cflags=args)
@@ -7433,13 +7598,91 @@ void* operator new(size_t size) {
     # https://github.com/emscripten-core/emscripten/issues/15081
     self.set_setting('EXIT_RUNTIME', 0)
     self.set_setting('EMULATE_FUNCTION_POINTER_CASTS')
-    self.do_core_test('test_emulate_function_pointer_casts.cpp', cflags=['-Wno-deprecated'])
+    self.do_core_test('test_emulate_function_pointer_casts.c', cflags=['-Wno-deprecated'])
 
   def test_emulate_function_pointer_casts_directize(self):
     # Regression test: directize (inside -O2) must not replace type-mismatched
     # call_indirect with unreachable when fpcast-emu will fix them.
     # https://github.com/WebAssembly/binaryen/pull/8475
     self.do_core_test('test_emulate_function_pointer_casts_directize.c', cflags=['-sEMULATE_FUNCTION_POINTER_CASTS'])
+
+  @no_wasm2js('addFunction wrapper module uses wasm')
+  def test_emulate_function_pointer_casts_add_function(self):
+    # Under EMULATE_FUNCTION_POINTER_CASTS, Binaryen's fpcast-emu pass lowers
+    # indirect calls to the uniform (i64 x 16) -> i64 ABI, so addFunction's
+    # Wasm wrapper module must export an adapter with that signature.
+    # Each case registers a JS function with one signature (v, vi, iii, ff, dd,
+    # pp, jij) and deliberately calls it from C via a mismatched function
+    # pointer type (extra trailing `int` arg, plus `int` return for `'vi'`) to
+    # test both adapter thunk generation for each Wasm type and cast emulation.
+    create_file('src.c', r'''
+      #include <assert.h>
+      #include <emscripten.h>
+      #include <stdint.h>
+      #include <stdio.h>
+
+      typedef void (*wrong_v_fn)(int);
+      typedef int (*wrong_vi_fn)(int, int);
+      typedef int (*wrong_iii_fn)(int, int, int);
+      typedef float (*wrong_ff_fn)(float, int);
+      typedef double (*wrong_dd_fn)(double, int);
+      typedef void* (*wrong_pp_fn)(void*, int);
+#ifdef WASM_BIGINT_ENABLED
+      typedef int64_t (*wrong_jij_fn)(int, int64_t, int);
+#endif
+
+      int main() {
+        wrong_v_fn fn_v = (wrong_v_fn)EM_ASM_PTR({
+          return addFunction(() => { Module['calledVoid'] = 1; }, 'v');
+        });
+        fn_v(123);
+        assert(EM_ASM_INT({ return Module['calledVoid']; }) == 1);
+
+        wrong_vi_fn fn_vi = (wrong_vi_fn)EM_ASM_PTR({
+          return addFunction((a) => { Module['gotVi'] = a; }, 'vi');
+        });
+        fn_vi(42, 99);
+        assert(EM_ASM_INT({ return Module['gotVi']; }) == 42);
+
+        wrong_iii_fn fn_iii = (wrong_iii_fn)EM_ASM_PTR({
+          return addFunction((a, b) => a + b, 'iii');
+        });
+        assert(fn_iii(10, 20, 999) == 30);
+
+        wrong_ff_fn fn_ff = (wrong_ff_fn)EM_ASM_PTR({
+          return addFunction((x) => Math.fround(x * 2.5), 'ff');
+        });
+        assert(fn_ff(4.0f, 7) == 10.0f);
+
+        wrong_dd_fn fn_dd = (wrong_dd_fn)EM_ASM_PTR({
+          return addFunction((x) => x * 1.5, 'dd');
+        });
+        assert(fn_dd(6.0, 7) == 9.0);
+
+        int dummy = 7;
+        wrong_pp_fn fn_pp = (wrong_pp_fn)EM_ASM_PTR({
+          return addFunction((p) => p, 'pp');
+        });
+        assert(fn_pp(&dummy, 9) == &dummy);
+
+#ifdef WASM_BIGINT_ENABLED
+        wrong_jij_fn fn_jij = (wrong_jij_fn)EM_ASM_PTR({
+          return addFunction((a, b) => BigInt(a) + b, 'jij');
+        });
+        assert(fn_jij(5, 1000000000000LL, 9) == 1000000000005LL);
+#endif
+        printf("done\n");
+        return 0;
+      }
+    ''')
+    cflags = [
+      '-sEMULATE_FUNCTION_POINTER_CASTS',
+      '-sALLOW_TABLE_GROWTH',
+      '-sEXPORTED_RUNTIME_METHODS=addFunction',
+    ]
+    if self.get_setting('WASM_BIGINT') != 0:
+      cflags.append('-DWASM_BIGINT_ENABLED')
+    self.do_runf('src.c', 'done\n', cflags=cflags)
 
   @no_wasm2js('TODO: nicely printed names in wasm2js')
   @no_bun('https://github.com/emscripten-core/emscripten/issues/26197')
@@ -8028,37 +8271,45 @@ void* operator new(size_t size) {
 
     out_filename = self.output_name('a.out')
     wasm_filename = 'a.out.wasm'
-    no_maps_filename = 'no-maps.out.js'
 
     assert '-gsource-map' not in self.cflags
-    self.emcc('src.cpp', ['-o', out_filename])
-    # the file name may find its way into the generated code, so make sure we
-    # can do an apples-to-apples comparison by compiling with the same file name
-    shutil.move(out_filename, no_maps_filename)
-    no_maps_file = read_file(no_maps_filename)
-    no_maps_file = re.sub(r' *//[@#].*$', '', no_maps_file, flags=re.MULTILINE)
+    no_maps_file = None
+    if not is_sanitizing(self.cflags):
+      # Sanitizers automatically enable LOAD_SOURCE_MAP when -gsource-map is
+      # used (and ASan embeds the input file path into .rodata), so the
+      # generated JS will differ from a non-source-mapped build.
+      self.emcc('src.cpp', ['-o', out_filename])
+      # the file name may find its way into the generated code, so make sure we
+      # can do an apples-to-apples comparison by compiling with the same file name
+      no_maps_filename = 'no-maps.out.js'
+      shutil.move(out_filename, no_maps_filename)
+      no_maps_file = read_file(no_maps_filename)
+      no_maps_file = re.sub(r' *//[@#].*$', '', no_maps_file, flags=re.MULTILINE)
     self.cflags.append('-gsource-map')
 
     self.emcc(os.path.abspath('src.cpp'), ['-o', out_filename])
     map_referent = out_filename if self.is_wasm2js() else wasm_filename
-    # after removing the @line and @sourceMappingURL comments, the build
-    # result should be identical to the non-source-mapped debug version.
-    # this is worth checking because the parser AST swaps strings for token
-    # objects when generating source maps, so we want to make sure the
-    # optimizer can deal with both types.
+    if no_maps_file is not None:
+      # -gsource-map should not change the generated JS: after removing the
+      # sourceMappingURL comment, the output should be identical to the
+      # non-source-mapped debug build.
+      source_mapped_file = read_file(out_filename)
+      source_mapped_file = re.sub(r' *//[@#].*$', '', source_mapped_file, flags=re.MULTILINE)
+      self.assertTextDataIdentical(no_maps_file, source_mapped_file)
     map_filename = map_referent + '.map'
 
     data = json.loads(utils.read_file(map_filename))
-    if hasattr(data, 'file'):
+    if 'file' in data:
       # the file attribute is optional, but if it is present it needs to refer
       # the output file.
       self.assertPathsIdentical(map_referent, data['file'])
     self.assertGreater(len(data['sources']), 1)
     self.assertContained('src.cpp', data['sources'])
     src_index = data['sources'].index('src.cpp')
-    if hasattr(data, 'sourcesContent'):
+    if data.get('sourcesContent'):
       # the sourcesContent attribute is optional, but if it is present it
-      # needs to contain valid source text.
+      # needs to contain valid source text. An empty list means no source
+      # text is embedded (the default), so there is nothing to compare.
       self.assertTextDataIdentical(src, data['sourcesContent'][src_index])
     mappings = json.loads(self.run_js(
       path_from_root('test/sourcemap2json.mjs'),
@@ -8571,14 +8822,13 @@ Module.onRuntimeInitialized = () => {
       # LTO ends up inlining virt(), so ASYNCIFY_ADD does not work as expected.
       # If wasm-opt were aware of LLVM's no-inline mark this would not happen.
       self.skipTest('https://github.com/emscripten-core/emscripten/issues/21757')
-    try:
+    if should_pass:
       self.do_core_test('test_asyncify_indirect_lists.cpp', assert_identical=True, cflags=args)
-      if not should_pass:
-        should_pass = True
-        raise Exception('should not have passed')
-    except Exception:
-      if should_pass:
-        raise
+    else:
+      # The expected failure is an output mismatch. Only that counts as the
+      # expected failure; compile or harness errors must still fail the test.
+      with self.assertRaises(AssertionError):
+        self.do_core_test('test_asyncify_indirect_lists.cpp', assert_identical=True, cflags=args)
 
   @with_dylink_reversed
   @no_esm_integration('WASM_ESM_INTEGRATION is not compatible with ASYNCIFY=1')
@@ -8630,9 +8880,9 @@ Module.onRuntimeInitialized = () => {
     self.set_setting('ASYNCIFY')
     self.set_setting('ASSERTIONS')
     self.set_setting('EXIT_RUNTIME', 1)
-    self.do_core_test('test_asyncify_during_exit.cpp', assert_returncode=NON_ZERO)
+    self.do_core_test('test_asyncify_during_exit.c', assert_returncode=NON_ZERO)
     print('NO_ASYNC')
-    self.do_core_test('test_asyncify_during_exit.cpp', cflags=['-DNO_ASYNC'], out_suffix='_no_async')
+    self.do_core_test('test_asyncify_during_exit.c', cflags=['-DNO_ASYNC'], out_suffix='_no_async')
 
   @no_asan('asyncify stack operations confuse asan')
   @no_lsan('undefined symbol __global_base')
@@ -8765,19 +9015,19 @@ NODEFS is no longer included by default; build with -lnodefs.js
   def test_stack_overflow_check(self):
     self.set_setting('STACK_SIZE', 1048576)
     self.set_setting('STACK_OVERFLOW_CHECK', 2)
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
     self.cflags += ['-DONE_BIG_STRING']
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
     # ASSERTIONS=2 implies STACK_OVERFLOW_CHECK=2
     self.clear_setting('STACK_OVERFLOW_CHECK')
     self.set_setting('ASSERTIONS', 2)
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
   @requires_pthreads
   def test_binaryen_2170_emscripten_atomic_cas_u8(self):
-    self.do_runf_out_file('binaryen_2170_emscripten_atomic_cas_u8.cpp', cflags=['-pthread'])
+    self.do_runf_out_file('binaryen_2170_emscripten_atomic_cas_u8.c', cflags=['-pthread'])
 
   @also_with_standalone_wasm()
   def test_sbrk(self):
@@ -9312,7 +9562,7 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @requires_pthreads
   def test_pthread_busy_wait_atexit(self):
     self.set_setting('EXIT_RUNTIME')
-    self.do_runf_out_file('pthread/test_pthread_busy_wait_atexit.cpp')
+    self.do_runf_out_file('pthread/test_pthread_busy_wait_atexit.c')
 
   @requires_pthreads
   def test_pthread_create_embind_stack_check(self):
@@ -9955,6 +10205,23 @@ int main() {
   @requires_wasm_workers
   def test_wasm_worker_wait_async(self):
     self.do_runf('atomic/test_wait_async.c', cflags=['-sWASM_WORKERS'])
+
+  @requires_wasm_workers
+  def test_wasm_worker_lock_uncontended(self):
+    self.do_runf('wasm_worker/lock_uncontended.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
+  @requires_wasm_workers
+  def test_wasm_worker_lock_contention(self):
+    self.do_runf('wasm_worker/lock_contention.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
+  @requires_wasm_workers
+  def test_wasm_worker_lock_wait_acquire_contention(self):
+    self.do_runf('wasm_worker/lock_wait_acquire_contention.c', 'done\n', cflags=['-sWASM_WORKERS'])
+
+  @also_with_minimal_runtime
+  @requires_wasm_workers
+  def test_wasm_worker_async_acquire_timeout(self):
+    self.do_runf('wasm_worker/async_acquire_timeout.c', 'done\n', cflags=['-sWASM_WORKERS'])
 
   @parameterized({
     '': ([],),

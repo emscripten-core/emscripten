@@ -2,7 +2,7 @@
 #include <unistd.h>
 #include <emscripten/threading.h>
 
-void* worker_thread(void*) {
+void* worker_thread(void* arg) {
   emscripten_set_thread_name(pthread_self(), "test worker");
   for (int i = 0; i < 2; i++) {
     usleep(1000*1000);

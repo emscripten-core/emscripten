@@ -641,7 +641,7 @@ function pointer. Passing that integer to C code then lets it call that value
 as a function pointer, and the JavaScript function you sent to ``addFunction``
 will be called.
 
-See `test/interop/test_add_function.cpp`_ (run by ``test_add_js_function`` in
+See `test/interop/test_add_function.c`_ (run by ``test_add_js_function`` in
 `test/test_other.py`_) for an example.
 
 You should build with ``-sALLOW_TABLE_GROWTH`` to allow new functions to be
@@ -888,7 +888,7 @@ you can give it a try. See `Emnapi documentation`_ for more details.
 .. _src/jsifier.mjs: https://github.com/emscripten-core/emscripten/blob/main/src/jsifier.mjs
 .. _test_jslib: https://github.com/emscripten-core/emscripten/blob/7.0.1/test/test_core.py#L6472
 .. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
-.. _test/interop/test_add_function.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/interop/test_add_function.cpp
+.. _test/interop/test_add_function.c: https://github.com/emscripten-core/emscripten/blob/main/test/interop/test_add_function.c
 .. _test/test_other.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_other.py
 .. _test/core/test_utf.c: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.c
 .. _test/core/test_getValue_setValue.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_getValue_setValue.cpp

@@ -35,6 +35,11 @@
 #define EM_THREAD_STATUS_FINISHED   6
 #define EM_THREAD_STATUS_NUMFIELDS  7
 
+// Internal states for emscripten_lock_t.
+#define EM_LOCK_UNLOCKED  0
+#define EM_LOCK_LOCKED    1
+#define EM_LOCK_CONTENDED 2
+
 typedef struct thread_profiler_block {
   // One of THREAD_STATUS_*
   _Atomic int threadStatus;
@@ -82,6 +87,7 @@ int _emscripten_thread_is_valid(pthread_t thread);
 void _emscripten_thread_exit_joinable(pthread_t thread);
 void _emscripten_thread_free_tls(void);
 void _emscripten_thread_exit(void* result);
+void _emscripten_proxying_cancel_active_ctxs(void);
 void _emscripten_process_dlopen_queue(void);
 extern em_proxying_queue* _Atomic _dlopen_proxying_queue;
 

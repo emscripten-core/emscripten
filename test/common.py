@@ -30,7 +30,7 @@ from retryable_unittest import RetryableTestCase
 
 from tools import building, config, shared, utils
 from tools.feature_matrix import Feature
-from tools.settings import COMPILE_TIME_SETTINGS
+from tools.settings_metadata import COMPILE_TIME_SETTINGS
 from tools.utils import (
   WINDOWS,
   exe_path_from_root,
@@ -492,6 +492,8 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
     # them unlinkable with wasm64 binaries.
     if self.get_setting('MEMORY64') == 2:
       self.skipTest('dynamic linking not supported with MEMORY64=2')
+    if self.get_setting('MINIMAL_RUNTIME'):
+      self.skipTest('MINIMAL_RUNTIME is not compatible with MAIN_MODULE')
 
   def require_pthreads(self):
     self.cflags += ['-Wno-pthreads-mem-growth', '-pthread']
@@ -1495,11 +1497,10 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
     if self.get_setting('STANDALONE_WASM'):
       # TODO once standalone wasm support is more stable, apply use_all_engines
       # like with js engines, but for now as we bring it up, test in all of them
+      if 'EMTEST_SKIP_WASM_ENGINE' in os.environ:
+        self.skipTest('test requires a wasm engine and EMTEST_SKIP_WASM_ENGINE is set')
       if not self.wasm_engines:
-        if 'EMTEST_SKIP_WASM_ENGINE' in os.environ:
-          self.skipTest('no wasm engine was found to run the standalone part of this test')
-        else:
-          logger.warning('no wasm engine was found to run the standalone part of this test (Use EMTEST_SKIP_WASM_ENGINE to skip)')
+        logger.warning('no wasm engine was found to run the standalone part of this test (Use EMTEST_SKIP_WASM_ENGINE to skip)')
       engines += self.wasm_engines
     if len(engines) == 0:
       self.fail(f'No JS engine present to run this test with. Check {config.EM_CONFIG} and the paths therein.')

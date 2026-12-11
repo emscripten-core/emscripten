@@ -32,6 +32,7 @@
 
 static void dummy_0() {}
 weak_alias(dummy_0, __pthread_tsd_run_dtors);
+weak_alias(dummy_0, _emscripten_proxying_cancel_active_ctxs);
 weak_alias(dummy_0, __do_orphaned_stdio_locks);
 weak_alias(dummy_0, __dl_thread_cleanup);
 
@@ -325,6 +326,13 @@ void _emscripten_thread_exit(void* result) {
 
   // Call into the musl function that runs destructors of all thread-specific data.
   __pthread_tsd_run_dtors();
+
+  // Cancel any remaining active proxying contexts after TSD destructors (which
+  // include C++ `thread_local` destructors) so destructors can still call
+  // `emscripten_proxy_finish` without use-after-free. Note the tradeoff: if a
+  // destructor blocks on another thread that is itself waiting on an unfinished
+  // context from this thread, it will deadlock.
+  _emscripten_proxying_cancel_active_ctxs();
 
   // If this is the main runtime thread, don't proceed with
   // termination of the thread, but prepare for exit to call

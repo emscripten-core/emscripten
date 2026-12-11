@@ -18,8 +18,32 @@ to browse the changes between the tags.
 
 See docs/process.md for more on how version tagging works.
 
-7.0.2 (in development)
+7.0.6 (in development)
 ----------------------
+
+7.0.5 - 12/11/26
+----------------
+- emrun now listens only on `127.0.0.1` by default, instead of on all network
+  interfaces. Pass the new `--public` flag (a shorthand for
+  `--hostname 0.0.0.0`) to make the web server accessible from other computers
+  on the LAN. `--android` implies `--public`.
+
+7.0.4 - 12/08/26
+----------------
+- This release is made to replace 7.0.2 and 7.0.3 which were effected by
+  an erroneous Binaryen version warning.  However, this release contains an
+  incorrect `version.h` which reports 7.0.2, so we recommend using 7.0.5
+  instead.
+
+7.0.3 - 12/08/26
+----------------
+- *Note*: This release prints a warning about a Binaryen version mismatch.
+  This warning can safely be ignored but we recommend using 7.0.5 instead.
+
+7.0.2 - 12/04/26
+----------------
+- *Note*: This release prints a warning about a Binaryen version mismatch.
+  This warning can safely be ignored but we recommend using 7.0.5 instead.
 - Removed built-in SCons support (`emscons` and `tools/scons`), which was
   deprecated in 6.0.11 (#27848). Projects using SCons with Emscripten can
   configure `CC`, `CXX`, `AR`, and `RANLIB` directly to use `emcc`, `em++`,

@@ -5,16 +5,49 @@
 
 import argparse
 import os
+import re
 import shlex
 import subprocess
-from subprocess import PIPE
+import urllib.error
+import urllib.request
+from subprocess import PIPE, STDOUT
 
 from browser_common import DEFAULT_BROWSER_DATA_DIR, BrowserCore, get_browser, has_browser
-from common import EMCC, EMRUN, RunnerCore, force_delete_dir, path_from_root, read_file, test_file
+from common import (
+  EMCC,
+  EMRUN,
+  WINDOWS,
+  RunnerCore,
+  create_file,
+  force_delete_dir,
+  path_from_root,
+  read_file,
+  test_file,
+)
 from decorators import also_with_pthreads, parameterized
 
 
 class emrun(RunnerCore):
+  emrun_proc = None
+
+  def tearDown(self):
+    if self.emrun_proc:
+      print('Terminating emrun server')
+      self.emrun_proc.terminate()
+      self.emrun_proc.communicate()
+      self.emrun_proc = None
+    super().tearDown()
+
+  def start_emrun(self, args, **kwargs):
+    """Start an emrun subprocess and ensure it is terminated in tearDown."""
+    assert self.emrun_proc is None
+    kwargs.setdefault('stdout', PIPE)
+    kwargs.setdefault('stderr', STDOUT)
+    cmd = [EMRUN, '--timeout', '30'] + args
+    print(f'Starting emrun: {shlex.join(cmd)}')
+    self.emrun_proc = subprocess.Popen(cmd, text=True, encoding='utf-8', **kwargs)
+    return self.emrun_proc
+
   def test_emrun_info(self):
     if not has_browser():
       self.skipTest('need a browser')
@@ -33,22 +66,54 @@ class emrun(RunnerCore):
       self.skipTest('need a browser')
 
     self.run_process([EMCC, test_file('test_emrun.c'), '--emrun', '-o', 'hello_world.html'])
-    proc = subprocess.Popen([EMRUN, '--no-browser', '.', '--port=3333', '--timeout', '60'], stdout=PIPE, text=True)
-    try:
-      if get_browser():
-        url = 'http://localhost:3333/hello_world.html?argv0'
-        print(f'Starting browser to {url}')
-        BrowserCore.browser_open(url)
-        try:
-          stdout = proc.stdout.read()
-          self.assertContained('Dumping out file', stdout)
-        finally:
-          print('Terminating browser')
-          BrowserCore.browser_terminate()
-    finally:
-      print('Terminating emrun server')
-      proc.terminate()
-      proc.wait()
+    proc = self.start_emrun(['--no-browser', '.', '--port=3333'])
+    if get_browser():
+      url = 'http://localhost:3333/hello_world.html?argv0'
+      print(f'Starting browser to {url}')
+      BrowserCore.browser_open(url)
+      try:
+        stdout = proc.stdout.read()
+        self.assertContained('Dumping out file', stdout)
+      finally:
+        print('Terminating browser')
+        BrowserCore.browser_terminate()
+
+  @parameterized({
+    'default': ([], '127.0.0.1'),
+    'public': (['--public'], '0.0.0.0'),
+    'hostname': (['--hostname', '0.0.0.0'], '0.0.0.0'),
+    # When both --public and --hostname are passed, the last one takes effect.
+    'public_then_hostname': (['--public', '--hostname', '127.0.0.1'], '127.0.0.1'),
+    'hostname_then_public': (['--hostname', '127.0.0.1', '--public'], '0.0.0.0'),
+    # --android implies --public, unless --hostname is given.
+    'android': (['--android'], '0.0.0.0'),
+    'android_hostname': (['--android', '--hostname', '127.0.0.1'], '127.0.0.1'),
+    # With --android-tunnel the device connects via localhost.
+    'android_tunnel': (['--android-tunnel'], '127.0.0.1'),
+  })
+  def test_hostname(self, args, expected_host):
+    # Verify which network interface the emrun web server listens on. This does
+    # not need a browser or an Android device.
+    create_file('app.html', 'page')
+    env = os.environ.copy()
+    if '--android' in args or '--android-tunnel' in args:
+      # --android requires adb in PATH. Put a stub adb there that does nothing.
+      os.mkdir('fake_adb')
+      if WINDOWS:
+        create_file('fake_adb/adb.bat', '@exit /b 0\n')
+      else:
+        create_file('fake_adb/adb', '#!/bin/sh\nexit 0\n')
+        os.chmod('fake_adb/adb', 0o755)
+      env['PATH'] = self.in_dir('fake_adb') + os.pathsep + env['PATH']
+    proc = self.start_emrun(['--no-browser', '--verbose', '--port', '0'] + args + [self.in_dir('app.html')], env=env)
+    host = None
+    for line in proc.stdout:
+      print(line, end='')
+      m = re.search(r'Starting web server: http://([^:/]+):\d+/', line)
+      if m:
+        host = m.group(1)
+        break
+    self.assertEqual(host, expected_host)
 
   def test_program_arg_separator(self):
     # Verify that trying to pass argument to the page without the `--` separator will
@@ -82,7 +147,7 @@ class emrun(RunnerCore):
     if '-pthread' in self.cflags:
       port = '6940'
 
-    args_base = [EMRUN, '--timeout', '30', '--safe_firefox_profile',
+    args_base = ['--safe_firefox_profile',
                  '--kill-exit', '--port', port, '--verbose',
                  '--log-stdout', self.in_dir('stdout.txt'),
                  '--log-stderr', self.in_dir('stderr.txt')]
@@ -113,9 +178,9 @@ class emrun(RunnerCore):
         args_base += ['--browser_args', ' ' + shlex.join(browser_args)]
 
     args = args_base + args + [self.in_dir('test_emrun.html'), '--', '1', '2', '--3', 'escaped space', 'with_underscore']
-    print(shlex.join(args))
-    proc = self.run_process(args, check=False)
-    self.assertEqual(proc.returncode, 100)
+    proc = self.start_emrun(args)
+    print(proc.stdout.read(), end='')
+    self.assertEqual(proc.wait(), 100)
     dump_dir = 'dump_out'
     if '--dump_out_directory' in args:
       dump_dir = 'other dir/multiple'
@@ -134,3 +199,22 @@ class emrun(RunnerCore):
     self.assertContained('Testing ASCII characters: !"$%&\'()*+,-./:;<=>?@[\\]^_`{|}~', stdout)
     self.assertContained('Testing char sequences: %20%21 &auml;', stdout)
     self.assertContained('hello, error stream!', stderr)
+
+  def test_file_dump_outside_dump_out_directory(self):
+    # Verify that emrun refuses file dump POSTs that would write outside the dump
+    # out directory. This does not need a browser: the POST is sent directly.
+    os.makedirs('serve')
+    create_file('serve/app.html', '')
+    proc = subprocess.Popen([EMRUN, '--no-browser', '--port', '0', 'serve/app.html'],
+                            stdout=PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+      for line in proc.stdout:
+        if m := re.search(r'Now listening at http://[^:]+:(\d+)/', line):
+          break
+      with self.assertRaises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(f'http://127.0.0.1:{m[1]}/?file=../escaped.dat', data=b'DATA')
+      self.assertEqual(e.exception.code, 403)
+      self.assertNotExists('serve/escaped.dat')
+    finally:
+      proc.terminate()
+      print(proc.communicate()[0])

@@ -60,6 +60,7 @@ from decorators import (
   also_with_wasmfs,
   disabled,
   flaky,
+  needs_make,
   no_2gb,
   no_4gb,
   no_highmem,
@@ -1060,7 +1061,7 @@ window.close = () => {
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL'])
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL', '-DDEPTH_ACTIVATED', '-DSTENCIL_ACTIVATED', '-DALPHA_ACTIVATED'])
 
-  # This test supersedes the one above, but it's skipped in the CI because anti-aliasing is not well supported by the Mesa software renderer.
+  # This test supersedes the one above, though anti-aliasing is not well supported by the Mesa software renderer.
   @requires_graphics_hardware
   def test_glut_glutget(self):
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL'])
@@ -1412,7 +1413,7 @@ window.close = () => {
 
     create_file('data.dat', ' ')
     self.run_process([FILE_PACKAGER, 'more.data', '--preload', 'data.dat', '--separate-metadata', '--js-output=more.js'])
-    self.btest(Path('browser/separate_metadata_later.cpp'), '1', cflags=['-sFORCE_FILESYSTEM'])
+    self.btest('browser/separate_metadata_later.c', '1', cflags=['-sFORCE_FILESYSTEM'])
 
   @requires_safari_version(260001, 'TODO: Fails with "Assertion failed: false"') # Fails in Safari 18.5 (20621.2.5.11.8) with Intel x64 CPU only. Passes on Safari 18.5 (20621.2.5.11.8) with ARM M1, Safari 17.6 (17618.3.11.11.7, 17618)/x64 and Safari 26.0.1 (21622.1.22.11.15)/M4
   def test_idbstore(self):
@@ -1712,6 +1713,7 @@ window.close = () => {
     self.assertNotIn('gl-matrix', read_file('test.html'), 'Should not include glMatrix when not needed')
 
   @requires_graphics_hardware
+  @needs_make('make')
   @parameterized({
     'Hello_Triangle': ('CH02_HelloTriangle.o', [], []),
     'Simple_VertexShader': ('CH08_SimpleVertexShader.o', [], []),
@@ -2609,10 +2611,11 @@ Module["preRun"] = () => {
     'closure': (['-O2', '-g1', '--closure=1'],),
     'full_es2': (['-sFULL_ES2'],),
   })
+  @no_chrome('https://crbug.com/594838280')
   def test_html5_webgl_create_context_no_antialias(self, args):
     self.btest_exit('webgl_create_context.cpp', cflags=args + ['-DNO_ANTIALIAS', '-lGL'])
 
-  # This test supersedes the one above, but it's skipped in the CI because anti-aliasing is not well supported by the Mesa software renderer.
+  # This test supersedes the one above, though anti-aliasing is not well supported by the Mesa software renderer.
   @requires_graphics_hardware
   @parameterized({
     '': ([],),
@@ -2620,6 +2623,7 @@ Module["preRun"] = () => {
     'full_es2': (['-sFULL_ES2', '-DFULL_ES2', '-sGL_ASSERTIONS'],),
     'pthread': (['-pthread'],),
   })
+  @no_chrome('https://crbug.com/594838280')
   def test_html5_webgl_create_context(self, args):
     self.btest_exit('webgl_create_context.cpp', cflags=args + ['-lGL'])
 
@@ -2643,7 +2647,7 @@ Module["preRun"] = () => {
   # Verify bug https://github.com/emscripten-core/emscripten/issues/4556: creating a WebGL context to Module.canvas without an ID explicitly assigned to it.
   # (this only makes sense in the old deprecated -sDISABLE_DEPRECATED_FIND_EVENT_TARGET_BEHAVIOR=0 mode)
   def test_html5_special_event_targets(self):
-    self.btest_exit('html5_special_event_targets.cpp', cflags=['-lGL'])
+    self.btest_exit('html5_special_event_targets.c', cflags=['-lGL'])
 
   @requires_graphics_hardware
   @parameterized({
@@ -3741,11 +3745,11 @@ Module["preRun"] = () => {
   def test_pthread_64bit_cxx11_atomics(self, opt):
     self.btest_exit('pthread/test_pthread_64bit_cxx11_atomics.cpp', cflags=opt)
 
-  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test c++ std::thread::hardware_concurrency() API.
+  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test emscripten_num_logical_cores() / sysconf(_SC_NPROCESSORS_ONLN).
   def test_pthread_hardware_concurrency(self):
     # Cap the pool at 32 Workers, since preloading one Worker per core on a machine
     # with e.g. 256 cores can hang if browser doesn't allow that many parallel Workers.
-    self.btest_exit('pthread/test_pthread_hardware_concurrency.cpp', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=Math.min(navigator.hardwareConcurrency,32)'])
+    self.btest_exit('pthread/test_pthread_hardware_concurrency.c', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=Math.min(navigator.hardwareConcurrency,32)'])
 
   # Test that we error if not ALLOW_BLOCKING_ON_MAIN_THREAD
   def test_pthread_main_thread_blocking_wait(self):
@@ -4142,10 +4146,10 @@ Module["preRun"] = () => {
 
   # Tests MAIN_THREAD_EM_ASM_INT() function call signatures.
   def test_main_thread_em_asm_signatures(self):
-    self.btest_exit('core/test_em_asm_signatures.cpp')
+    self.btest_exit('core/test_em_asm_signatures.c')
 
   def test_main_thread_em_asm_signatures_pthreads(self):
-    self.btest_exit('core/test_em_asm_signatures.cpp', cflags=['-O3', '-pthread', '-sPROXY_TO_PTHREAD', '-sASSERTIONS'])
+    self.btest_exit('core/test_em_asm_signatures.c', cflags=['-O3', '-pthread', '-sPROXY_TO_PTHREAD', '-sASSERTIONS'])
 
   def test_main_thread_async_em_asm(self):
     self.btest_exit('core/test_main_thread_async_em_asm.cpp', cflags=['-O3', '-pthread', '-sPROXY_TO_PTHREAD', '-sASSERTIONS'])
@@ -4340,6 +4344,12 @@ Module["preRun"] = () => {
     # Tests all the different possible versions of libgl
     args = ['-lGL', '-sOFFSCREEN_FRAMEBUFFER', '-DEXPLICIT_SWAP=1'] + threads + version
     self.btest_exit('webgl_draw_triangle.c', cflags=args)
+
+  # Tests that a WebGL context that is proxied to the main thread and uses
+  # implicit swap gets presented at each main loop iteration.
+  @requires_graphics_hardware
+  def test_webgl_proxied_implicit_swap(self):
+    self.btest_exit('webgl_proxied_implicit_swap.c', cflags=['-lGL', '-pthread', '-sPROXY_TO_PTHREAD', '-sOFFSCREEN_FRAMEBUFFER', '-sGL_SUPPORT_EXPLICIT_SWAP_CONTROL'])
 
   # Tests that VAOs can be used even if WebGL enableExtensionsByDefault is set to 0.
   @requires_graphics_hardware
@@ -5460,7 +5470,7 @@ Module["preRun"] = () => {
   def test_emmalloc_memgrowth(self):
     if not self.is_4gb():
       self.set_setting('MAXIMUM_MEMORY', '4GB')
-    self.btest_exit('emmalloc_memgrowth.cpp', cflags=['-sMALLOC=emmalloc', '-sALLOW_MEMORY_GROWTH=1', '-sABORTING_MALLOC=0', '-sASSERTIONS=2', '-sMINIMAL_RUNTIME=1'])
+    self.btest_exit('emmalloc_memgrowth.c', cflags=['-sMALLOC=emmalloc', '-sALLOW_MEMORY_GROWTH=1', '-sABORTING_MALLOC=0', '-sASSERTIONS=2', '-sMINIMAL_RUNTIME=1'])
 
   @no_firefox('no 4GB support yet')
   @no_highmem('uses MAXIMUM_MEMORY')

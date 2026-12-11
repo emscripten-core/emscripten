@@ -52,7 +52,7 @@ logger = logging.getLogger('building')
 
 #  Building
 binaryen_checked = False
-EXPECTED_BINARYEN_VERSION = 133
+EXPECTED_BINARYEN_VERSION = 134
 WASM_LD = shared.llvm_tool_path('wasm-ld')
 LLVM_DWARFDUMP = shared.llvm_tool_path('llvm-dwarfdump')
 LLVM_OBJCOPY = shared.llvm_tool_path('llvm-objcopy')
@@ -373,7 +373,7 @@ def link_lld(args, target, external_symbols=None):
       exit_with_error("'%s' failed (%s)", shlex.join(cmd), shared.returncode_to_str(e.returncode))
 
 
-def get_command_with_possible_response_file(cmd):
+def get_command_with_possible_response_file(cmd, num_prefix_args=1):
   # One of None, 0 or 1. (None: do default decision, 0: force disable, 1: force enable)
   force_response_files = os.getenv('EM_FORCE_RESPONSE_FILES')
 
@@ -388,9 +388,13 @@ def get_command_with_possible_response_file(cmd):
   if (len(shlex.join(cmd)) <= 7000 and force_response_files != '1') or force_response_files == '0':
     return cmd
 
-  logger.debug(f'using response file for {cmd[0]}')
-  filename = response_file.create_response_file(cmd[1:], shared.TEMP_DIR)
-  new_cmd = [cmd[0], "@" + filename]
+  if len(cmd) <= num_prefix_args:
+    return cmd
+
+  prefix = cmd[:num_prefix_args]
+  logger.debug(f'using response file for {prefix}')
+  filename = response_file.create_response_file(cmd[num_prefix_args:], shared.TEMP_DIR)
+  new_cmd = [*prefix, '@' + filename]
   return new_cmd
 
 
@@ -414,7 +418,7 @@ def run_js_optimizer(filename, passes):
 
 
 def acorn_optimizer(filename, passes, extra_info=None, return_output=False, worker_js=False):
-  optimizer = path_from_root('dist/acorn-optimizer.mjs')
+  optimizer = shared.js_tool_path('acorn-optimizer.mjs')
   original_filename = filename
   if extra_info is not None and not shared.SKIP_SUBPROCS:
     temp_files = shared.get_temp_files()
@@ -861,6 +865,17 @@ def metadce(js_file, wasm_file, debug_info, last):
       export = asmjs_mangle(item['export'])
       if settings.EXPORT_ALL or export in required_symbols:
         item['root'] = True
+
+  if settings.MAIN_MODULE and settings.EMULATE_FUNCTION_POINTER_CASTS:
+    # Binaryen's `--fpcast-emu --pass-arg=fpcast-emu-export-thunks` emits
+    # `fpcast$` wrapper exports after `WASM_EXPORTS` is collected. Keep each
+    # wrapper alive whenever its underlying export is kept.
+    for item in list(graph):
+      base = item.get('export')
+      if base and not shared.is_internal_symbol(base):
+        name = f'emcc$export$fpcast${base}'
+        graph.append({'name': name, 'export': f'fpcast${base}'})
+        item['reaches'].append(name)
 
   # fix wasi imports TODO: support wasm stable with an option?
   WASI_IMPORTS = {
@@ -1379,7 +1394,7 @@ def read_and_preprocess(filename, expand_macros=False):
   if expand_macros:
     args += ['--expand-macros']
 
-  return shared.run_js_tool(path_from_root('dist/preprocessor.mjs'), args, input=settings_json, stdout=subprocess.PIPE, cwd=dirname)
+  return shared.run_js_tool(shared.js_tool_path('preprocessor.mjs'), args, input=settings_json, stdout=subprocess.PIPE, cwd=dirname)
 
 
 def js_legalization_pass_flags():

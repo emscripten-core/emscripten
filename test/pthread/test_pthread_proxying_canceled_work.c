@@ -332,6 +332,43 @@ void test_cancel_in_progress() {
 
 void do_exit(void* arg) { emscripten_runtime_keepalive_pop(); }
 
+static pthread_key_t finish_key;
+
+static void finish_in_dtor(void* arg) { emscripten_proxy_finish(arg); }
+
+static void save_ctx_to_tsd(em_proxying_ctx* ctx, void* arg) {
+  pthread_setspecific(finish_key, ctx);
+}
+
+static void* worker_finish_in_tsd(void* arg) {
+  _Atomic int* running = arg;
+  *running = 1;
+  while (!pthread_getspecific(finish_key)) {
+    emscripten_proxy_execute_queue(queue);
+  }
+  return NULL;
+}
+
+void test_finish_in_tsd_dtor() {
+  printf("testing finishing work in TSD destructor\n");
+
+  pthread_key_create(&finish_key, finish_in_dtor);
+
+  _Atomic int running = 0;
+  pthread_t thread;
+  pthread_create(&thread, NULL, worker_finish_in_tsd, &running);
+
+  while (!running) {
+  }
+
+  int ret =
+    emscripten_proxy_sync_with_ctx(queue, thread, save_ctx_to_tsd, NULL);
+  assert(ret == 1);
+
+  pthread_join(thread, NULL);
+  pthread_key_delete(finish_key);
+}
+
 em_promise_result_t cleanup(void** result, void* data, void* val) {
   for (int i = 0; i < MAX_PROMISES; i++) {
     emscripten_promise_destroy(promises[i]);
@@ -353,6 +390,7 @@ int main() {
   test_proxy_then_exit();
 
   test_cancel_in_progress();
+  test_finish_in_tsd_dtor();
 
   // Wait for the promises to resolve.
   assert(promise_count == MAX_PROMISES);

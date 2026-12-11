@@ -4,7 +4,7 @@
 // found in the LICENSE file.
 
 #include <netinet/in.h>
-extern "C" int puts(const char *);
+#include <stdio.h>
 int main() {
 	struct in6_addr in6any = IN6ADDR_ANY_INIT;
 	struct in6_addr in6loopback = IN6ADDR_LOOPBACK_INIT;

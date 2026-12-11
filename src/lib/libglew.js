@@ -11,10 +11,6 @@
  * - Stubs init function.
  * - GL Extensions support.
  *
- * Optional:
- * - isLinaroFork variable to enable glew-es specific error strings.
- *   This is enabled by default, but should be disabled when upstream glew conflicts.
- *
  * Authors:
  * - Jari Vetoniemi <mailroxas@gmail.com>
  */
@@ -22,7 +18,6 @@
 var LibraryGLEW = {
   $GLEW__deps: ['glGetString'],
   $GLEW: {
-    isLinaroFork: 1,
     extensions: null,
 
     error: {
@@ -57,16 +52,9 @@ var LibraryGLEW = {
       [cDefs.GLEW_ERROR_EGL_VERSION_10_ONLY]: 'EGL 1.1 and up are supported',
     },
 
-    errorStringConstantFromCode(error) {
-      if (!GLEW.isLinaroFork && error >= GLEW_ERROR_NOT_GLES_VERSION) {
-        return null;
-      }
-      return GLEW.errorStrings[error];
-    },
-
     errorString(error) {
       if (!GLEW.error[error]) {
-        var string = GLEW.errorStringConstantFromCode(error);
+        var string = GLEW.errorStrings[error];
         if (!string) {
           string = 'Unknown error';
           error = 8; // prevent array from growing more than this

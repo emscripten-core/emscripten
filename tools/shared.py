@@ -154,29 +154,39 @@ def run_multiple_processes(commands,
   temp_files = get_temp_files()
   i = 0
   num_completed = 0
-  while num_completed < len(commands):
-    if i < len(commands) and len(processes) < num_parallel_processes:
-      # Not enough parallel processes running, spawn a new one.
-      if route_stdout_to_temp_files_suffix:
-        stdout = temp_files.get(route_stdout_to_temp_files_suffix)
+
+  try:
+    while num_completed < len(commands):
+      if i < len(commands) and len(processes) < num_parallel_processes:
+        # Not enough parallel processes running, spawn a new one.
+        if route_stdout_to_temp_files_suffix:
+          stdout = temp_files.get(route_stdout_to_temp_files_suffix)
+        else:
+          stdout = None
+        if DEBUG:
+          logger.debug(f"Running subprocess {i + 1}/{len(commands)}: {' '.join(commands[i])}")
+        print_compiler_stage(commands[i])
+        proc = subprocess.Popen(commands[i], stdout=stdout, stderr=None, env=env, cwd=cwd)
+        processes[i] = proc
+        if route_stdout_to_temp_files_suffix:
+          std_outs.append((i, stdout.name))
+        i += 1
       else:
-        stdout = None
-      if DEBUG:
-        logger.debug(f"Running subprocess {i + 1}/{len(commands)}: {' '.join(commands[i])}")
-      print_compiler_stage(commands[i])
-      proc = subprocess.Popen(commands[i], stdout=stdout, stderr=None, env=env, cwd=cwd)
-      processes[i] = proc
-      if route_stdout_to_temp_files_suffix:
-        std_outs.append((i, stdout.name))
-      i += 1
-    else:
-      # Not spawning a new process (Too many commands running in parallel, or
-      # no commands left): find if a process has finished.
-      idx = get_finished_process()
-      finished_process = processes.pop(idx)
-      if finished_process.returncode != 0:
-        exit_with_error(f'subprocess {idx + 1}/{len(commands)} failed ({returncode_to_str(finished_process.returncode)})! (cmdline: {shlex.join(commands[idx])})')
-      num_completed += 1
+        # Not spawning a new process (Too many commands running in parallel, or
+        # no commands left): find if a process has finished.
+        idx = get_finished_process()
+        finished_process = processes.pop(idx)
+        if finished_process.returncode != 0:
+          exit_with_error(f'subprocess {idx + 1}/{len(commands)} failed ({returncode_to_str(finished_process.returncode)})! (cmdline: {shlex.join(commands[idx])})')
+        num_completed += 1
+  finally:
+    # On normal completion `processes` is already empty; on early exit (via
+    # exit_with_error or any exception), drain remaining sibling processes so
+    # atexit temp-file cleanup cannot delete response files (or lock-protected
+    # cache files) while child processes are still running.
+    while processes:
+      _, proc = processes.popitem()
+      proc.wait()
 
   if route_stdout_to_temp_files_suffix:
     # If processes finished out of order, sort the results to the order of the input.
@@ -206,6 +216,17 @@ def check_call(cmd, *args, **kw):
 def exec_process(cmd):
   print_compiler_stage(cmd)
   utils.exec(cmd)
+
+
+def js_tool_path(tool):
+  """Return the path to a JS compiler tool.
+
+  Returns the unbundled source under `tools/` when `EMCC_NO_BUNDLE` is set,
+  or the bundled file under `dist/` otherwise.
+  """
+  if utils.get_env_bool('EMCC_NO_BUNDLE'):
+    return path_from_root('tools', tool)
+  return path_from_root('dist', tool)
 
 
 def run_js_tool(filename, jsargs=[], node_args=[], **kw):  # ruff: ignore[mutable-argument-default]
@@ -588,7 +609,7 @@ def is_internal_global(name):
 def is_internal_symbol(name):
   if is_internal_global(name):
     return True
-  return name in {'__asyncify_data', '__asyncify_state', '__indirect_function_table', 'memory'} or name.startswith(('dynCall_', 'orig$'))
+  return name in {'__asyncify_data', '__asyncify_state', '__indirect_function_table', 'memory'} or name.startswith(('dynCall_', 'orig$', 'fpcast$'))
 
 
 def asmjs_mangle(name):
