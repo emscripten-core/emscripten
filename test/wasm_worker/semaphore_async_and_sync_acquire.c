@@ -1,5 +1,4 @@
 #include <assert.h>
-#include <emscripten/wasm_worker.h>
 #include <emscripten/threading.h>
 #include <stdio.h>
 
