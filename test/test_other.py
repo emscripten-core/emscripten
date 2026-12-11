@@ -3755,6 +3755,7 @@ More info: https://emscripten.org
     # make sure synchronous functions in the wasmTable aren't processed with Asyncify.makeAsyncFunction
     self.cflags += [
       '-sJSPI',
+      '-sJSPI_EXPORTS=async1',
       '-sEXPORTED_RUNTIME_METHODS=addFunction,dynCall',
       '-sALLOW_TABLE_GROWTH=1']
     self.do_runf('other/test_jspi_add_function.c', 'done\n')
