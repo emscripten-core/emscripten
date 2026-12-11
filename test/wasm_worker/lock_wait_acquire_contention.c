@@ -29,10 +29,10 @@ void sleep_ms(int ms) {
 }
 
 void wait_until_ge(_Atomic uint32_t* addr, uint32_t target) {
-  uint32_t v = emscripten_atomic_load_u32(addr);
+  uint32_t v = *addr;
   while (v < target) {
     emscripten_atomic_wait_u32(addr, v, ATOMICS_WAIT_DURATION_INFINITE);
-    v = emscripten_atomic_load_u32(addr);
+    v = *addr;
   }
 }
 
@@ -52,14 +52,14 @@ void do_exit(void) {
 #endif
 
 void sleeper_fn(void) {
-  emscripten_atomic_store_u32(&sleeper_ready, 1);
+  sleeper_ready = 1;
   emscripten_atomic_notify(&sleeper_ready, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
 
   emscripten_lock_waitinf_acquire(&lock);
   enter_cs();
   emscripten_lock_release(&lock);
 
-  emscripten_atomic_store_u32(&sleeper_done, 1);
+  sleeper_done = 1;
   emscripten_atomic_notify(&sleeper_done, 1);
 }
 
@@ -68,14 +68,14 @@ void timeout_fn(void) {
   assert(!emscripten_lock_wait_acquire(&lock, 0));
   assert(!emscripten_lock_wait_acquire(&lock, 15 * 1000000ll));
 
-  emscripten_atomic_store_u32(&timeout_checked, 1);
+  timeout_checked = 1;
   emscripten_atomic_notify(&timeout_checked, 1);
 
   assert(emscripten_lock_wait_acquire(&lock, 10000 * 1000000ll));
   enter_cs();
   emscripten_lock_release(&lock);
 
-  emscripten_atomic_store_u32(&timeout_done, 1);
+  timeout_done = 1;
   emscripten_atomic_notify(&timeout_done, 1);
 }
 
