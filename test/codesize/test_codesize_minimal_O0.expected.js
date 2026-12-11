@@ -597,34 +597,22 @@ function findWasmBinary() {
   return locateFile('a.out.wasm');
 }
 
-function getBinarySync(file) {
-  if (readBinary) {
-    return readBinary(file);
-  }
-  // Throwing a plain string here, even though it not normally advisable since
-  // this gets turning into an `abort` in instantiateArrayBuffer.
-  throw 'both async and sync fetching of the wasm failed';
-}
-
-async function getWasmBinary(binaryFile) {
-  // If we don't have the binary yet, load it asynchronously using readAsync.
-  if (!wasmBinary) {
-    // Fetch the binary using readAsync
-    try {
-      // Await so a rejection is caught and falls back to getBinarySync.
-      return await readAsync(binaryFile);
-    } catch {
-      // Fall back to getBinarySync below;
-    }
-  }
-
-  // Otherwise, getBinarySync should be able to get it synchronously
-  return getBinarySync(binaryFile);
-}
-
 async function instantiateArrayBuffer(binaryFile, imports) {
   try {
-    var binary = await getWasmBinary(binaryFile);
+    var binary;
+    if (!wasmBinary) {
+      try {
+        binary = await readAsync(binaryFile);
+      } catch {}
+    }
+    if (!binary) {
+      {
+        if (!readBinary) {
+          throw 'both async and sync fetching of the wasm failed';
+        }
+        binary = readBinary(binaryFile);
+      }
+    }
     var instance = await WebAssembly.instantiate(binary, imports);
     return instance;
   } catch (reason) {

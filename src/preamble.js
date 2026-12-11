@@ -401,10 +401,11 @@ var wasmBinaryFile;
 
 #if WASM2JS
 
-// When building with wasm2js these 3 functions all no-ops.
-function findWasmBinary(file) {}
-function getBinarySync(file) {}
-function getWasmBinary(file) {}
+// When building with wasm2js these functions are no-ops.
+function findWasmBinary() {}
+#if SPLIT_MODULE || !WASM_ASYNC_COMPILATION
+function getBinarySync() {}
+#endif
 
 #else
 
@@ -439,6 +440,7 @@ function findWasmBinary() {
 #endif
 }
 
+#if SPLIT_MODULE || !WASM_ASYNC_COMPILATION || SINGLE_FILE
 function getBinarySync(file) {
 #if SINGLE_FILE && SINGLE_FILE_BINARY_ENCODE
   return file;
@@ -457,7 +459,7 @@ function getBinarySync(file) {
     return readBinary(file);
   }
   // Throwing a plain string here, even though it not normally advisable since
-  // this gets turning into an `abort` in instantiateArrayBuffer.
+  // this gets turned into an `abort` in instantiateArrayBuffer.
 #if WASM_ASYNC_COMPILATION
   throw 'both async and sync fetching of the wasm failed';
 #else
@@ -465,24 +467,7 @@ function getBinarySync(file) {
 #endif
 #endif
 }
-
-async function getWasmBinary(binaryFile) {
-#if !SINGLE_FILE
-  // If we don't have the binary yet, load it asynchronously using readAsync.
-  if (!wasmBinary) {
-    // Fetch the binary using readAsync
-    try {
-      // Await so a rejection is caught and falls back to getBinarySync.
-      return await readAsync(binaryFile);
-    } catch {
-      // Fall back to getBinarySync below;
-    }
-  }
 #endif
-
-  // Otherwise, getBinarySync should be able to get it synchronously
-  return getBinarySync(binaryFile);
-}
 #endif
 
 #if SPLIT_MODULE
@@ -536,7 +521,33 @@ function instantiateSync(file, info) {
 #if WASM_ASYNC_COMPILATION
 async function instantiateArrayBuffer(binaryFile, imports) {
   try {
-    var binary = await getWasmBinary(binaryFile);
+    var binary;
+#if !WASM2JS
+#if !SINGLE_FILE
+    if (!wasmBinary) {
+      try {
+        binary = await readAsync(binaryFile);
+      } catch {}
+    }
+#endif
+    if (!binary) {
+#if SPLIT_MODULE || SINGLE_FILE
+      binary = getBinarySync(binaryFile);
+#else
+#if expectToReceiveOnModule('wasmBinary')
+      if (binaryFile == wasmBinaryFile && wasmBinary) {
+        binary = new Uint8Array(wasmBinary);
+      } else
+#endif
+      {
+        if (!readBinary) {
+          throw 'both async and sync fetching of the wasm failed';
+        }
+        binary = readBinary(binaryFile);
+      }
+#endif
+    }
+#endif
     var instance = await WebAssembly.instantiate(binary, imports);
     return instance;
   } catch (reason) {
