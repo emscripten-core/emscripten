@@ -75,6 +75,16 @@
       var canvasElement = document.getElementById('canvas');
       var outputElement = document.getElementById('output');
       if (outputElement) outputElement.value = ''; // clear browser cache
+      var outputPending = [];
+      var outputFlushScheduled = false;
+      var flushOutput = () => {
+        outputFlushScheduled = false;
+        if (outputElement && outputPending.length) {
+          outputElement.value += outputPending.join('\n') + '\n';
+          outputPending.length = 0;
+          outputElement.scrollTop = outputElement.scrollHeight; // focus on bottom
+        }
+      };
 
       // As a default initial behavior, pop up an alert when webgl context is lost. To make your
       // application robust, you may want to override this behavior before shipping!
@@ -120,9 +130,11 @@
           //text = text.replace('\n', '<br>', 'g');
           console.log(...args);
           if (outputElement) {
-            var text = args.join(' ');
-            outputElement.value += text + "\n";
-            outputElement.scrollTop = outputElement.scrollHeight; // focus on bottom
+            outputPending.push(args.join(' '));
+            if (!outputFlushScheduled) {
+              outputFlushScheduled = true;
+              requestAnimationFrame(flushOutput);
+            }
           }
         },
         canvas: canvasElement,
