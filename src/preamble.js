@@ -677,16 +677,7 @@ function getWasmImports() {
   // instrumenting imports is used in asyncify in two ways: to add assertions
   // that check for proper import use, and for JSPI we use them to set up
   // the Promise API on the import side.
-#if PTHREADS
-  // In pthreads builds getWasmImports is called more than once but we only
-  // and the instrument the imports once.
-  if (!wasmImports.__instrumented) {
-    wasmImports.__instrumented = true;
-    Asyncify.instrumentWasmImports(wasmImports);
-  }
-#else
   Asyncify.instrumentWasmImports(wasmImports);
-#endif
 #endif
   // prepare imports
 #if MAIN_MODULE
@@ -848,7 +839,7 @@ function getWasmImports() {
 #if ASSERTIONS
     assert(wasmModule, "wasmModule should have been received via postMessage");
 #endif
-    var instance = new WebAssembly.Instance(wasmModule, getWasmImports());
+    var instance = new WebAssembly.Instance(wasmModule, info);
     return receiveInstance(instance);
   }
 #endif
