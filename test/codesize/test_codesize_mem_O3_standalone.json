@@ -1,10 +1,10 @@
 {
-  "a.out.js": 3536,
-  "a.out.js.gz": 1785,
+  "a.out.js": 3492,
+  "a.out.js.gz": 1771,
   "a.out.nodebug.wasm": 5573,
   "a.out.nodebug.wasm.gz": 2611,
-  "total": 9109,
-  "total_gz": 4396,
+  "total": 9065,
+  "total_gz": 4382,
   "sent": [
     "args_get",
     "args_sizes_get",
