@@ -247,12 +247,6 @@ Options that are modified or new in *emcc* are listed below:
    a simpler format than source maps, but less detailed because it
    only describes function names and not source locations.
 
-   Note:
-
-     When used with "-sWASM=2", two symbol files are created.
-     "[name].js.symbols" (with WASM symbols) and
-     "[name].wasm.js.symbols" (with wasm2js symbols)
-
 "--emit-minification-map <file>"
    [link] In cases where emscripten performs import/export
    minification this option can be used to output a file that maps

@@ -5055,46 +5055,6 @@ Module["preRun"] = () => {
   def test_emscripten_unwind_to_js_event_loop(self):
     self.btest_exit('test_emscripten_unwind_to_js_event_loop.c')
 
-  @requires_wasm2js
-  @parameterized({
-    '': ([],),
-    'minimal': (['-sMINIMAL_RUNTIME'],),
-  })
-  def test_wasm2js_fallback(self, args):
-    self.set_setting('EXIT_RUNTIME')
-    self.compile_btest('hello_world_small.c', ['-sWASM=2', '-o', 'test.html'] + args)
-
-    # First run with WebAssembly support enabled
-    # Move the Wasm2js fallback away to test it is not accidentally getting loaded.
-    os.rename('test.wasm.js', 'test.wasm.js.unused')
-    self.run_browser('test.html', '/report_result?exit:0')
-    os.rename('test.wasm.js.unused', 'test.wasm.js')
-
-    # Then disable WebAssembly support in VM, and try again.. Should still work with Wasm2JS fallback.
-    html = read_file('test.html')
-    html = html.replace('<body>', '<body><script>delete WebAssembly;</script>')
-    create_file('test.html', html)
-    os.remove('test.wasm') # Also delete the Wasm file to test that it is not attempted to be loaded.
-    self.run_browser('test.html', '/report_result?exit:0')
-
-  @requires_wasm2js
-  @parameterized({
-    '': ([],),
-    'minimal': (['-sMINIMAL_RUNTIME'],),
-  })
-  def test_wasm2js_fallback_on_wasm_compilation_failure(self, args):
-    self.set_setting('EXIT_RUNTIME')
-    self.compile_btest('hello_world_small.c', ['-sWASM=2', '-o', 'test.html'] + args)
-
-    # Run without the .wasm.js file present: with Wasm support, the page should still run
-    os.rename('test.wasm.js', 'test.wasm.js.unused')
-    self.run_browser('test.html', '/report_result?exit:0')
-
-    # Restore the .wasm.js file, then corrupt the .wasm file, that should trigger the Wasm2js fallback to run
-    os.rename('test.wasm.js.unused', 'test.wasm.js')
-    shutil.copy('test.js', 'test.wasm')
-    self.run_browser('test.html', '/report_result?exit:0')
-
   def test_system(self):
     self.btest_exit('test_system.c')
 

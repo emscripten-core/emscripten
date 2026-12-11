@@ -1040,15 +1040,16 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
   if settings.SAFE_HEAP not in {0, 1, 2}:
     exit_with_error('SAFE_HEAP must be 0, 1 or 2')
 
+  if settings.WASM == 2:
+    exit_with_error('WASM=2 is no longer supported')
+  if settings.WASM not in {0, 1}:
+    exit_with_error('WASM must be 0 or 1')
+
   if not settings.WASM:
     # When the user requests non-wasm output, we enable wasm2js. that is,
     # we still compile to wasm normally, but we compile the final output
     # to js.
     settings.WASM = 1
-    settings.WASM2JS = 1
-
-  if settings.WASM == 2:
-    # Requesting both Wasm and Wasm2JS support
     settings.WASM2JS = 1
 
   if settings.WASM2JS:
@@ -1219,9 +1220,6 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
     # MODULE_MODULE=1 adds`--whole-archive` around all the system libraries which
     # results in duplicate math symbols when JS_MATH is used.
     exit_with_error('JS_MATH is not compatible with dynamic linking (MAIN_MODULE=1)')
-
-  if settings.WASM == 2 and settings.SINGLE_FILE:
-    exit_with_error('cannot have both WASM=2 and SINGLE_FILE enabled at the same time')
 
   if settings.CROSS_ORIGIN_STORAGE:
     setup_cross_origin_storage()
@@ -2390,40 +2388,15 @@ def phase_binaryen(target, wasm_target):
     symbols_file = shared.replace_or_append_suffix(target, '.symbols')
 
   if settings.WASM2JS:
-    symbols_file_js = None
-    if settings.WASM == 2:
-      # With normal wasm2js mode this file gets included as part of the
-      # preamble, but with WASM=2 its a separate file.
-      wasm2js_polyfill = building.read_and_preprocess(utils.path_from_root('src/wasm2js.js'), expand_macros=True)
-      wasm2js_template = wasm_target + '.js'
-      write_file(wasm2js_template, wasm2js_polyfill)
-      # generate secondary file for JS symbols
-      if options.emit_symbol_map:
-        symbols_file_js = shared.replace_or_append_suffix(wasm2js_template, '.symbols')
-    else:
-      wasm2js_template = final_js
-      if options.emit_symbol_map:
-        symbols_file_js = shared.replace_or_append_suffix(target, '.symbols')
+    final_js = building.wasm2js(final_js,
+                                wasm_target,
+                                opt_level=settings.OPT_LEVEL,
+                                use_closure_compiler=options.use_closure_compiler,
+                                debug_info=debug_function_names,
+                                symbols_file=symbols_file)
 
-    wasm2js = building.wasm2js(wasm2js_template,
-                               wasm_target,
-                               opt_level=settings.OPT_LEVEL,
-                               use_closure_compiler=options.use_closure_compiler,
-                               debug_info=debug_function_names,
-                               symbols_file=symbols_file,
-                               symbols_file_js=symbols_file_js)
-
-    shared.get_temp_files().note(wasm2js)
-
-    if settings.WASM == 2:
-      safe_copy(wasm2js, wasm2js_template)
-
-    if settings.WASM != 2:
-      final_js = wasm2js
-
+    shared.get_temp_files().note(final_js)
     save_intermediate('wasm2js')
-
-  generating_wasm = settings.WASM == 2 or not settings.WASM2JS
 
   # emit the final symbols, either in the binary or in a symbol map.
   # this will also remove debug info if we only kept it around in the intermediate invocations.
@@ -2431,12 +2404,12 @@ def phase_binaryen(target, wasm_target):
   # have anything to do here.
   if options.emit_symbol_map:
     intermediate_debug_info -= 1
-    if generating_wasm:
+    if not settings.WASM2JS:
       building.write_symbol_map(wasm_target, symbols_file)
       if not intermediate_debug_info:
         building.strip_sections(wasm_target, wasm_target, ['name'])
 
-  if settings.GENERATE_DWARF and settings.SEPARATE_DWARF and generating_wasm:
+  if settings.GENERATE_DWARF and settings.SEPARATE_DWARF and not settings.WASM2JS:
     # if the dwarf filename wasn't provided, use the default target + a suffix
     wasm_file_with_dwarf = settings.SEPARATE_DWARF
     if wasm_file_with_dwarf is True:
@@ -2451,7 +2424,7 @@ def phase_binaryen(target, wasm_target):
     intermediate_debug_info -= 1
   assert intermediate_debug_info == 0
   # strip debug info if it was not already stripped by the last command
-  if not debug_function_names and building.binaryen_kept_debug_info and generating_wasm:
+  if not debug_function_names and building.binaryen_kept_debug_info and not settings.WASM2JS:
     building.strip_sections(wasm_target, wasm_target, ['name'])
 
   # replace placeholder strings with correct subresource locations
@@ -2542,28 +2515,6 @@ def generate_traditional_runtime_html(target, js_target, wasm_target):
                              Module.wasmBinary = buf;
                              {script.inline};
                            }});
-'''
-
-    if settings.WASM == 2:
-      # If target browser does not support WebAssembly, we need to load
-      # the .wasm.js file before the main .js file.
-      script.un_src()
-      wasm2js_src = get_subresource_location_js(wasm_target + '.js')
-      script.inline = f'''
-          function loadMainJs() {{
-{script.inline}
-          }}
-          if (!window.WebAssembly || location.search.indexOf('_rwasm=0') > 0) {{
-            // Current browser does not support WebAssembly, load the .wasm.js JavaScript fallback
-            // before the main JS runtime.
-            var wasm2js = document.createElement('script');
-            wasm2js.src = {wasm2js_src};
-            wasm2js.onload = loadMainJs;
-            document.body.appendChild(wasm2js);
-          }} else {{
-            // Current browser supports Wasm, proceed with loading the main JS runtime.
-            loadMainJs();
-          }}
 '''
 
   shell = do_replace(shell, '{{{ SCRIPT }}}', script.replacement())
@@ -3024,17 +2975,13 @@ def binary_encode(filename):
 
 
 # Returns the subresource location for run-time access
-def get_subresource_location(path, mimetype='application/octet-stream'):
+def get_subresource_location(path):
   if settings.SINGLE_FILE:
     if settings.SINGLE_FILE_BINARY_ENCODE:
       return binary_encode(path)
-    return f'"data:{mimetype};base64,{base64_encode(path)}"'
+    return f'"data:application/octet-stream;base64,{base64_encode(path)}"'
   else:
     return f'"{os.path.basename(path)}"'
-
-
-def get_subresource_location_js(path):
-  return get_subresource_location(path, 'text/javascript')
 
 
 @ToolchainProfiler.profile()
