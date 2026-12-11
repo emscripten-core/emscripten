@@ -94,9 +94,15 @@ if (ENVIRONMENT_IS_PTHREAD) {
 #endif
               postMessage({ cmd: CMD_CALL_HANDLER, handler, args: args });
             }
+#if !MINIMAL_RUNTIME
             // Rebind the out / err handlers if needed
+#if expectToReceiveOnModule('print')
             if (handler == 'print') out = Module[handler];
+#endif
+#if expectToReceiveOnModule('printErr')
             if (handler == 'printErr') err = Module[handler];
+#endif
+#endif
           }
 #if RUNTIME_DEBUG
           else dbg(`worker: using thread-local handler: ${handler}`);

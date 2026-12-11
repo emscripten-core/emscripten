@@ -32,7 +32,7 @@ void __attribute__((noinline)) InteropString(char *staticBuffer) {
 
 int main() {
   // Make C side consume a large portion of the stack, before bumping the rest with C++<->JS interop.
-  char staticBuffer[512288] = {};
+  char staticBuffer[512288] = {0};
   InteropString(staticBuffer);
   int stringLength = strlen(staticBuffer);
   printf("Got string: %s\n", staticBuffer);

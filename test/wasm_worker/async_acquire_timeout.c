@@ -2,7 +2,6 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/eventloop.h>
 #include <emscripten/threading.h>
-#include <emscripten/wasm_worker.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>

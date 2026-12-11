@@ -8,6 +8,7 @@
 #include <string.h>
 #include <SDL/SDL.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <assert.h>
 #include <unistd.h>
 
@@ -261,17 +262,18 @@ unsigned long long ComputeMandelbrot_SSE(float *srcReal, float *srcImag, uint32_
 }
 #endif
 
-const int W = 512;
-const int H = 512;
+#define W 512
+#define H 512
 SDL_Surface *screen = 0;
 
 int framesRendered = 0;
 double lastFPSPrint = 0.0;
 
-float incrX = 3.f / W;
-float incrY = 3.f / W;
+#define INITIAL_INCR (3.f / W)
+float incrX = INITIAL_INCR;
+float incrY = INITIAL_INCR;
 float left = -2.f;
-float top = 0.f - incrY*H/2.f;
+float top = 0.f - INITIAL_INCR * H / 2.f;
 
 volatile unsigned int numItersDoneOnCanvas = 0;
 unsigned int numItersPerFrame = 10;
@@ -280,13 +282,13 @@ unsigned int numItersPerFrame = 10;
 #define NUM_THREADS 2
 int numTasks = NUM_THREADS;
 
-float mandelReal[W*H] = {};
-float mandelImag[W*H] = {};
+float mandelReal[W*H] = {0};
+float mandelImag[W*H] = {0};
 uint32_t outputImage[W*H];
 
 pthread_t thread[MAX_NUM_THREADS];
-double timeSpentInMandelbrot[MAX_NUM_THREADS] = {};
-unsigned long long numIters[MAX_NUM_THREADS] = {};
+double timeSpentInMandelbrot[MAX_NUM_THREADS] = {0};
+unsigned long long numIters[MAX_NUM_THREADS] = {0};
 
 _Atomic uint32_t numThreadsRunning = 0;
 uint32_t maxThreadsRunning = 1;
@@ -294,7 +296,7 @@ uint32_t maxThreadsRunning = 1;
 bool use_sse = true;
 
 _Atomic uint32_t tasksDone = 0;
-_Atomic uint32_t tasksPending[MAX_NUM_THREADS] = {};
+_Atomic uint32_t tasksPending[MAX_NUM_THREADS] = {0};
 #ifndef SINGLETHREADED
 void *mandelbrot_thread(void *arg)
 {

@@ -382,6 +382,7 @@ var LibraryPThread = {
 #if expectToReceiveOnModule('onExit')
         'onExit',
 #endif
+#if !MINIMAL_RUNTIME
 #if expectToReceiveOnModule('onAbort')
         'onAbort',
 #endif
@@ -391,6 +392,7 @@ var LibraryPThread = {
 #if expectToReceiveOnModule('printErr')
         'printErr',
 #endif
+#endif // !MINIMAL_RUNTIME
 #if expectToReceiveOnModule('onMalloc')
         'onMalloc',
 #endif

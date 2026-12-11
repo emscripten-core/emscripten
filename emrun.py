@@ -77,10 +77,11 @@ page_exit_code = None
 # browser itself.
 processname_killed_atexit = ''
 
-# Using "0.0.0.0" means "all interfaces", which should allow connecting to this
-# server via LAN addresses. Using "localhost" should allow only connecting from
-# local computer.
-default_webserver_hostname = '0.0.0.0'
+# By default the web server only accepts connections from the local computer.
+# Pass --public (or --hostname 0.0.0.0) to listen on all interfaces, which allows
+# connecting to this server via LAN addresses.
+DEFAULT_WEBSERVER_HOSTNAME = '127.0.0.1'
+PUBLIC_WEBSERVER_HOSTNAME = '0.0.0.0'
 
 # If user does not specify a --port parameter, this port is used to launch the
 # server.
@@ -488,9 +489,17 @@ user_pref("gfx.webgpu.ignore-blocklist", true);
 // (Added in Firefox 127, https://bugzil.la/1850627)
 user_pref("javascript.options.wasm_js_promise_integration", true);
 
+// Don't register Firefox to launch automatically on Windows login on first run
+// (Added in Firefox 153, https://bugzil.la/2038097)
+user_pref("browser.startup.windowsLaunchOnLogin.defaultEnabled", false);
+
 // Don't show OS-level prompts like "Would you like to pin Firefox to your taskbar?" on startup
 // (Added in Firefox 154, https://bugzil.la/2055457)
 user_pref("browser.bypassAutoTriggerActions", true);
+
+// Mark the first-run launch-on-login default as already applied, so Nimbus can't turn it on
+// (Added in Firefox 154, https://bugzil.la/2049494)
+user_pref("browser.startup.windowsLaunchOnLogin.alreadyApplied", true);
 '''
 
 
@@ -887,6 +896,32 @@ class HTTPHandler(SimpleHTTPRequestHandler):
     if 'favicon.ico' not in msg:
       sys.stderr.write(msg)
 
+  def dump_file(self, filename, data):
+    # Writes data to the given file in the dump out directory. Refuses to write
+    # anywhere outside it (e.g. absolute paths, or relative paths that use '..'
+    # or symlinks to escape it). On failure sends an error response and returns
+    # False.
+    base = os.path.realpath(emrun_options.dump_out_directory)
+    filename = os.path.realpath(os.path.join(base, filename))
+    try:
+      is_inside_base = filename != base and os.path.commonpath([base, filename]) == base
+    except ValueError: # Paths on different drives on Windows
+      is_inside_base = False
+    if not is_inside_base:
+      loge(f'Refusing to write file "{filename}" since it is outside the dump out directory "{base}".')
+      self.send_error(403, 'Forbidden: file path is outside the dump out directory')
+      return False
+    try:
+      os.makedirs(os.path.dirname(filename), exist_ok=True)
+      with open(filename, 'wb') as fh:
+        fh.write(data)
+    except OSError as e:
+      loge(f'Failed to write file "{filename}": {e}')
+      self.send_error(500, 'Failed to write file')
+      return False
+    logi(f'Wrote {len(data)} bytes to file "{filename}".')
+    return True
+
   def do_POST(self):  # # noqa: DC04
     global page_exit_code, have_received_messages
 
@@ -896,15 +931,8 @@ class HTTPHandler(SimpleHTTPRequestHandler):
       # Binary file dump/upload handling. Requests to
       # "stdio.html?file=filename" will write binary data to the given file.
       data = self.rfile.read(int(self.headers['Content-Length']))
-      filename = unquote_u(query[len('file='):])
-      filename = os.path.join(emrun_options.dump_out_directory, os.path.normpath(filename))
-      try:
-        os.makedirs(os.path.dirname(filename))
-      except OSError:
-        pass
-      with open(filename, 'wb') as fh:
-        fh.write(data)
-      logi(f'Wrote {len(data)} bytes to file "{filename}".')
+      if not self.dump_file(unquote_u(query[len('file='):]), data):
+        return
       have_received_messages = True
     elif path == '/system_info':
       system_info = json.loads(get_system_info(format_json=True))
@@ -1747,8 +1775,18 @@ def parse_args(args):
   parser.add_argument('--verbose', action='store_true',
                       help='Enable verbose logging from emrun internal operation.')
 
-  parser.add_argument('--hostname', default=default_webserver_hostname,
-                      help='Specifies the hostname the server runs in.')
+  # --hostname and --public both set options.hostname, so the last one given on
+  # the command line takes effect. If neither is given, the default is chosen
+  # after parsing, since it depends on --android.
+  parser.add_argument('--hostname',
+                      help='Specifies the hostname the server runs in. '
+                           f'Default: {DEFAULT_WEBSERVER_HOSTNAME} (only '
+                           'connections from the local computer), or '
+                           f'{PUBLIC_WEBSERVER_HOSTNAME} with --android.')
+
+  parser.add_argument('--public', dest='hostname', action='store_const', const=PUBLIC_WEBSERVER_HOSTNAME,
+                      help='Listen on all network interfaces, so that the server can '
+                           f'be accessed from the LAN. Shorthand for --hostname {PUBLIC_WEBSERVER_HOSTNAME}.')
 
   parser.add_argument('--port', default=default_webserver_port, type=int,
                       help='Specifies the port the server runs in.')
@@ -1789,7 +1827,8 @@ def parse_args(args):
 
   parser.add_argument('--android', action='store_true',
                       help='Launches the page in a browser of an Android '
-                           'device connected to an USB on the local system. (via adb)')
+                           'device connected to an USB on the local system. (via adb) '
+                           'Implies --public, unless --hostname is given.')
 
   parser.add_argument('--android-tunnel', action='store_true',
                       help='Expose the port directly to the Android device '
@@ -1863,6 +1902,15 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
     else:
       options.browser_args = f'--new --fresh --background -a {options.browser} {options.browser_args}'
       options.browser = 'open'
+
+  if options.hostname is None:
+    # --android (without --android-tunnel) implies --public, since the device
+    # connects to the web server via the LAN address of this computer. With
+    # --android-tunnel the device connects via localhost through adb reverse.
+    if options.android and not options.android_tunnel:
+      options.hostname = PUBLIC_WEBSERVER_HOSTNAME
+    else:
+      options.hostname = DEFAULT_WEBSERVER_HOSTNAME
 
   if options.android_tunnel:
     options.android = True
@@ -1938,6 +1986,11 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
       hostname = 'localhost'
     elif options.android:
       hostname = socket.gethostbyname(socket.gethostname())
+    elif options.hostname in {DEFAULT_WEBSERVER_HOSTNAME, PUBLIC_WEBSERVER_HOSTNAME}:
+      # Pages built with --emrun only send their stdout/stderr/exit code back to
+      # emrun when served from 'localhost' or '127.0.0.1' (or port 6931), see
+      # emrun_postjs.js.
+      hostname = 'localhost'
     else:
       hostname = options.hostname
     # create url for browser after opening the server so we have the final port number in case we are binding to port 0

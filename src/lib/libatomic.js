@@ -48,8 +48,8 @@ addToLibrary({
       setTimeout(__Atomics_pollWaitAsyncAddresses, 10);
     }
   }
-  #if ASSERTIONS && WASM_WORKERS
-    if (!ENVIRONMENT_IS_WASM_WORKER) err('Current environment does not support Atomics.waitAsync(): polyfilling it, but this is going to be suboptimal.');
+  #if ASSERTIONS && (WASM_WORKERS || PTHREADS)
+    if ({{{ ENVIRONMENT_IS_MAIN_THREAD() }}}) err('Current environment does not support Atomics.waitAsync(): polyfilling it, but this is going to be suboptimal.');
   #endif
   Atomics.waitAsync = (i32a, index, value, maxWaitMilliseconds) => {
     let val = Atomics.load(i32a, index);
@@ -164,6 +164,83 @@ addToLibrary({
       }
     }
     return numCancelled;
+  },
+
+  $asyncAcquire__internal: true,
+  $asyncAcquire__deps: ['$polyfillWaitAsync'],
+  $asyncAcquire__docs: '/** @param {number=} timeoutVal */',
+  $asyncAcquire: (addr, asyncWaitFinished, userData, maxWaitMilliseconds, tryAcquire, timeoutVal) => {
+    var finish = (val, waitResult) => {
+      {{{ runtimeKeepalivePop() }}}
+      callUserCallback({{{ makeDynCall('vpiip', 'asyncWaitFinished') }}}, addr, val, waitResult, userData);
+    };
+    // Delay initialization of waitEnd until we know we need a finite wait,
+    // avoiding performance.now() in the non-contended, <= 0, and Infinity cases.
+    var waitEnd;
+    var offset = {{{ getHeapOffset('addr', 'i32') }}};
+    var tryWait = (waitResult) => {
+#if !MINIMAL_RUNTIME
+#if EXIT_RUNTIME
+      if (runtimeExited || ABORT) return;
+#else
+      if (ABORT) return;
+#endif
+#endif
+      for (;;) {
+        var val = tryAcquire(offset, finish);
+        if (val === undefined) return;
+        if (waitResult !== 'timed-out' && waitEnd) maxWaitMilliseconds = waitEnd - performance.now();
+        if (waitResult === 'timed-out' || maxWaitMilliseconds <= 0) return finish(timeoutVal ?? val, ATOMICS_WAIT_TIMED_OUT);
+        if (!waitEnd && maxWaitMilliseconds < Infinity) waitEnd = performance.now() + maxWaitMilliseconds;
+        var wait = Atomics.waitAsync(HEAP32, offset, val, maxWaitMilliseconds);
+        if (wait.value !== 'not-equal') {
+#if ASSERTIONS
+          assert(wait.async || wait.value === 'timed-out');
+#endif
+          if (wait.async) wait.value.then(tryWait);
+          else finish(timeoutVal ?? val, ATOMICS_WAIT_TIMED_OUT);
+          return;
+        }
+      }
+    };
+    // Asynchronously dispatch acquiring the primitive so that we have uniform
+    // control flow in both cases when acquired, and when it needs to wait.
+    {{{ runtimeKeepalivePush() }}}
+    setTimeout(tryWait);
+  },
+
+  emscripten_lock_async_acquire: (lock, asyncWaitFinished, userData, maxWaitMilliseconds) => {
+    // Only use CAS(UNLOCKED -> LOCKED) on the first attempt. Once contended,
+    // retries must acquire in EM_LOCK_CONTENDED state so release() still
+    // notifies any remaining waiters.
+    var contended;
+    asyncAcquire(lock, asyncWaitFinished, userData, maxWaitMilliseconds, (offset, finish) => {
+      if (!contended) {
+        var val = Atomics.compareExchange(HEAP32, offset, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
+        if (val == EM_LOCK_UNLOCKED) return finish(EM_LOCK_UNLOCKED, ATOMICS_WAIT_OK);
+        if (maxWaitMilliseconds <= 0) return val;
+        contended = true;
+        if (val == EM_LOCK_CONTENDED) return val;
+      }
+      if (Atomics.exchange(HEAP32, offset, EM_LOCK_CONTENDED) == EM_LOCK_UNLOCKED) {
+        return finish(EM_LOCK_UNLOCKED, ATOMICS_WAIT_OK);
+      }
+      return EM_LOCK_CONTENDED;
+    });
+  },
+
+  emscripten_semaphore_async_acquire: (sem, num, asyncWaitFinished, userData, maxWaitMilliseconds) => {
+    asyncAcquire(sem, asyncWaitFinished, userData, maxWaitMilliseconds, (offset, finish) => {
+      var val = Atomics.load(HEAP32, offset);
+      while (val >= num) {
+        var ret = Atomics.compareExchange(HEAP32, offset,
+                                          val, /* We expect this many semaphore resources to be available*/
+                                          val - num /* Acquire 'num' of them */);
+        if (ret == val) return finish(/*val=*/ret/*index of resource acquired*/, ATOMICS_WAIT_OK);
+        val = ret;
+      }
+      return val;
+    }, -1);
   },
 
   emscripten_has_threading_support: () => !!globalThis.SharedArrayBuffer,

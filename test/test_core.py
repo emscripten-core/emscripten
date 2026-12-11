@@ -233,8 +233,13 @@ def requires_x64_cpu(func):
 
 @utils.memoize
 def host_cpu_supports(feature):
-  write_file('cpu_probe.c', f'int main() {{ return !__builtin_cpu_supports("{feature}"); }}')
-  utils.run_process([CLANG_CC, 'cpu_probe.c', '-o', 'cpu_probe'] + clang_native.get_clang_native_args())
+  write_file('cpu_probe.c', f'int main() {{ __builtin_cpu_init(); return !__builtin_cpu_supports("{feature}"); }}')
+  args = clang_native.get_clang_native_args()
+  # On MSVC targets clang only links the compiler-rt builtins (which provide
+  # __cpu_model) when explicitly asked to.
+  if WINDOWS:
+    args += ['--rtlib=compiler-rt']
+  utils.run_process([CLANG_CC, 'cpu_probe.c', '-o', 'cpu_probe'] + args)
   return utils.run_process(['./cpu_probe'], check=False).returncode == 0
 
 
@@ -548,7 +553,9 @@ class TestCoreBase(RunnerCore):
       generated_libs = ['src/BulletDynamics/libBulletDynamics.a',
                         'src/BulletCollision/libBulletCollision.a',
                         'src/LinearMath/libLinearMath.a']
+      make = ['cmake', '--build', '.', '--']
     else:
+      assert not WINDOWS, 'on windows, get_bullet_library only supports cmake'
       configure_commands = ['sh', './configure']
       # Force a nondefault --host= so that the configure script will interpret
       # that we are doing cross-compilation
@@ -560,10 +567,12 @@ class TestCoreBase(RunnerCore):
       generated_libs = ['src/.libs/libBulletDynamics.a',
                         'src/.libs/libBulletCollision.a',
                         'src/.libs/libLinearMath.a']
+      make = None
 
     return self.get_library('third_party/bullet', generated_libs,
                             configure=configure_commands,
                             configure_args=configure_args,
+                            make=make,
                             cache_name_extra=configure_commands[0])
 
   @crossplatform
@@ -2026,7 +2035,7 @@ int main(int argc, char **argv) {
 
   # Tests MAIN_THREAD_EM_ASM_INT() function call with different signatures.
   def test_main_thread_em_asm_signatures(self):
-    self.do_core_test('test_em_asm_signatures.cpp')
+    self.do_core_test('test_em_asm_signatures.c')
 
   @crossplatform
   def test_em_asm_unicode(self):
@@ -2040,7 +2049,7 @@ int main(int argc, char **argv) {
     self.do_core_test('test_em_asm_types.cpp', force_c=True)
 
   def test_em_asm_unused_arguments(self):
-    self.do_core_test('test_em_asm_unused_arguments.cpp')
+    self.do_core_test('test_em_asm_unused_arguments.c')
 
   # Verify that EM_ASM macros support getting called with multiple arities.
   # Maybe tests will later be joined into larger compilation units?
@@ -2847,6 +2856,33 @@ The current type of b is: 9
   @also_with_wasm_workers
   def test_emscripten_condvar_waitinf(self):
     self.do_runf('wasm_worker/condvar_waitinf.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_async_acquire_timeout(self):
+    self.do_runf('wasm_worker/async_acquire_timeout.c', 'done\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_lock_async_and_sync_acquire(self):
+    self.do_runf('wasm_worker/lock_async_and_sync_acquire.c', 'on_acquire: released lock.\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  @also_with_minimal_runtime
+  def test_emscripten_semaphore_async_and_sync_acquire(self):
+    self.do_runf('wasm_worker/semaphore_async_and_sync_acquire.c', 'on_acquire: released semaphore.\n', cflags=['-pthread'])
+
+  @requires_pthreads
+  @also_with_wasm_workers
+  def test_emscripten_lock_async_acquire(self):
+    self.do_runf('wasm_worker/lock_async_acquire.c', 'do_exit\n', cflags=['-pthread', '-sEXIT_RUNTIME'])
+
+  @requires_pthreads
+  def test_pthread_async_acquire(self):
+    self.do_runf('pthread/test_pthread_async_acquire.c', 'done\n', cflags=['-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'])
 
   def test_tcgetattr(self):
     self.do_runf('termios/test_tcgetattr.c', 'done\n')
@@ -5321,7 +5357,6 @@ side init sees 82, 72, -534.
 main main sees -524, -534, 72.
 '''])
 
-  @needs_make('mingw32-make')
   @needs_dylink
   @parameterized({
     'cmake': (True,),
@@ -5338,8 +5373,11 @@ main main sees -524, -534, 72.
       if (cmake_version >= (4, 2, 0) and cmake_version < (4, 2, 6)) or \
          (cmake_version >= (4, 3, 0) and cmake_version < (4, 3, 3)):
         self.skipTest(f'incompatible cmake version {cmake_version}')
-    elif self.get_setting('STRICT'):
-      self.skipTest('autoconfiguring is not compatible with STRICT')
+    else:
+      if WINDOWS:
+        self.skipTest('Windows cannot run configure sh scripts')
+      if self.get_setting('STRICT'):
+        self.skipTest('autoconfiguring is not compatible with STRICT')
     zlib_archive = self.get_zlib_library(cmake=cmake, target='libz.so.1.2.5', cflags=['-fPIC'])[0]
     zlib_basename = os.path.basename(zlib_archive)
     shutil.copyfile(zlib_archive, zlib_basename)
@@ -6049,7 +6087,7 @@ got: 10
     self.do_runf('test_utf16_bench.c', 'done\n')
 
   def test_wprintf(self):
-    self.do_core_test('test_wprintf.cpp')
+    self.do_core_test('test_wprintf.c')
 
   def test_write_stdout_fileno(self):
     self.do_core_test('test_write_stdout_fileno.c')
@@ -6575,14 +6613,14 @@ PORT: 3979
     self.do_core_test('test_phiundef.c')
 
   def test_netinet_in(self):
-    self.do_runf_out_file('netinet/in.cpp')
+    self.do_runf_out_file('netinet/in.c')
 
   @needs_dylink
   @no_js_math('JS_MATH is not compatible with MAIN_MODULE=1')
   def test_main_module_static_align(self):
     if self.get_setting('ALLOW_MEMORY_GROWTH'):
       self.skipTest('no shared modules with memory growth')
-    self.do_core_test('test_main_module_static_align.cpp', cflags=['-sMAIN_MODULE'])
+    self.do_core_test('test_main_module_static_align.c', cflags=['-sMAIN_MODULE'])
 
   # libc++ tests
 
@@ -6892,6 +6930,23 @@ void* operator new(size_t size) {
   def test_neon_wasm_simd(self):
     self.do_runf('neon/test_neon_wasm_simd.cpp', 'Success!', cflags=['-Wno-c++11-narrowing', '-mfpu=neon', '-msimd128', '-DSIMDE_NO_INLINE'])
 
+  def do_runf_native(self, filename, cflags=None, emcc_cflags=None, **kwargs):
+    """Build and run a test natively with clang, then compare Emscripten output against it."""
+    src = test_file(filename)
+    native_exe = utils.unsuffixed_basename(src)
+    compiler = CLANG_CXX if utils.suffix(src) in {'.cc', '.cxx', '.cpp'} else CLANG_CC
+    cflags = ['-Wpedantic'] + (cflags or [])
+    native_cmd = [
+      compiler, src,
+      '-o', native_exe,
+      '-D_CRT_SECURE_NO_WARNINGS=1',
+    ] + clang_native.get_clang_native_args() + cflags
+    self.run_process(native_cmd)
+    native_result = self.run_process([f'./{native_exe}'], stdout=PIPE).stdout
+
+    self.maybe_closure()
+    self.do_runf(src, native_result, cflags=cflags + (emcc_cflags or []), **kwargs)
+
   # Tests invoking the SIMD API via x86 SSE1 xmmintrin.h header (_mm_x() functions)
   @wasm_simd
   @crossplatform
@@ -6905,12 +6960,7 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse1(self, args):
-    src = test_file('sse/test_sse1.cpp')
-    self.run_process([CLANG_CXX, src, '-msse', '-o', 'test_sse1', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse1', stdout=PIPE).stdout
-
-    self.maybe_closure()
-    self.do_runf(src, native_result, cflags=['-I' + test_file('sse'), '-msse'] + args)
+    self.do_runf_native('sse/test_sse1.cpp', cflags=['-msse'], emcc_cflags=args)
 
   # Tests invoking the SIMD API via x86 SSE2 emmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6926,13 +6976,8 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse2(self, args):
-    src = test_file('sse/test_sse2.cpp')
-    self.run_process([CLANG_CXX, src, '-msse2', '-Wno-argument-outside-range', '-o', 'test_sse2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse2', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse2.cpp', cflags=['-msse2', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-fno-inline-functions', '-sSTACK_SIZE=1MB'] + args)
 
   # Tests invoking the SIMD API via x86 SSE3 pmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6940,13 +6985,7 @@ void* operator new(size_t size) {
   @requires_x64_cpu
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse3(self):
-    src = test_file('sse/test_sse3.cpp')
-    self.run_process([CLANG_CXX, src, '-msse3', '-Wno-argument-outside-range', '-o', 'test_sse3', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse3', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse3', '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse3.cpp', cflags=['-msse3', '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 SSSE3 tmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6954,13 +6993,7 @@ void* operator new(size_t size) {
   @requires_x64_cpu
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_ssse3(self):
-    src = test_file('sse/test_ssse3.cpp')
-    self.run_process([CLANG_CXX, src, '-mssse3', '-Wno-argument-outside-range', '-o', 'test_ssse3', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_ssse3', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mssse3', '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_ssse3.cpp', cflags=['-mssse3', '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 SSE4.1 smmintrin.h header (_mm_x() functions)
   @no_ubsan('https://github.com/emscripten-core/emscripten/issues/19749')
@@ -6970,14 +7003,9 @@ void* operator new(size_t size) {
   @is_slow_test
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse4_1(self):
-    src = test_file('sse/test_sse4_1.cpp')
     # Run with inlining disabled to avoid slow LLVM behavior with lots of macro expanded loops inside a function body.
-    self.run_process([CLANG_CXX, src, '-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range', '-o', 'test_sse4_1', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse4_1', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse4_1.cpp', cflags=['-msse4.1', '-fno-inline-functions', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'])
 
   # Tests invoking the SIMD API via x86 SSE4.2 nmmintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -6990,13 +7018,7 @@ void* operator new(size_t size) {
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_sse4(self, use_4_2):
     msse4 = '-msse4.2' if use_4_2 else '-msse4'
-    src = test_file('sse/test_sse4_2.cpp')
-    self.run_process([CLANG_CXX, src, msse4, '-Wno-argument-outside-range', '-o', 'test_sse4_2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_sse4_2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), msse4, '-Wno-argument-outside-range']
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_sse4_2.cpp', cflags=[msse4, '-Wno-argument-outside-range'])
 
   # Tests invoking the SIMD API via x86 AVX avxintrin.h header (_mm_x() functions)
   @wasm_simd
@@ -7011,13 +7033,8 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_avx(self, args):
-    src = test_file('sse/test_avx.cpp')
-    self.run_process([CLANG_CXX, src, '-mavx', '-Wno-argument-outside-range', '-Wpedantic', '-o', 'test_avx', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_avx', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mavx', '-fno-inline-functions', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_avx.cpp', cflags=['-mavx', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-fno-inline-functions', '-sSTACK_SIZE=1MB'] + args)
 
   # Tests invoking the SIMD API via x86 AVX2 avx2intrin.h header (_mm_x()/_mm256_x() functions)
   @wasm_simd
@@ -7033,13 +7050,8 @@ void* operator new(size_t size) {
   })
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_avx2(self, args):
-    src = test_file('sse/test_avx2.cpp')
-    self.run_process([CLANG_CXX, src, '-mavx2', '-Wno-argument-outside-range', '-Wpedantic', '-o', 'test_avx2', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args(), stdout=PIPE)
-    native_result = self.run_process('./test_avx2', stdout=PIPE).stdout
-
-    self.cflags += ['-I' + test_file('sse'), '-mavx2', '-Wno-argument-outside-range', '-sSTACK_SIZE=1MB'] + args
-    self.maybe_closure()
-    self.do_runf(src, native_result)
+    self.do_runf_native('sse/test_avx2.cpp', cflags=['-mavx2', '-Wno-argument-outside-range'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'] + args)
 
   @wasm_simd
   @no_big_endian('SIMD support is currently not compatible with big endian')
@@ -7058,19 +7070,15 @@ void* operator new(size_t size) {
   @is_slow_test
   @no_big_endian('SIMD support is currently not compatible with big endian')
   def test_fma_relaxed(self):
-    src = test_file('sse/test_fma_relaxed.cpp')
-    self.run_process([CLANG_CXX, src, '-mfma', '-mavx', '-o', 'test_fma_relaxed', '-D_CRT_SECURE_NO_WARNINGS=1'] + clang_native.get_clang_native_args())
-    native_result = self.run_process('./test_fma_relaxed', stdout=PIPE).stdout
-
-    self.do_runf(src, native_result,
-                 cflags=['-I' + test_file('sse'), '-mavx', '-mfma', '-sSTACK_SIZE=1MB'])
+    self.do_runf_native('sse/test_fma_relaxed.cpp', cflags=['-mavx', '-mfma'],
+                        emcc_cflags=['-sSTACK_SIZE=1MB'])
 
   @wasm_simd
   def test_sse_diagnostics(self):
     self.cflags.remove('-Werror')
-    src = test_file('sse/test_sse_diagnostic.cpp')
+    src = test_file('sse/test_sse_diagnostic.c')
 
-    p = self.run_process([EMXX, src, '-msse', '-DWASM_SIMD_COMPAT_SLOW'] + self.get_cflags(), stderr=PIPE)
+    p = self.run_process([EMCC, src, '-msse', '-DWASM_SIMD_COMPAT_SLOW'] + self.get_cflags(), stderr=PIPE)
     self.assertContained('Instruction emulated via slow path.', p.stderr)
 
   @wasm_relaxed_simd
@@ -7137,7 +7145,7 @@ void* operator new(size_t size) {
       self.cflags += ['-lstubs']
     self.do_runf_out_file('sqlite/test.c', cflags=['-sUSE_SQLITE3'])
 
-  @needs_make('mingw32-make')
+  @crossplatform
   @is_slow_test
   @parameterized({
     'cmake': (True,),
@@ -7157,7 +7165,6 @@ void* operator new(size_t size) {
     self.cflags += ['-Wno-deprecated-non-prototype', '-Wno-unused-command-line-argument']
     self.do_core_test('test_zlib.c', libraries=zlib, includes=[test_file('third_party/zlib')])
 
-  @needs_make('make')
   @is_slow_test
   @no_ubsan('it seems that bullet contains UB')
   @parameterized({
@@ -7385,7 +7392,7 @@ void* operator new(size_t size) {
 
     self.set_setting('EXPORTED_FUNCTIONS', ['_get_int', '_get_float', '_get_bool', '_get_string', '_print_int', '_print_float', '_print_bool', '_print_string', '_multi', '_pointer', '_call_ccall_again', '_malloc'])
     self.maybe_closure()
-    self.do_core_test('test_ccall.cpp')
+    self.do_core_test('test_ccall.c')
 
   @no_modularize_instance('ccall is not compatible with MODULARIZE=instance')
   def test_ccall_cwrap_fast_path(self):
@@ -7398,7 +7405,7 @@ void* operator new(size_t size) {
       ''')
 
     self.set_setting('EXPORTED_FUNCTIONS', ['_print_bool'])
-    self.do_runf('core/test_ccall.cpp', 'true', cflags=['--post-js=post.js', '-Wno-return-stack-address'])
+    self.do_runf('core/test_ccall.c', 'true', cflags=['--post-js=post.js', '-Wno-return-stack-address'])
 
   @no_modularize_instance('ccall is not yet compatible with MODULARIZE=instance')
   def test_ccall_return_pointer(self):
@@ -7498,7 +7505,7 @@ void* operator new(size_t size) {
     def test(output_prefix='', args=None, assert_returncode=0):
       args += extra_args
       print(args)
-      self.do_runf('core/FS_exports.cpp',
+      self.do_runf('core/FS_exports.c',
                    (read_file(test_file('core/FS_exports' + output_prefix + '.out')),
                     read_file(test_file('core/FS_exports' + output_prefix + '_2.out'))),
                    assert_returncode=assert_returncode, cflags=args)
@@ -7591,7 +7598,7 @@ void* operator new(size_t size) {
     # https://github.com/emscripten-core/emscripten/issues/15081
     self.set_setting('EXIT_RUNTIME', 0)
     self.set_setting('EMULATE_FUNCTION_POINTER_CASTS')
-    self.do_core_test('test_emulate_function_pointer_casts.cpp', cflags=['-Wno-deprecated'])
+    self.do_core_test('test_emulate_function_pointer_casts.c', cflags=['-Wno-deprecated'])
 
   def test_emulate_function_pointer_casts_directize(self):
     # Regression test: directize (inside -O2) must not replace type-mismatched
@@ -8873,9 +8880,9 @@ Module.onRuntimeInitialized = () => {
     self.set_setting('ASYNCIFY')
     self.set_setting('ASSERTIONS')
     self.set_setting('EXIT_RUNTIME', 1)
-    self.do_core_test('test_asyncify_during_exit.cpp', assert_returncode=NON_ZERO)
+    self.do_core_test('test_asyncify_during_exit.c', assert_returncode=NON_ZERO)
     print('NO_ASYNC')
-    self.do_core_test('test_asyncify_during_exit.cpp', cflags=['-DNO_ASYNC'], out_suffix='_no_async')
+    self.do_core_test('test_asyncify_during_exit.c', cflags=['-DNO_ASYNC'], out_suffix='_no_async')
 
   @no_asan('asyncify stack operations confuse asan')
   @no_lsan('undefined symbol __global_base')
@@ -9008,19 +9015,19 @@ NODEFS is no longer included by default; build with -lnodefs.js
   def test_stack_overflow_check(self):
     self.set_setting('STACK_SIZE', 1048576)
     self.set_setting('STACK_OVERFLOW_CHECK', 2)
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
     self.cflags += ['-DONE_BIG_STRING']
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
     # ASSERTIONS=2 implies STACK_OVERFLOW_CHECK=2
     self.clear_setting('STACK_OVERFLOW_CHECK')
     self.set_setting('ASSERTIONS', 2)
-    self.do_runf('stack_overflow.cpp', 'stack overflow', assert_returncode=NON_ZERO)
+    self.do_runf('stack_overflow.c', 'stack overflow', assert_returncode=NON_ZERO)
 
   @requires_pthreads
   def test_binaryen_2170_emscripten_atomic_cas_u8(self):
-    self.do_runf_out_file('binaryen_2170_emscripten_atomic_cas_u8.cpp', cflags=['-pthread'])
+    self.do_runf_out_file('binaryen_2170_emscripten_atomic_cas_u8.c', cflags=['-pthread'])
 
   @also_with_standalone_wasm()
   def test_sbrk(self):
@@ -9555,7 +9562,7 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @requires_pthreads
   def test_pthread_busy_wait_atexit(self):
     self.set_setting('EXIT_RUNTIME')
-    self.do_runf_out_file('pthread/test_pthread_busy_wait_atexit.cpp')
+    self.do_runf_out_file('pthread/test_pthread_busy_wait_atexit.c')
 
   @requires_pthreads
   def test_pthread_create_embind_stack_check(self):

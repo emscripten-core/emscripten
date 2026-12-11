@@ -8,7 +8,6 @@
 #include <stdbool.h>
 #include <emscripten.h>
 
-extern "C" {
 int get_int() { return 5; }
 float get_float() { return 3.14; }
 bool get_bool() { return true; }
@@ -39,7 +38,7 @@ struct test_struct {
 intptr_t* stackChecker = 0;
 __attribute__((noinline))
 intptr_t get_stack() { int i; return (intptr_t)&i; }
-int uses_stack(test_struct* t1) {
+int uses_stack(struct test_struct* t1) {
   if (stackChecker == 0) stackChecker = (intptr_t*)malloc(sizeof(intptr_t));
   *stackChecker = get_stack();
   EM_ASM(Module['ccall']('get_int', 'number'));
@@ -47,8 +46,7 @@ int uses_stack(test_struct* t1) {
   return 0;
 }
 void call_ccall_again() {
-  test_struct t1 = { 1, 2, 3 };
+  struct test_struct t1 = { 1, 2, 3 };
   uses_stack(&t1);
-}
 }
 

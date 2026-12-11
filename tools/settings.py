@@ -150,7 +150,7 @@ class SettingsManager:
       if suggestions:
         msg += f' - did you mean one of {suggestions}?\n'
       msg += " - perhaps a typo in emcc's  -sX=Y  notation?\n"
-      msg += ' - (see src/settings.js for valid values)'
+      msg += ' - (see --help for more info)'
       exit_with_error(msg)
 
     self.check_type(name, value)

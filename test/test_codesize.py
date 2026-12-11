@@ -63,7 +63,11 @@ class codesize(RunnerCore):
     # when using the parallel test runner).
     if not codesize.checked_versions:
       codesize.checked_versions = True
-      revisions = sync_deps.get_deps_revisions()
+      try:
+        revisions = sync_deps.get_deps_revisions()
+      except OSError as e:
+        diagnostics.warn(f'Unable to fetch the expected LLVM and Binaryen versions: {e}')
+        return
       expected_llvm = revisions['llvm_project_revision']
       expected_binaryen = revisions['binaryen_revision']
 
