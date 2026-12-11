@@ -291,7 +291,7 @@ var LibraryDylink = {
 #endif
       functionsInTableMap = new WeakMap();
       for (var slot of mainModuleExportSlots) {
-        functionsInTableMap.set(getWasmTableEntry(slot), slot);
+        updateTableMap(slot, 1);
       }
     }
   },
