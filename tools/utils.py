@@ -12,6 +12,7 @@ purpose enough to be useful in any command line utility.
 import functools
 import logging
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -257,3 +258,18 @@ def set_version_globals():
   EMSCRIPTEN_VERSION = read_file(filename).strip().strip('"')
   parts = [int(x) for x in EMSCRIPTEN_VERSION.split('-')[0].split('.')]
   EMSCRIPTEN_VERSION_MAJOR, EMSCRIPTEN_VERSION_MINOR, EMSCRIPTEN_VERSION_TINY = parts
+
+
+def expand_byte_size_suffixes(value: str) -> int:
+  """Convert a string with KB/MB size suffix, such as "32MB", to number of bytes."""
+  value = value.strip()
+  match = re.match(r'^(\d+)\s*([kmgt]?b)?$', value, re.I)
+  if not match:
+    exit_with_error(f'invalid byte size `{value}`.  Valid suffixes are: kb, mb, gb, tb')
+  assert match
+  num_str, suffix = match.groups()
+  result = int(num_str)
+  if suffix:
+    size_suffixes = {s: 1024 ** i for i, s in enumerate(['b', 'kb', 'mb', 'gb', 'tb'])}
+    result *= size_suffixes[suffix.lower()]
+  return result

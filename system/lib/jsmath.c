@@ -1,5 +1,5 @@
 //
-// See JS_MATH setting in settings.js for details.
+// See JS_MATH setting in src/settings.toml for details.
 //
 
 #include <emscripten/em_math.h>
