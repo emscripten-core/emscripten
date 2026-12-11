@@ -306,8 +306,8 @@ EMSCRIPTEN_ALWAYS_INLINE WireDestructorFn getOwnedWireDestructor() {
 
 // Wraps a pointer passed from JS to C++ via GenericBindingType. When JS
 // allocates a temporary heap object (value_object, value_array, or smart_ptr
-// null / BY_EMVAL upcast), JS tags bit 0 (`ptr + 1`) so C++ destroys it here
-// after the call completes instead of maintaining a JS destructor stack.
+// null / BY_EMVAL upcast), JS tags bit 0 so C++ destroys it here after the
+// call completes instead of maintaining a JS destructor stack.
 //
 // Storing a type-erased destructor pointer populated only by markOwnedWireType
 // avoids requiring ActualT to be complete or deletable at call sites and keeps

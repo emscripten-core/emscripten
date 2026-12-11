@@ -889,7 +889,7 @@ var LibraryEmbind = {
           } else {
             ptr = rawConstructor();
 #if ASSERTIONS
-            assert(ptr % 2 == 0, `expected even pointer from rawConstructor: ${ptr}`);
+            assert(ptr % 2 == 0, `expected 2-byte aligned pointer from rawConstructor: ${ptr}`);
 #endif
           }
           for (var i = 0; i < elementsLength; ++i) {
@@ -998,7 +998,7 @@ var LibraryEmbind = {
           } else {
             ptr = rawConstructor();
 #if ASSERTIONS
-            assert(ptr % 2 == 0, `expected even pointer from rawConstructor: ${ptr}`);
+            assert(ptr % 2 == 0, `expected 2-byte aligned pointer from rawConstructor: ${ptr}`);
 #endif
           }
           for (fieldName in fields) {
@@ -1026,7 +1026,7 @@ var LibraryEmbind = {
       if (this.isSmartPointer) {
         ptr = this.rawConstructor();
 #if ASSERTIONS
-        assert(ptr % 2 == 0, `expected even pointer from rawConstructor: ${ptr}`);
+        assert(ptr % 2 == 0, `expected 2-byte aligned pointer from rawConstructor: ${ptr}`);
 #endif
         return ptr + 1;
       } else {
@@ -1078,7 +1078,7 @@ var LibraryEmbind = {
               Emval.toHandle(() => clonedHandle['delete']())
             );
 #if ASSERTIONS
-            assert(ptr % 2 == 0, `expected even pointer from rawShare: ${ptr}`);
+            assert(ptr % 2 == 0, `expected 2-byte aligned pointer from rawShare: ${ptr}`);
 #endif
             ptr += 1;
           }
