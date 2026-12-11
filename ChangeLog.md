@@ -71,6 +71,11 @@ See docs/process.md for more on how version tagging works.
   default, but if it is explicitly disabled, the runtime is now kept alive
   after `main()` returns. `emrun` then captures `stdout` and `stderr` as
   before, but the page does not report an exit code to it. (#28407)
+- With WasmFS, `poll()`, `ppoll()`, `select()` and `pselect()` now wait until
+  their timeout or until a file descriptor becomes ready, instead of always
+  returning immediately. Off the main thread they block. On the main thread
+  they suspend through `-sASYNCIFY` or `-sJSPI`; without either, they still
+  return immediately, and a warning is printed when assertions are enabled. (#28205)
 
 7.0.1 - 11/21/26
 ----------------
