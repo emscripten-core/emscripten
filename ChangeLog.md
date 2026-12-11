@@ -18,8 +18,11 @@ to browse the changes between the tags.
 
 See docs/process.md for more on how version tagging works.
 
-7.0.5 (in development)
+7.0.6 (in development)
 ----------------------
+
+7.0.5 - 12/11/26
+----------------
 - emrun now listens only on `127.0.0.1` by default, instead of on all network
   interfaces. Pass the new `--public` flag (a shorthand for
   `--hostname 0.0.0.0`) to make the web server accessible from other computers
