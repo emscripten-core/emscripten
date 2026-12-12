@@ -20,6 +20,7 @@ See docs/process.md for more on how version tagging works.
 
 7.0.6 (in development)
 ----------------------
+- mimalloc was updated to 3.7.2. (#28469)
 
 7.0.5 - 12/11/26
 ----------------
