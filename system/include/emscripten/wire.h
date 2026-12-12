@@ -495,7 +495,7 @@ struct GenericBindingType {
 
     template<typename R>
     static WireType toWireType(R&& v, rvp::default_tag) {
-        return new ActualT(v);
+        return new ActualT(std::forward<R>(v));
     }
 
     template<typename R>
