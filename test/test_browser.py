@@ -297,6 +297,22 @@ window.close = () => {
         print(f'overwriting expected image: {reference}')
         self.run_process('pngcrush -rem gAMA -rem cHRM -rem iCCP -rem sRGB actual.png'.split() + [reference])
 
+  def test_browser_result_matching(self):
+    self.assertBrowserResult('/report_result?1', '/report_result?1')
+    self.assertBrowserResult(['/report_result?0', '/report_result?1'], '/report_result?1')
+    self.assertBrowserResult(
+      'this file was not read as UTF-8',
+      '/report_result?exception:this file was not read as UTF-8',
+    )
+
+    for expected, actual in [
+      ('/report_result?1', '/report_result?11'),
+      ('/report_result?2', '/report_result?11'),
+      ('/report_result?exit:1', '/report_result?exit:10'),
+    ]:
+      with self.assertRaises(self.failureException):
+        self.assertBrowserResult(expected, actual)
+
   def test_sdl1_in_emscripten_nonstrict_mode(self):
     if utils.get_env_bool('EMCC_STRICT'):
       self.skipTest('This test requires being run in non-strict mode (EMCC_STRICT env. variable unset)')

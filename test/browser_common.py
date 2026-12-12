@@ -932,6 +932,17 @@ class BrowserCore(RunnerCore):
     elif skip:
       self.skipTest(message)
 
+  def assertBrowserResult(self, expected, output):
+    if type(expected) not in {list, tuple}:
+      expected = [expected]
+    if all(value.startswith('/report_') for value in expected):
+      # Reported results are complete URL paths. Compare them exactly rather
+      # than accepting e.g. result 11 when the test expects result 1.
+      self.assertIdentical(expected, output)
+    else:
+      # Some tests intentionally match a fragment of a longer error message.
+      self.assertContained(expected, output)
+
   def assert_out_queue_empty(self, who):
     if not self.harness_out_queue.empty():
       responses = []
@@ -996,7 +1007,7 @@ class BrowserCore(RunnerCore):
         else:
           # verify the result, and try again if we should do so
           try:
-            self.assertContained(expected, output)
+            self.assertBrowserResult(expected, output)
           except self.failureException as e:
             if extra_tries > 0:
               record_flaky_test(self.id(), common.EMTEST_RETRY_FLAKY - extra_tries, common.EMTEST_RETRY_FLAKY, e)
