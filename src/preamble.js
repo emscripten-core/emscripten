@@ -429,9 +429,11 @@ function findWasmBinary() {
   }
 #endif
 
+#if expectToReceiveOnModule('locateFile')
   if (Module['locateFile']) {
     return locateFile('{{{ WASM_BINARY_FILE }}}');
   }
+#endif
 
   // Use bundler-friendly `new URL(..., import.meta.url)` pattern; works in browsers too.
   return new URL('{{{ WASM_BINARY_FILE }}}', import.meta.url).href;
