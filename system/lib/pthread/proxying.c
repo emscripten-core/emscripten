@@ -437,11 +437,19 @@ bool emscripten_proxy_sync_with_ctx(em_proxying_queue* q,
     em_proxying_ctx_deinit(&ctx);
     return false;
   }
+  // Disable cancellation while waiting. Unlike general `pthread_cond_wait`
+  // callers that handle cancellation via `pthread_cleanup_push` (to unlock the
+  // mutex before `pthread_cond_wait` unwinds), we cannot safely unwind here
+  // because `&ctx` (and potentially `arg`) is stack-allocated and still in
+  // flight on `target_thread`.
+  int old_cancel_state;
+  pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old_cancel_state);
   pthread_mutex_lock(&ctx.sync.mutex);
   while (ctx.sync.state == PENDING) {
     pthread_cond_wait(&ctx.sync.cond, &ctx.sync.mutex);
   }
   pthread_mutex_unlock(&ctx.sync.mutex);
+  pthread_setcancelstate(old_cancel_state, NULL);
   int ret = ctx.sync.state == DONE;
   em_proxying_ctx_deinit(&ctx);
   return ret;
