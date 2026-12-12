@@ -18,7 +18,7 @@ from glob import iglob
 from pathlib import Path
 from time import time
 
-from . import building, cache, diagnostics, shared, utils
+from . import building, cache, config, diagnostics, shared, utils
 from .cmdline import options
 from .settings import settings
 from .toolchain_profiler import ToolchainProfiler
@@ -2590,7 +2590,64 @@ def safe_copytree(src, dst, excludes=None):
     if entry.is_dir():
       safe_copytree(srcname, dstname, excludes)
     else:
+      if os.path.islink(dstname):
+        os.unlink(dstname)
       utils.safe_copy(srcname, dstname)
+
+
+# In local git checkouts, symlink the sysroot files rather than copying them
+# so that edits under system/ take effect immediately.  Override with
+# EMCC_SYMLINK_SYSROOT=0|1.
+def use_symlink_sysroot():
+  if utils.WINDOWS or config.FROZEN_CACHE:
+    return False
+  is_dev = os.path.exists(utils.path_from_root('.git')) and not get_env_bool('CI')
+  return get_env_bool('EMCC_SYMLINK_SYSROOT', '1' if is_dev else '0')
+
+
+# A symlinked sysroot needs re-syncing when files are added or removed, which
+# shows up as a source directory that is newer than the stamp.
+def is_sysroot_stale(stamp):
+  dirs = read_file(stamp).split('\n')
+  # The stamp does not list our directories if the sysroot was installed by
+  # copying, or from a different checkout.
+  if dirs[0] != utils.path_from_root('system/include'):
+    return True
+  mtime = os.path.getmtime(stamp)
+  try:
+    return any(os.path.getmtime(d) > mtime for d in dirs)
+  except OSError:
+    return True
+
+
+def symlink_sysroot(install_dirs, excludes):
+  """Symlink files into the sysroot, returning the list of source directories."""
+  # Remove links to files that no longer exist.
+  for dirpath, _, files in os.walk(cache.get_sysroot(absolute=True)):
+    for f in files:
+      if not os.path.exists(os.path.join(dirpath, f)):
+        os.unlink(os.path.join(dirpath, f))
+
+  # Collect all the links up front so that when directories are overlaid on
+  # each other we only ever install the final link.
+  src_dirs = []
+  links = {}
+  for src, dst in install_dirs.items():
+    for dirpath, _, files in os.walk(src):
+      src_dirs.append(dirpath)
+      dst_dir = os.path.normpath(os.path.join(dst, os.path.relpath(dirpath, src)))
+      os.makedirs(dst_dir, exist_ok=True)
+      for f in files:
+        if f not in excludes:
+          links[os.path.join(dst_dir, f)] = os.path.join(dirpath, f)
+
+  # version.h is generated, see install_system_headers.
+  del links[cache.get_include_dir('emscripten/version.h')]
+  for dst, src in links.items():
+    if not (os.path.islink(dst) and os.readlink(dst) == src):
+      utils.delete_file(dst)
+      os.symlink(src, dst)
+  return src_dirs
 
 
 def install_system_headers(stamp):
@@ -2613,21 +2670,19 @@ def install_system_headers(stamp):
     'system/lib/libcxx/modules/prebuilt/share': cache.get_sysroot_dir('share'),
     'system/lib/libcxx/modules/std': cache.get_sysroot_dir('share/libc++/v1/std'),
     'system/lib/libcxx/modules/std.compat': cache.get_sysroot_dir('share/libc++/v1/std.compat'),
+    'system/lib/pkgconfig': cache.get_sysroot_dir('lib/pkgconfig'),
+    'system/bin': cache.get_sysroot_dir('bin'),
   }
 
   target_include_dir = cache.get_include_dir()
-  for src, dest in install_dirs.items():
-    src = utils.path_from_root(src)
-    dest = os.path.join(target_include_dir, dest)
-    safe_copytree(src, dest, excludes={'alltypes.h.in'})
-
-  pkgconfig_src = utils.path_from_root('system/lib/pkgconfig')
-  pkgconfig_dest = cache.get_sysroot_dir('lib/pkgconfig')
-  safe_copytree(pkgconfig_src, pkgconfig_dest)
-
-  bin_src = utils.path_from_root('system/bin')
-  bin_dest = cache.get_sysroot_dir('bin')
-  safe_copytree(bin_src, bin_dest)
+  install_dirs = {utils.path_from_root(src): os.path.join(target_include_dir, dest) for src, dest in install_dirs.items()}
+  excludes = {'alltypes.h.in'}
+  stamp_contents = 'x'
+  if use_symlink_sysroot():
+    stamp_contents = '\n'.join(symlink_sysroot(install_dirs, excludes))
+  else:
+    for src, dest in install_dirs.items():
+      safe_copytree(src, dest, excludes)
 
   # Create a version header based on the emscripten-version.txt
   version_file = cache.get_include_dir('emscripten/version.h')
@@ -2650,13 +2705,16 @@ def install_system_headers(stamp):
   # Removing this file, or running `emcc --clear-cache` or running
   # `./embuilder build sysroot --force` will cause the re-installation of
   # the system headers.
-  utils.write_file(stamp, 'x')
+  utils.write_file(stamp, stamp_contents)
   return stamp
 
 
 @ToolchainProfiler.profile()
 def ensure_sysroot():
-  cache.get('sysroot_install.stamp', install_system_headers, what='system headers')
+  # We cannot re-sync while a parent process is holding the cache lock.
+  check_stale = use_symlink_sysroot() and 'EM_CACHE_IS_LOCKED' not in os.environ
+  cache.get('sysroot_install.stamp', install_system_headers, what='system headers',
+            is_stale=is_sysroot_stale if check_stale else None)
 
 
 def build_deferred():
