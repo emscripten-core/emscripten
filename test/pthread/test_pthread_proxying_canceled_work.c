@@ -2,6 +2,7 @@
 #include <emscripten/eventloop.h>
 #include <emscripten/promise.h>
 #include <emscripten/proxying.h>
+#include <emscripten/threading.h>
 #include <pthread.h>
 #include <stdio.h>
 
@@ -369,6 +370,56 @@ void test_finish_in_tsd_dtor() {
   pthread_key_delete(finish_key);
 }
 
+struct cancel_mid_proxy_arg {
+  pthread_t target;
+  pthread_t caller;
+  _Atomic int finished;
+};
+
+void cancel_caller_fn(void* arg) {
+  struct cancel_mid_proxy_arg* info = arg;
+  // Wait briefly so `caller` enters `pthread_cond_wait` before canceling, then
+  // wait again so any premature unwind triggers `assert_finished` right away.
+  emscripten_thread_sleep(10);
+  pthread_cancel(info->caller);
+  emscripten_thread_sleep(10);
+  assert(!info->finished);
+}
+
+void assert_finished(void* arg) {
+  _Atomic int* finished = arg;
+  assert(*finished);
+}
+
+void* caller_mid_proxy(void* arg) {
+  struct cancel_mid_proxy_arg* info = arg;
+  info->caller = pthread_self();
+  pthread_cleanup_push(assert_finished, &info->finished);
+  int ret = emscripten_proxy_sync(queue, info->target, cancel_caller_fn, info);
+  assert(ret == 1);
+  info->finished = 1;
+  pthread_testcancel();
+  assert(0 && "thread should have been canceled!");
+  pthread_cleanup_pop(0);
+  return NULL;
+}
+
+void test_cancel_caller_mid_proxy() {
+  printf("testing cancel of caller mid-proxy\n");
+
+  struct cancel_mid_proxy_arg info = {.target = pthread_self()};
+  pthread_t caller;
+  pthread_create(&caller, NULL, caller_mid_proxy, &info);
+
+  while (!info.finished) {
+    emscripten_proxy_execute_queue(queue);
+  }
+
+  void* res;
+  pthread_join(caller, &res);
+  assert(res == PTHREAD_CANCELED);
+}
+
 em_promise_result_t cleanup(void** result, void* data, void* val) {
   for (int i = 0; i < MAX_PROMISES; i++) {
     emscripten_promise_destroy(promises[i]);
@@ -391,6 +442,7 @@ int main() {
 
   test_cancel_in_progress();
   test_finish_in_tsd_dtor();
+  test_cancel_caller_mid_proxy();
 
   // Wait for the promises to resolve.
   assert(promise_count == MAX_PROMISES);
