@@ -1,16 +1,16 @@
 {
-  "hello_world.js": 52265,
-  "hello_world.js.gz": 16603,
+  "hello_world.js": 52359,
+  "hello_world.js.gz": 16632,
   "hello_world.wasm": 14321,
   "hello_world.wasm.gz": 7123,
   "no_asserts.js": 21537,
   "no_asserts.js.gz": 7647,
   "no_asserts.wasm": 11435,
   "no_asserts.wasm.gz": 5671,
-  "strict.js": 49339,
-  "strict.js.gz": 15591,
+  "strict.js": 49433,
+  "strict.js.gz": 15622,
   "strict.wasm": 14321,
   "strict.wasm.gz": 7123,
-  "total": 163218,
-  "total_gz": 59758
+  "total": 163406,
+  "total_gz": 59818
 }
