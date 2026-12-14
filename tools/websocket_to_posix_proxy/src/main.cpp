@@ -42,30 +42,40 @@ static void base64_encode(void *dst, const void *src, size_t len) { // thread-sa
 #define on_error(...) { fprintf(stderr, __VA_ARGS__); fflush(stderr); exit(1); }
 #define MIN(a, b) ((a) <= (b) ? (a) : (b))
 
-// Given a multiline string of HTTP headers, finds the line with the given header
-// name and copies its value to out. Header names are case-insensitive, and some
-// clients (e.g. Node.js) send them in lower case. Returns the length of the
-// value, or 0 if the header is not present.
-static int GetHttpHeader(const char *headers, const char *name, char *out, int maxBytesOut) { // thread-safe, re-entrant
-  out[0] = '\0';
-  size_t nameLen = strlen(name);
-  for (const char *line = headers; *line; ) {
-    const char *lineEnd = line;
-    while (*lineEnd != '\r' && *lineEnd != '\n' && *lineEnd != '\0') ++lineEnd;
-    if ((size_t)(lineEnd - line) > nameLen && strncasecmp(line, name, nameLen) == 0 && line[nameLen] == ':') {
-      const char *pos = line + nameLen + 1;
-      const char *end = lineEnd;
-      while (pos < end && (*pos == ' ' || *pos == '\t')) ++pos;
-      while (end > pos && (end[-1] == ' ' || end[-1] == '\t')) --end;
-      int numBytesToWrite = MIN((int)(end-pos), maxBytesOut-1);
-      memcpy(out, pos, numBytesToWrite);
-      out[numBytesToWrite] = '\0';
-      return (int)(end-pos);
+// Returns the start of the line after the given one, or NULL if it is the last.
+static const char *NextLine(const char *line) {
+  const char *newline = strchr(line, '\n');
+  return newline ? newline + 1 : NULL;
+}
+
+// Given a multiline string of HTTP headers, returns a pointer to the value of
+// the given header, or NULL if it is not present. Header names are
+// case-insensitive, and some clients (e.g. Node.js) send them in lower case.
+static const char *FindHttpHeaderValue(const char *headers, const char *name) {
+  size_t len = strlen(name);
+  for (const char *line = headers; line; line = NextLine(line)) {
+    if (strncasecmp(line, name, len) == 0 && line[len] == ':') {
+      const char *value = line + len + 1;
+      return value + strspn(value, " \t"); // Skip whitespace after the colon.
     }
-    line = lineEnd;
-    while (*line == '\r' || *line == '\n') ++line;
   }
-  return 0;
+  return NULL;
+}
+
+// Given a multiline string of HTTP headers, copies the value of the given
+// header into out, and returns its length (0 if the header is not present).
+static int GetHttpHeader(const char *headers, const char *name, char *out, int maxBytesOut) { // thread-safe, re-entrant
+  const char *pos = FindHttpHeaderValue(headers, name);
+  if (!pos) {
+    out[0] = '\0';
+    return 0;
+  }
+  const char *end = pos;
+  while (*end != '\r' && *end != '\n' && *end != '\0') ++end;
+  int numBytesToWrite = MIN((int)(end-pos), maxBytesOut-1);
+  memcpy(out, pos, numBytesToWrite);
+  out[numBytesToWrite] = '\0';
+  return (int)(end-pos);
 }
 
 // Sends WebSocket handshake back to the given WebSocket connection.
