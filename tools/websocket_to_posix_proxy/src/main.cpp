@@ -48,9 +48,8 @@ static const char *NextLine(const char *line) {
   return newline ? newline + 1 : NULL;
 }
 
-// Given a multiline string of HTTP headers, returns a pointer to the value of
-// the given header, or NULL if it is not present. Header names are
-// case-insensitive, and some clients (e.g. Node.js) send them in lower case.
+// Returns a pointer to the value of the given header, or NULL if not present.
+// Header names are case-insensitive (e.g. Node.js sends them in lower case).
 static const char *FindHttpHeaderValue(const char *headers, const char *name) {
   size_t len = strlen(name);
   for (const char *line = headers; line; line = NextLine(line)) {
