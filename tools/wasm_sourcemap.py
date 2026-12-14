@@ -161,8 +161,10 @@ def encode_uint_var(n):
 
 def append_source_mapping(wasm, url):
   logger.debug('Append sourceMappingURL section')
-  section_name = "sourceMappingURL"
-  section_content = encode_uint_var(len(section_name)) + section_name.encode() + encode_uint_var(len(url)) + url.encode()
+  section_name = b'sourceMappingURL'
+  # Wasm names are prefixed with their length in UTF-8 bytes, not characters.
+  url = url.encode('utf-8')
+  section_content = encode_uint_var(len(section_name)) + section_name + encode_uint_var(len(url)) + url
   return wasm + encode_uint_var(0) + encode_uint_var(len(section_content)) + section_content
 
 

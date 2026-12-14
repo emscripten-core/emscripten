@@ -16,6 +16,14 @@ from tools.utils import read_file, write_binary, write_file
 
 
 class internals(RunnerCore):
+  def test_wasm_sourcemap_url_non_ascii(self):
+    # the URL in the sourceMappingURL section is prefixed by its length in UTF-8 bytes,
+    # so a wasm reader gets the whole URL back
+    url = 'caf\u00e9/a.wasm.map'  # 15 characters, 16 UTF-8 bytes
+    write_binary('a.wasm', wasm_sourcemap.append_source_mapping(webassembly.MAGIC + webassembly.VERSION, url))
+    with webassembly.Module('a.wasm') as module:
+      self.assertEqual(module.get_sourceMappingURL(), url)
+
   def test_wasm_sourcemap_line_zero(self):
     # code at DWARF line 0 should map to no location, not to the row before it
     entries = [
