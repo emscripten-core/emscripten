@@ -21,7 +21,7 @@ least very close to it.  This means that depending on a packaged version of LLVM
 is unlikely to work.
 
 The core
-[DEPS](https://chromium.googlesource.com/emscripten-releases/+/refs/heads/master/DEPS)
+[DEPS][]
 file in the `emscripten-releases` repository contains all the information about
 the various repositories that go into an emscripten release. These are the repos
 used by our CI to build and test emscripten.  To find out which revisions went
@@ -51,7 +51,7 @@ All versions listed there should be safe to build, as we check that the CI
 was green on them.
 
 To see how our CI builds things, the relevant script is
-[build.py](https://github.com/WebAssembly/waterfall/blob/master/src/build.py).
+[build.py][].
 In general, the repos you need to build are LLVM and Binaryen (as emscripten
 itself doesn't have any binaries to build).
 
@@ -137,4 +137,7 @@ embuilder build ALL --pic --lto
 Existing Packages
 -----------------
 
-See https://emscripten.org/docs/getting_started/downloads.html#installation-using-packages
+See https://emscripten.org/docs/getting_started/downloads.html#installation-using-unofficial-packages
+
+[DEPS]: https://chromium.googlesource.com/emscripten-releases/+/refs/heads/main/DEPS
+[build.py]: https://chromium.googlesource.com/emscripten-releases/+/refs/heads/main/src/build.py

@@ -599,7 +599,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
         }
       }
     },
-    // Validates that user obeys GL spec #6.4: http://www.khronos.org/registry/webgl/specs/latest/1.0/#6.4
+    // Validates that user obeys GL spec #6.4: https://registry.khronos.org/webgl/specs/latest/1.0/#6.4
     validateVertexAttribPointer: (dimension, dataType, stride, offset) => {
       var sizeBytes = 1;
       switch (dataType) {
@@ -1177,7 +1177,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 
 #if GL_SUPPORT_AUTOMATIC_ENABLE_EXTENSIONS
     // In WebGL, extensions must be explicitly enabled to be active, see
-    // http://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.14
+    // https://registry.khronos.org/webgl/specs/latest/1.0/#5.14.14
     // In GLES2, all extensions are enabled by default without additional
     // operations. Init all extensions we need to give to GLES2 user code here,
     // so that GLES2 code can operate without changing behavior.

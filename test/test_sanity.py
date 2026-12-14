@@ -53,7 +53,7 @@ def for_all_files(dir, callback):
 def restore_and_set_up():
   restore()
   # make LLVM_ROOT sensitive to the LLVM env var, as we test that
-  add_to_config(f'LLVM_ROOT = "{config.LLVM_ROOT}"')
+  add_to_config(f'LLVM_ROOT = {config.LLVM_ROOT!r}')
   add_to_config('FROZEN_CACHE = False')
 
 
@@ -70,9 +70,9 @@ def add_to_config(content):
 
 def get_basic_config():
   return f'''\
-LLVM_ROOT = "{config.LLVM_ROOT}"
-BINARYEN_ROOT = "{config.BINARYEN_ROOT}"
-NODE_JS = {config.NODE_JS}
+LLVM_ROOT = {config.LLVM_ROOT!r}
+BINARYEN_ROOT = {config.BINARYEN_ROOT!r}
+NODE_JS = {config.NODE_JS!r}
 '''
 
 
@@ -597,8 +597,8 @@ WASMER = '~/wasmer'
         out = self.run_process([EMCONFIG, var_name], stdout=PIPE).stdout.strip()
         return out
 
-      self.assertEqual(get_em_config('LLVM_ROOT'), os.path.join(custom_var_dir, 'llvm'))
-      self.assertEqual(get_em_config('NODE_JS'), f"['{os.path.join(config_dir, 'node')}', '{os.path.join(config_dir, 'node2')}']")
+      self.assertEqual(get_em_config('LLVM_ROOT'), custom_var_dir + '/llvm')
+      self.assertEqual(get_em_config('NODE_JS'), str([config_dir + '/node', config_dir + '/node2']))
       self.assertEqual(get_em_config('WASMER'), os.path.expanduser('~/wasmer'))
       self.assertEqual(get_em_config('FROZEN_CACHE'), 'True')
 
@@ -732,10 +732,10 @@ CLOSURE_COMPILER = ['/path/to/closure', '--legacy-flag']
     self.clear_cache()
 
     def make_fake(report):
-      add_to_config(f'LLVM_ROOT = "{self.in_dir("fake", "bin")}"')
+      add_to_config(f'LLVM_ROOT = {self.in_dir("fake", "bin")!r}')
       # BINARYEN_ROOT needs to exist in the config, even though this test
       # doesn't actually use it.
-      add_to_config(f'BINARYEN_ROOT = "{self.in_dir("fake", "bin")}"')
+      add_to_config(f'BINARYEN_ROOT = {self.in_dir("fake", "bin")!r}')
 
       make_fake_clang(self.in_dir('fake', 'bin', 'clang'), expected_llvm_version, report)
       make_fake_tool(self.in_dir('fake', 'bin', 'wasm-ld'), expected_llvm_version)
@@ -754,7 +754,7 @@ CLOSURE_COMPILER = ['/path/to/closure', '--legacy-flag']
   def test_llvm_add_version(self):
     restore_and_set_up()
 
-    add_to_config(f'LLVM_ROOT = "{self.in_dir("fake")}"')
+    add_to_config(f'LLVM_ROOT = {self.in_dir("fake")!r}')
 
     def make_fake(version):
       print(f"fake LLVM version: {version}")

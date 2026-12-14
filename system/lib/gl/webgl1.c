@@ -7,6 +7,7 @@
 #include <assert.h>
 #include <emscripten/threading.h>
 #include <emscripten/console.h>
+#include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/types.h>
@@ -52,11 +53,16 @@ static void InitWebGLTls() {
 
 // When OFFSCREEN_FRAMEBUFFER is enabled the EMSCRIPTEN_WEBGL_CONTEXT_HANDLE
 // is a pointer to a struct with two fields.  See registerContext in
-// library_webgl.js
+// libwebgl.js, which writes explicit_swap_control as an i8 at offset 0 and
+// owning_thread at offset POINTER_SIZE.
 typedef struct WebGLContextHandle {
-  uint32_t explicit_swap_control;
+  uint8_t explicit_swap_control;
+  uint8_t padding[sizeof(pthread_t) - 1];
   pthread_t owning_thread;
 } WebGLContextHandle;
+
+static_assert(offsetof(WebGLContextHandle, owning_thread) == sizeof(void*),
+              "registerContext in libwebgl.js writes owning_thread at offset POINTER_SIZE");
 
 static inline pthread_t GetOwningThread(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle) {
   return ((WebGLContextHandle*)handle)->owning_thread;

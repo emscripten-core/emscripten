@@ -1,22 +1,20 @@
 {
   "a.out.mjs": 683,
   "a.out.mjs.gz": 410,
-  "a.out.support.mjs": 1506,
-  "a.out.support.mjs.gz": 691,
-  "a.out.nodebug.wasm": 75,
-  "a.out.nodebug.wasm.gz": 87,
-  "total": 2264,
-  "total_gz": 1188,
+  "a.out.support.mjs": 1461,
+  "a.out.support.mjs.gz": 672,
+  "a.out.nodebug.wasm": 64,
+  "a.out.nodebug.wasm.gz": 80,
+  "total": 2208,
+  "total_gz": 1162,
   "sent": [],
   "imports": [],
   "exports": [
     "a (memory)",
-    "b (__wasm_call_ctors)",
-    "c (add)",
-    "d (global_val)"
+    "b (add)",
+    "c (global_val)"
   ],
   "funcs": [
-    "$__wasm_call_ctors",
     "$add"
   ]
 }

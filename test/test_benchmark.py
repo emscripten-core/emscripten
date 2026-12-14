@@ -1226,6 +1226,7 @@ class benchmark(common.RunnerCore):
                                  '-sERROR_ON_UNDEFINED_SYMBOLS=0',
                                  '-sMINIMAL_RUNTIME=0'], # not minimal because of files
                       lib_builder=lib_builder,
-                      # TODO: Fix poppler native and freetype wasm64 builds to be able
-                      # to remove these skips
-                      skip_benchmarkers=['clang', 'gcc', 'v8-64', 'node-64'])
+                      # TODO: Fix the poppler native build to be able to remove the
+                      # clang and gcc skips, and verify the wasm64 build under v8
+                      # to be able to remove the v8-64 skip.
+                      skip_benchmarkers=['clang', 'gcc', 'v8-64'])

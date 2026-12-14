@@ -176,9 +176,7 @@ _EM_INLINE uint64_t emscripten_atomic_xor_u64(void /*uint64_t*/* _Nonnull addr, 
 }
 
 _EM_INLINE void emscripten_atomic_fence(void) {
-  // Fake a fence with an arbitrary atomic operation
-  uint8_t temp = 0;
-  emscripten_atomic_or_u8(&temp, 0);
+  __c11_atomic_thread_fence(__ATOMIC_SEQ_CST);
 }
 
 #define ATOMICS_WAIT_RESULT_T int

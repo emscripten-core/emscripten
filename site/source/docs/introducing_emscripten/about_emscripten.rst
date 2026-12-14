@@ -21,7 +21,7 @@ graphics, play sounds, and load and process files, through to application
 frameworks like Qt. Emscripten has already been used to convert a very long list
 of real-world codebases to WebAssembly, including commercial codebases like the
 `Unreal Engine 4 <https://blog.mozilla.org/blog/2014/03/12/mozilla-and-epic-preview-unreal-engine-4-running-in-firefox/>`_
-and the `Unity <https://blogs.unity3d.com/2018/08/15/webassembly-is-here/>`_ engine.
+and the `Unity`_ engine.
 For examples and demos, see the
 `community-maintained list on the wiki <https://github.com/emscripten-core/emscripten/wiki/Porting-Examples-and-Demos>`_.
 
@@ -69,3 +69,5 @@ the limitations of the browser/JavaScript.
 There are also limitations that can make some code easier to port — read
 :ref:`code-portability-guidelines` to determine where you may need to spend more
 effort.
+
+.. _Unity: https://web.archive.org/web/20200115051538/https://blogs.unity3d.com/2018/08/15/webassembly-is-here/

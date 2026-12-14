@@ -2,9 +2,12 @@ name: Update emsdk
 
 on:
   workflow_dispatch:
-  # Trigger every day at 3.30 AM PST (= 10:30 AM UTC)
-  schedule:
-    - cron: "30 10 * * *"
+    inputs:
+      version:
+        description: 'emsdk version or emscripten-releases revision (e.g. a 40-char SHA, latest, or tot)'
+        required: false
+        default: 'latest'
+        type: string
 
 permissions:
   contents: write
@@ -20,7 +23,10 @@ jobs:
       - name: Install emsdk
         uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
-          version: tot
+          version: ${{ inputs.version || 'latest' }}
+          # The version of the emsdk repo that we use here is still not pinned.
+          # TODO(sbc): Pin (and auto-roll) this revision too.
+          emsdk-version: main
       - name: Set EM_CONFIG
         run:
           echo "EM_CONFIG=$EMSDK/.emscripten" >> $GITHUB_ENV

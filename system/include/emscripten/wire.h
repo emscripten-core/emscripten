@@ -403,6 +403,10 @@ struct GenericBindingType {
 
     template<typename R>
     static WireType toWireType(R&& v, rvp::reference) {
+        // `v` binds to a temporary here when the bound function returns by
+        // value, in which case JS would be handed a dangling pointer.
+        static_assert(std::is_lvalue_reference<R>::value,
+            "return_value_policy::reference cannot be used when returning by value.");
         return &v;
     }
 
@@ -717,7 +721,7 @@ auto Filter(Args&&... args) {
 
 // Emits a null-terminated `<Prefix...><arg_count>` descriptor string into the
 // `em_embind` section so the linker knows which JS invoker functions to
-// generate at link time. See `process_embind_metadata` in tools/emscripten.py
+// generate at link time. See `parse_em_embind` in tools/extract_metadata.py
 // for the descriptor format.
 template<size_t ArgCount, char... Prefix>
 struct InvokerDescriptor {

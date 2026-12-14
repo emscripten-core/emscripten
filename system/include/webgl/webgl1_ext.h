@@ -43,14 +43,14 @@
 #include "webgl1.h"
 #include <emscripten/html5.h>
 
-// 1. https://www.khronos.org/registry/webgl/extensions/OES_texture_float/
+// 1. https://registry.khronos.org/webgl/extensions/OES_texture_float/
 #ifndef EMSCRIPTEN_GL_OES_texture_float
 #define EMSCRIPTEN_GL_OES_texture_float 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "OES_texture_float");
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_OES_texture_float */
 
-// 2. https://www.khronos.org/registry/webgl/extensions/OES_texture_half_float/
+// 2. https://registry.khronos.org/webgl/extensions/OES_texture_half_float/
 #ifndef EMSCRIPTEN_GL_OES_texture_half_float
 #define EMSCRIPTEN_GL_OES_texture_half_float 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "OES_texture_half_float");
@@ -58,7 +58,7 @@
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_OES_texture_half_float */
 
-// 3. https://www.khronos.org/registry/webgl/extensions/WEBGL_lose_context/
+// 3. https://registry.khronos.org/webgl/extensions/WEBGL_lose_context/
 #ifndef EMSCRIPTEN_GL_WEBGL_lose_context
 //#define EMSCRIPTEN_GL_WEBGL_lose_context 1
 // TODO:
@@ -66,7 +66,7 @@
 //WEBGL_APICALL EMSCRIPTEN_RESULT GL_APIENTRY emscripten_webgl_restoreContext(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE contextHandle);
 #endif /* EMSCRIPTEN_GL_WEBGL_lose_context */
 
-// 4. https://www.khronos.org/registry/webgl/extensions/OES_standard_derivatives/
+// 4. https://registry.khronos.org/webgl/extensions/OES_standard_derivatives/
 #ifndef EMSCRIPTEN_GL_OES_standard_derivatives
 #define EMSCRIPTEN_GL_OES_standard_derivatives 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "OES_standard_derivatives");
@@ -74,7 +74,7 @@
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_OES_standard_derivatives */
 
-// 5. https://www.khronos.org/registry/webgl/extensions/OES_vertex_array_object/
+// 5. https://registry.khronos.org/webgl/extensions/OES_vertex_array_object/
 #ifndef EMSCRIPTEN_GL_OES_vertex_array_object
 #define EMSCRIPTEN_GL_OES_vertex_array_object 1
 // To enable: call
@@ -92,7 +92,7 @@ WEBGL_APICALL void GL_APIENTRY glGenVertexArraysOES(GLsizei n, GLuint * _Nonnull
 WEBGL_APICALL GLboolean GL_APIENTRY glIsVertexArrayOES(GLuint array);
 #endif /* EMSCRIPTEN_GL_OES_vertex_array_object */
 
-// 6. https://www.khronos.org/registry/webgl/extensions/WEBGL_debug_renderer_info/
+// 6. https://registry.khronos.org/webgl/extensions/WEBGL_debug_renderer_info/
 #ifndef EMSCRIPTEN_GL_WEBGL_debug_renderer_info
 #define EMSCRIPTEN_GL_WEBGL_debug_renderer_info 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_debug_renderer_info");
@@ -101,7 +101,7 @@ WEBGL_APICALL GLboolean GL_APIENTRY glIsVertexArrayOES(GLuint array);
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_WEBGL_debug_renderer_info */
 
-// 7. https://www.khronos.org/registry/webgl/extensions/WEBGL_debug_shaders/
+// 7. https://registry.khronos.org/webgl/extensions/WEBGL_debug_shaders/
 #ifndef EMSCRIPTEN_GL_WEBGL_debug_shaders
 #define EMSCRIPTEN_GL_WEBGL_debug_shaders 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_debug_shaders");
@@ -109,7 +109,7 @@ WEBGL_APICALL GLboolean GL_APIENTRY glIsVertexArrayOES(GLuint array);
 //WEBGL_APICALL void GL_APIENTRY emscripten_webgl_getTranslatedShaderSource(GLuint shader, GLsizei bufSize, GLsizei * _Nonnull length, GLchar * _Nonnull source);
 #endif /* EMSCRIPTEN_GL_WEBGL_debug_shaders */
 
-// 8. https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_s3tc/
+// 8. https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_s3tc/
 #ifndef EMSCRIPTEN_GL_WEBGL_compressed_texture_s3tc
 #define EMSCRIPTEN_GL_WEBGL_compressed_texture_s3tc 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_compressed_texture_s3tc");
@@ -120,7 +120,7 @@ WEBGL_APICALL GLboolean GL_APIENTRY glIsVertexArrayOES(GLuint array);
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_WEBGL_compressed_texture_s3tc */
 
-// 9. https://www.khronos.org/registry/webgl/extensions/WEBGL_depth_texture/
+// 9. https://registry.khronos.org/webgl/extensions/WEBGL_depth_texture/
 #ifndef EMSCRIPTEN_GL_WEBGL_depth_texture
 #define EMSCRIPTEN_GL_WEBGL_depth_texture 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_depth_texture");
@@ -128,14 +128,14 @@ WEBGL_APICALL GLboolean GL_APIENTRY glIsVertexArrayOES(GLuint array);
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_WEBGL_depth_texture */
 
-// 10. https://www.khronos.org/registry/webgl/extensions/OES_element_index_uint/
+// 10. https://registry.khronos.org/webgl/extensions/OES_element_index_uint/
 #ifndef EMSCRIPTEN_GL_OES_element_index_uint
 #define EMSCRIPTEN_GL_OES_element_index_uint 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "OES_element_index_uint");
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_OES_element_index_uint */
 
-// 11. https://www.khronos.org/registry/webgl/extensions/EXT_texture_filter_anisotropic/
+// 11. https://registry.khronos.org/webgl/extensions/EXT_texture_filter_anisotropic/
 #ifndef EMSCRIPTEN_GL_EXT_texture_filter_anisotropic
 #define EMSCRIPTEN_GL_EXT_texture_filter_anisotropic 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "EXT_texture_filter_anisotropic");
@@ -144,14 +144,14 @@ WEBGL_APICALL GLboolean GL_APIENTRY glIsVertexArrayOES(GLuint array);
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_EXT_texture_filter_anisotropic */
 
-// 16. https://www.khronos.org/registry/webgl/extensions/EXT_frag_depth/
+// 16. https://registry.khronos.org/webgl/extensions/EXT_frag_depth/
 #ifndef EMSCRIPTEN_GL_EXT_frag_depth
 #define EMSCRIPTEN_GL_EXT_frag_depth 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "EXT_frag_depth");
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_EXT_frag_depth */
 
-// 18. https://www.khronos.org/registry/webgl/extensions/WEBGL_draw_buffers/
+// 18. https://registry.khronos.org/webgl/extensions/WEBGL_draw_buffers/
 #ifndef EMSCRIPTEN_GL_WEBGL_draw_buffers
 #define EMSCRIPTEN_GL_WEBGL_draw_buffers 1
 // To enable: call 
@@ -196,7 +196,7 @@ WEBGL_APICALL void GL_APIENTRY emscripten_glDrawBuffersWEBGL(GLsizei n, const GL
 WEBGL_APICALL void GL_APIENTRY glDrawBuffersWEBGL(GLsizei n, const GLenum *buffers);
 #endif /* EMSCRIPTEN_GL_WEBGL_draw_buffers */
 
-// 19. https://www.khronos.org/registry/webgl/extensions/ANGLE_instanced_arrays/
+// 19. https://registry.khronos.org/webgl/extensions/ANGLE_instanced_arrays/
 #ifndef EMSCRIPTEN_GL_ANGLE_instanced_arrays
 #define EMSCRIPTEN_GL_ANGLE_instanced_arrays 1
 // To enable: call
@@ -212,21 +212,21 @@ WEBGL_APICALL void GL_APIENTRY glDrawElementsInstancedANGLE(GLenum mode, GLsizei
 WEBGL_APICALL void GL_APIENTRY glVertexAttribDivisorANGLE(GLuint index, GLuint divisor);
 #endif /* EMSCRIPTEN_GL_ANGLE_instanced_arrays */
 
-// 20. https://www.khronos.org/registry/webgl/extensions/OES_texture_float_linear/
+// 20. https://registry.khronos.org/webgl/extensions/OES_texture_float_linear/
 #ifndef EMSCRIPTEN_GL_OES_texture_float_linear
 #define EMSCRIPTEN_GL_OES_texture_float_linear 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "OES_texture_float_linear");
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_OES_texture_float_linear */
 
-// 21. https://www.khronos.org/registry/webgl/extensions/OES_texture_half_float_linear/
+// 21. https://registry.khronos.org/webgl/extensions/OES_texture_half_float_linear/
 #ifndef EMSCRIPTEN_GL_OES_texture_half_float_linear
 #define EMSCRIPTEN_GL_OES_texture_half_float_linear 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "OES_texture_half_float_linear");
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_OES_texture_half_float_linear */
 
-// 25. https://www.khronos.org/registry/webgl/extensions/EXT_blend_minmax/
+// 25. https://registry.khronos.org/webgl/extensions/EXT_blend_minmax/
 #ifndef EMSCRIPTEN_GL_EXT_blend_minmax
 #define EMSCRIPTEN_GL_EXT_blend_minmax 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "EXT_blend_minmax");
@@ -235,14 +235,14 @@ WEBGL_APICALL void GL_APIENTRY glVertexAttribDivisorANGLE(GLuint index, GLuint d
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_EXT_blend_minmax */
 
-// 27. https://www.khronos.org/registry/webgl/extensions/EXT_shader_texture_lod/
+// 27. https://registry.khronos.org/webgl/extensions/EXT_shader_texture_lod/
 #ifndef EMSCRIPTEN_GL_EXT_shader_texture_lod
 #define EMSCRIPTEN_GL_EXT_shader_texture_lod 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "EXT_shader_texture_lod");
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_EXT_shader_texture_lod */
 
-// 13. https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_pvrtc/
+// 13. https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_pvrtc/
 #ifndef EMSCRIPTEN_GL_WEBGL_compressed_texture_pvrtc
 #define EMSCRIPTEN_GL_WEBGL_compressed_texture_pvrtc 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_compressed_texture_pvrtc");
@@ -253,7 +253,7 @@ WEBGL_APICALL void GL_APIENTRY glVertexAttribDivisorANGLE(GLuint index, GLuint d
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_WEBGL_compressed_texture_pvrtc */
 
-// 14. https://www.khronos.org/registry/webgl/extensions/EXT_color_buffer_half_float/
+// 14. https://registry.khronos.org/webgl/extensions/EXT_color_buffer_half_float/
 #ifndef EMSCRIPTEN_GL_EXT_color_buffer_half_float
 #define EMSCRIPTEN_GL_EXT_color_buffer_half_float 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_half_float");
@@ -266,7 +266,7 @@ WEBGL_APICALL void GL_APIENTRY glVertexAttribDivisorANGLE(GLuint index, GLuint d
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_EXT_color_buffer_half_float */
 
-// 15. https://www.khronos.org/registry/webgl/extensions/WEBGL_color_buffer_float/
+// 15. https://registry.khronos.org/webgl/extensions/WEBGL_color_buffer_float/
 #ifndef EMSCRIPTEN_GL_WEBGL_color_buffer_float
 #define EMSCRIPTEN_GL_WEBGL_color_buffer_float 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_color_buffer_float");
@@ -276,7 +276,7 @@ WEBGL_APICALL void GL_APIENTRY glVertexAttribDivisorANGLE(GLuint index, GLuint d
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_WEBGL_color_buffer_float */
 
-// 17. https://www.khronos.org/registry/webgl/extensions/EXT_sRGB/
+// 17. https://registry.khronos.org/webgl/extensions/EXT_sRGB/
 #ifndef EMSCRIPTEN_GL_EXT_sRGB
 #define EMSCRIPTEN_GL_EXT_sRGB 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "EXT_sRGB");
@@ -287,7 +287,7 @@ WEBGL_APICALL void GL_APIENTRY glVertexAttribDivisorANGLE(GLuint index, GLuint d
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_EXT_sRGB */
 
-// 24. https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_etc1/
+// 24. https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_etc1/
 #ifndef EMSCRIPTEN_GL_WEBGL_compressed_texture_etc1
 #define EMSCRIPTEN_GL_WEBGL_compressed_texture_etc1 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_compressed_texture_etc1");
@@ -295,7 +295,7 @@ WEBGL_APICALL void GL_APIENTRY glVertexAttribDivisorANGLE(GLuint index, GLuint d
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_WEBGL_compressed_texture_etc1 */
 
-// 26. https://www.khronos.org/registry/webgl/extensions/EXT_disjoint_timer_query/
+// 26. https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query/
 #ifndef EMSCRIPTEN_GL_EXT_disjoint_timer_query
 #define EMSCRIPTEN_GL_EXT_disjoint_timer_query 1
 #define GL_QUERY_COUNTER_BITS_EXT 0x8864
@@ -329,7 +329,7 @@ WEBGL_APICALL void GL_APIENTRY glGetQueryObjecti64vEXT(GLuint id, GLenum pname, 
 WEBGL_APICALL void GL_APIENTRY glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64 * _Nonnull params);
 #endif /* EMSCRIPTEN_GL_EXT_disjoint_timer_query */
 
-// 29. https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_etc/
+// 29. https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_etc/
 #ifndef EMSCRIPTEN_GL_WEBGL_compressed_texture_etc
 #define EMSCRIPTEN_GL_WEBGL_compressed_texture_etc 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_compressed_texture_etc");
@@ -346,7 +346,7 @@ WEBGL_APICALL void GL_APIENTRY glGetQueryObjectui64vEXT(GLuint id, GLenum pname,
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_WEBGL_compressed_texture_etc */
 
-// 30. https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_astc/
+// 30. https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_astc/
 #ifndef EMSCRIPTEN_GL_WEBGL_compressed_texture_astc
 #define EMSCRIPTEN_GL_WEBGL_compressed_texture_astc 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_compressed_texture_astc");
@@ -382,14 +382,14 @@ WEBGL_APICALL void GL_APIENTRY glGetQueryObjectui64vEXT(GLuint id, GLenum pname,
 //WEBGL_APICALL void GL_APIENTRY emscripten_webgl_getSupportedAstcProfiles(GLsizei bufSize, GLsizei * _Nonnull length, GLchar * _Nonnull buf);
 #endif /* EMSCRIPTEN_GL_WEBGL_compressed_texture_astc */
 
-// 31. https://www.khronos.org/registry/webgl/extensions/EXT_color_buffer_float/
+// 31. https://registry.khronos.org/webgl/extensions/EXT_color_buffer_float/
 #ifndef EMSCRIPTEN_GL_EXT_color_buffer_float
 #define EMSCRIPTEN_GL_EXT_color_buffer_float 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_float");
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_EXT_color_buffer_float */
 
-// 32. https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_s3tc_srgb/
+// 32. https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_s3tc_srgb/
 #ifndef EMSCRIPTEN_GL_WEBGL_compressed_texture_s3tc_srgb
 #define EMSCRIPTEN_GL_WEBGL_compressed_texture_s3tc_srgb 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "WEBGL_compressed_texture_s3tc_srgb");
@@ -400,7 +400,7 @@ WEBGL_APICALL void GL_APIENTRY glGetQueryObjectui64vEXT(GLuint id, GLenum pname,
 // <no functions exposed>
 #endif /* EMSCRIPTEN_GL_WEBGL_compressed_texture_s3tc_srgb */
 
-// 37. https://www.khronos.org/registry/webgl/extensions/KHR_parallel_shader_compile/
+// 37. https://registry.khronos.org/webgl/extensions/KHR_parallel_shader_compile/
 #ifndef EMSCRIPTEN_GL_KHR_parallel_shader_compile
 #define EMSCRIPTEN_GL_KHR_parallel_shader_compile 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "KHR_parallel_shader_compile");
@@ -408,7 +408,7 @@ WEBGL_APICALL void GL_APIENTRY glGetQueryObjectui64vEXT(GLuint id, GLenum pname,
 // <no functions exposed>
 #endif
 
-// 40. https://www.khronos.org/registry/webgl/extensions/WEBGL_multi_draw/
+// 40. https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw/
 #ifndef EMSCRIPTEN_GL_WEBGL_multi_draw
 #define EMSCRIPTEN_GL_WEBGL_multi_draw 1
 // To enable: call
@@ -457,7 +457,7 @@ WEBGL_APICALL void GL_APIENTRY glMultiDrawElementsInstancedWEBGL(GLenum mode,
                                                                  GLsizei drawcount);
 #endif /* EMSCRIPTEN_GL_WEBGL_multi_draw */
 
-// 44. https://www.khronos.org/registry/webgl/extensions/EXT_texture_norm16/
+// 44. https://registry.khronos.org/webgl/extensions/EXT_texture_norm16/
 #ifndef EMSCRIPTEN_GL_EXT_texture_norm16
 #define EMSCRIPTEN_GL_EXT_texture_norm16 1
 // To enable: call emscripten_webgl_enable_extension(ctx, "EXT_texture_norm16");

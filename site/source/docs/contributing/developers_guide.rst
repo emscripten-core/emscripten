@@ -27,6 +27,10 @@ installs npm dependencies, bundles the link-time JavaScript tools into
 ``dist/``, creates compiler entry points, and initializes test submodules (see
 :ref:`installing-from-source` for details).
 
+When developing the JavaScript compiler tools (``tools/*.mjs`` and
+``src/*.mjs``), you can set ``EMCC_NO_BUNDLE=1`` in your environment to invoke
+the unbundled scripts directly from ``tools/`` instead of ``dist/``.
+
 If you want to contribute back to Emscripten, it is recommended that you install
 the precise version of the emsdk binaries that are used by Emscripten CI when
 running the test suite:
@@ -175,7 +179,7 @@ Working with C structs and defines
 ==================================
 
 If you change the layout of C structs or modify C defines that are used in
-JavaScript library files you may need to modify ``tools/struct_info.json``.  Any
+JavaScript library files you may need to modify `struct_info.json`_.  Any
 time that file is modified or a struct layout is changed you will need to run
 ``./tools/gen_struct_info.py`` to re-generate the information used by
 JavaScript. Note that you need to run both ``./tools/gen_struct_info.py`` and
@@ -188,3 +192,5 @@ See also
 
 - :ref:`Debugging`
 - :ref:`Building-Projects`
+
+.. _struct_info.json: https://github.com/emscripten-core/emscripten/blob/main/src/struct_info.json

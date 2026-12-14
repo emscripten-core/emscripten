@@ -99,7 +99,8 @@ The following command line flags control how *emrun* spawns the web server:
 - ``--port <number>``: Specify the web server TCP port. The default port is ``6931``.
 - ``--silence_timeout <seconds>``: Specify the *emrun* silence timeout. If the application does not print anything to ``stdout`` or ``stderr`` in this many seconds, the page/browser is assumed to be hung, and *emrun* will quit. This is disabled by default.
 - ``--timeout <seconds>``: Specify the *emrun* timeout. If the whole page run lasts longer than this many seconds, the page/browser is assumed to be hung, and *emrun* will quit. This is disabled by default.
-- ``--hostname <name>``: Specify the web server TCP hostname. The default hostname is ``localhost``.
+- ``--hostname <name>``: Specify the web server TCP hostname. The default hostname is ``127.0.0.1``, which only accepts connections from the local computer.
+- ``--public``: Listen on all network interfaces, so that the web server can be accessed from other computers on the LAN. This is a shorthand for ``--hostname 0.0.0.0``. If both ``--public`` and ``--hostname`` are passed, the last one takes effect. ``--android`` implies ``--public``.
 - ``--timeout_returncode <code>``: Specifies the process return code that *emrun* quits with if a page run timeout occurs. By default this is ``99999``.
 
 
@@ -181,7 +182,7 @@ To run on Android, add the ``--android`` command line flag and use the ``--brows
 
 .. note:: Omitting ``--browser`` (to launch a default Android browser) is not supported.
 
-.. note:: Running on Android will omit the ``--hostname`` option
+.. note:: ``--android`` implies ``--public``: the web server listens on all network interfaces, since the Android device connects to it via the LAN address of the computer. Pass ``--hostname`` to override this. With ``--android_tunnel``, the device connects via ``localhost`` instead, and the default hostname ``127.0.0.1`` is used.
 
 The following browser aliases have been tested and shown to work: ``firefox, firefox_beta, firefox_aurora, firefox_nightly, chrome, chrome_beta, opera``.
 

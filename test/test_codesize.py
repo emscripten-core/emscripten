@@ -19,7 +19,7 @@ from common import (
 )
 from decorators import parameterized, requires_pthreads
 
-from tools import building, diagnostics, shared, utils
+from tools import building, diagnostics, shared
 from tools.maint import sync_deps
 
 
@@ -27,16 +27,19 @@ def get_llvm_revision():
   proc = shared.check_call([shared.CLANG_CC, '--target=wasm32', '--version'], stdout=shared.PIPE)
   m = re.search(r'\(\S+\s+([0-9a-f]{7,40})\)', proc.stdout)
   if not m:
-    utils.exit_with_error(f'unable to parse llvm revision from clang version: {proc.stdout}')
+    diagnostics.warn(f'unable to parse llvm revision from clang version: {proc.stdout}')
+    return
   return m.group(1)
 
 
 def get_binaryen_revision():
   bindir = building.get_binaryen_bin()
   version = building.get_binaryen_version(bindir)
-  m = re.search(r'\(version_\d+-\d+-g([0-9a-f]+)\)', version)
+  # The tag may carry a suffix, e.g. `version_134.a` or `version_120_b`, or contain hyphens.
+  m = re.search(r'\(version_[^)]+?-\d+-g([0-9a-f]+)\)', version)
   if not m:
-    utils.exit_with_error(f'unable to parse binaryen revision from wasm-opt version: {version}')
+    diagnostics.warn(f'unable to parse binaryen revision from wasm-opt version: {version}')
+    return None
   return m.group(1)
 
 
@@ -60,19 +63,23 @@ class codesize(RunnerCore):
     # when using the parallel test runner).
     if not codesize.checked_versions:
       codesize.checked_versions = True
-      revisions = sync_deps.get_deps_revisions()
+      try:
+        revisions = sync_deps.get_deps_revisions()
+      except OSError as e:
+        diagnostics.warn(f'Unable to fetch the expected LLVM and Binaryen versions: {e}')
+        return
       expected_llvm = revisions['llvm_project_revision']
       expected_binaryen = revisions['binaryen_revision']
 
       doc_url = 'https://emscripten.org/docs/contributing/developers_guide.html#setting-up'
       actual_llvm = get_llvm_revision()
-      if not expected_llvm.startswith(actual_llvm):
+      if actual_llvm and not expected_llvm.startswith(actual_llvm):
         diagnostics.warn('Running codesize tests requires a specific LLVM version. '
                          f'The current revision ({actual_llvm}) does not match test/emsdk_version.txt ({expected_llvm})\n'
                          f'See {doc_url} for how to get the correct versions installed.')
 
       actual_binaryen = get_binaryen_revision()
-      if not expected_binaryen.startswith(actual_binaryen):
+      if actual_binaryen and not expected_binaryen.startswith(actual_binaryen):
         diagnostics.warn('Running codesize tests requires a specific Binaryen version. '
                          f'The current revision ({actual_binaryen}) does not match test/emsdk_version.txt ({expected_binaryen})\n'
                          f'See {doc_url} for how to get the correct versions installed.')
@@ -90,6 +97,7 @@ class codesize(RunnerCore):
     'hello_webgl2_wasm2js': ('hello_webgl2', True),
     'math': ('math', False),
     'hello_wasm_worker': ('hello_wasm_worker', False, True),
+    'wasm_workers': ('wasm_workers', False, True),
     'hello_embind_val': ('embind_val', False),
     'hello_embind': ('embind_hello', False),
   })
@@ -132,6 +140,7 @@ class codesize(RunnerCore):
     hello_webgl2_sources = hello_webgl_sources + ['-sMAX_WEBGL_VERSION=2']
     hello_webgl2_wasm_singlefile_sources = hello_webgl2_sources + ['-sSINGLE_FILE']
     hello_wasm_worker_sources = [test_file('wasm_worker/wasm_worker_code_size.c'), '-sWASM_WORKERS', '-sENVIRONMENT=web']
+    wasm_workers_sources = [test_file('codesize/wasm_workers.c'), '-sWASM_WORKERS']
     audio_worklet_sources = [test_file('webaudio/audioworklet.c'), '-sWASM_WORKERS', '-sAUDIO_WORKLET', '-sENVIRONMENT=web', '-sTEXTDECODER=1']
     embind_hello_sources = [test_file('codesize/embind_hello_world.cpp'), '-lembind']
     embind_val_sources = [test_file('codesize/embind_val_hello_world.cpp'), '-lembind']
@@ -144,6 +153,7 @@ class codesize(RunnerCore):
       'hello_webgl2': hello_webgl2_sources,
       'hello_webgl2_wasm_singlefile': hello_webgl2_wasm_singlefile_sources,
       'hello_wasm_worker': hello_wasm_worker_sources,
+      'wasm_workers': wasm_workers_sources,
       'audio_worklet': audio_worklet_sources,
       'embind_val': embind_val_sources,
       'embind_hello': embind_hello_sources,

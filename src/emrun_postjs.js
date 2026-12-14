@@ -38,11 +38,20 @@ if (globalThis.window && globalThis.document && (typeof ENVIRONMENT_IS_PTHREAD =
         window.close();
       } catch(e) {}
     };
-    const post = (url, msg) => {
+    // Posts a message to emrun. A request that fails at the network level
+    // (status 0) never reached emrun, so it is re-sent instead of being treated
+    // as done. Otherwise exit() could be reported to emrun while file dumps or
+    // output are still lost, and emrun would shut down before receiving them.
+    const EMRUN_POST_MAX_RETRIES = 5;
+    const post = (url, msg, retry = 0) => {
       const http = new XMLHttpRequest();
-      ++emrun_num_post_messages_in_flight;
+      if (retry == 0) ++emrun_num_post_messages_in_flight;
       http.onreadystatechange = () => {
         if (http.readyState == 4 /*DONE*/) {
+          if (http.status == 0 && retry < EMRUN_POST_MAX_RETRIES) {
+            setTimeout(() => post(url, msg, retry + 1), 50 * (retry + 1));
+            return;
+          }
           if (--emrun_num_post_messages_in_flight == 0 && emrun_should_close_itself) {
             postExit('^exit^'+EXITSTATUS);
           }
@@ -51,10 +60,10 @@ if (globalThis.window && globalThis.document && (typeof ENVIRONMENT_IS_PTHREAD =
       http.open("POST", url, true);
       http.send(msg);
     };
-    // If the address contains localhost, or we are running the page from port
-    // 6931, we can assume we're running the test runner and should post stdout
-    // logs.
-    if (document.URL.search("localhost") != -1 || document.URL.search(":6931/") != -1) {
+    // If the address contains localhost or 127.0.0.1, or we are running the
+    // page from port 6931, we can assume we're running the test runner and
+    // should post stdout logs.
+    if (document.URL.includes('localhost') || document.URL.includes('127.0.0.1') || document.URL.includes(':6931/')) {
       let emrun_http_sequence_number = 1;
       const prevPrint = out;
       const prevErr = err;

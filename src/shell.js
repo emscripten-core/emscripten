@@ -53,7 +53,7 @@ if (ENVIRONMENT_IS_AUDIO_WORKLET) ENVIRONMENT_IS_WASM_WORKER = true;
 #endif
 
 // Determine the runtime environment we are in. You can customize this by
-// setting the ENVIRONMENT setting at compile time (see settings.js).
+// setting the ENVIRONMENT setting at compile time.
 
 #if ENVIRONMENT.length == 1 && !ASSERTIONS
 const ENVIRONMENT_IS_WEB = {{{ ENVIRONMENT[0] === 'web' }}};
@@ -222,13 +222,6 @@ if (ENVIRONMENT_IS_NODE) {
     throw toThrow;
   };
 
-#if WASM == 2
-  // If target shell does not support Wasm, load the JS version of the code.
-  if (!globalThis.WebAssembly) {
-    eval(fs.readFileSync(locateFile('{{{ TARGET_BASENAME }}}.wasm.js'))+'');
-  }
-#endif
-
 } else
 #endif // ENVIRONMENT_MAY_BE_NODE
 #if ENVIRONMENT_MAY_BE_SHELL || ASSERTIONS
@@ -282,13 +275,6 @@ if (ENVIRONMENT_IS_SHELL) {
     console.log ??= /** @type{!function(this:Console, ...*): undefined} */ (print);
     console.warn ??= console.error ??= /** @type{!function(this:Console, ...*): undefined} */ (globalThis.printErr ?? print);
   }
-
-#if WASM == 2
-  // If target shell does not support Wasm, load the JS version of the code.
-  if (!globalThis.WebAssembly) {
-    eval(read(locateFile('{{{ TARGET_BASENAME }}}.wasm.js'))+'');
-  }
-#endif
 #endif // ENVIRONMENT_MAY_BE_SHELL
 
 } else

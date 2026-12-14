@@ -17,12 +17,8 @@ sys.path.insert(0, __rootdir__)
 
 from tools import config, shared, utils
 from tools.toolchain_profiler import ToolchainProfiler
-from tools.utils import path_from_root
 
 temp_files = shared.get_temp_files()
-
-
-ACORN_OPTIMIZER = path_from_root('dist/acorn-optimizer.mjs')
 
 NUM_CHUNKS_PER_CORE = 3
 MIN_CHUNK_SIZE = int(os.environ.get('EMCC_JSOPT_MIN_CHUNK_SIZE') or 512 * 1024) # configuring this is just for debugging purposes
@@ -42,7 +38,7 @@ def get_acorn_cmd():
     # Use an 8Mb stack (rather than the ~1Mb default) when running the
     # js optimizer since larger inputs can cause terser to use a lot of stack.
     node.append('--stack-size=8192')
-  return [*node, ACORN_OPTIMIZER]
+  return [*node, shared.js_tool_path('acorn-optimizer.mjs')]
 
 
 def split_funcs(js):

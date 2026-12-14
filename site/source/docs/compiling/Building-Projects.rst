@@ -50,26 +50,7 @@ To build with Emscripten, you would instead use the following commands:
 CMake-based projects
 --------------------
 
-Consider the case where you normally build a **CMake**-based project with the following commands:
-
-.. code-block:: bash
-
-  cmake -B build
-  cmake --build build
-
-To build with Emscripten, use *emcmake* to configure CMake to use the Emscripten toolchain file:
-
-.. code-block:: bash
-
-  # Run emcmake with the normal cmake command as an argument.
-  emcmake cmake -B build
-
-  # Build the project using cmake --build (or make).
-  cmake --build build
-
-.. note::
-
-  *emcmake* automatically passes the Emscripten CMake toolchain file (``-DCMAKE_TOOLCHAIN_FILE=.../Emscripten.cmake``) to CMake.
+For using CMake to build projects with Emscripten, see the section :ref:`CMake-support`.
 
 
 Other build systems
@@ -244,6 +225,8 @@ For example, consider the case where a project "project" uses a library "libstuf
   # Link the library and code together.
   emcc project.o libstuff.a -o final.html
 
+
+.. _building-projects-ports:
 
 Emscripten Ports
 ================

@@ -157,10 +157,12 @@ function initRuntime(wasmExports) {
 var instantiatePromise;
 #endif
 
-#if SINGLE_FILE && SINGLE_FILE_BINARY_ENCODE && !WASM2JS
+#if SINGLE_FILE && !WASM2JS
+#if SINGLE_FILE_BINARY_ENCODE
 Module['wasm'] = binaryDecode("<<< WASM_BINARY_DATA >>>", "<<< WASM_BINARY_SIZE >>>");
-#elif SINGLE_FILE && WASM == 1 && !WASM2JS
+#else
 Module['wasm'] = base64Decode('<<< WASM_BINARY_DATA >>>');
+#endif
 #endif
 
 #if LibraryManager.has('libexports.js')
@@ -169,9 +171,9 @@ Module['wasm'] = base64Decode('<<< WASM_BINARY_DATA >>>');
 var wasmExports;
 #endif
 
-#if PTHREADS || WASM_WORKERS
 var wasmModule;
 
+#if PTHREADS || WASM_WORKERS
 function loadModule() {
   assignWasmImports();
 #endif
@@ -261,14 +263,15 @@ WebAssembly.instantiate(Module['wasm'], imports).then(/** @suppress {missingProp
   // In main thread, Module['wasm'] is either a typed array or a fetch stream.
   // In that case, 'output.instance' is the WebAssembly.Instance.
   wasmExports = (output.instance || output).exports;
-  // Stash the Wasm module for future worker creation.
   wasmModule = output.module || Module['wasm'];
 #elif MINIMAL_RUNTIME_STREAMING_WASM_COMPILATION
   // In MINIMAL_RUNTIME_STREAMING_WASM_COMPILATION mode, Module['wasm'] is the
   // compiled module so we just get the instance back.
   wasmExports = output.exports;
+  wasmModule = Module['wasm'];
 #else
   wasmExports = output.instance.exports;
+  wasmModule = output.module;
 #endif
 
 #if ASYNCIFY
@@ -315,28 +318,7 @@ null;
 
   return {{{ waitOnStartupPromisesAndEmitReady(); }}}
 
-}
-
-#if WASM == 2
-, (error) => {
-#if ASSERTIONS
-  console.error(error);
-#endif
-
-#if ENVIRONMENT_MAY_BE_NODE || ENVIRONMENT_MAY_BE_SHELL
-  if (globalThis.location) {
-#endif
-    // WebAssembly compilation failed, try running the JS fallback instead.
-    var search = location.search;
-    if (!search.includes('_rwasm=0')) {
-      location.href += (search ? search + '&' : '?') + '_rwasm=0';
-    }
-#if ENVIRONMENT_MAY_BE_NODE || ENVIRONMENT_MAY_BE_SHELL
-  }
-#endif
-}
-#endif // WASM == 2
-);
+});
 
 #if PTHREADS || WASM_WORKERS
 }
@@ -347,4 +329,8 @@ null;
 
 #if MODULARIZE
 await instantiatePromise;
+#endif
+
+#if AUDIO_WORKLET && ASSERTIONS
+#include "audio_worklet_evaluated.js"
 #endif

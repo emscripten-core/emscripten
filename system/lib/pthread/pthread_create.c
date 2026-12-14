@@ -32,6 +32,7 @@
 
 static void dummy_0() {}
 weak_alias(dummy_0, __pthread_tsd_run_dtors);
+weak_alias(dummy_0, _emscripten_proxying_cancel_active_ctxs);
 weak_alias(dummy_0, __do_orphaned_stdio_locks);
 weak_alias(dummy_0, __dl_thread_cleanup);
 
@@ -158,6 +159,9 @@ int __pthread_create(pthread_t* restrict res,
   // Allocate all the data for the new thread and zero-initialize all parts
   // except for the stack.
   unsigned char* block = emscripten_builtin_malloc(size);
+  if (!block) {
+    return EAGAIN;
+  }
   memset(block, 0, zero_size);
 
   uintptr_t offset = (uintptr_t)block;
@@ -213,11 +217,11 @@ int __pthread_create(pthread_t* restrict res,
   // Check that we didn't use more data than we allocated.
   assert(offset <= (uintptr_t)block + size);
 
+  _emscripten_thread_mailbox_init(new);
+
 #ifndef NDEBUG
   _emscripten_thread_profiler_init(new);
 #endif
-
-  _emscripten_thread_mailbox_init(new);
 
   struct pthread *self = __pthread_self();
   dbg("start __pthread_create: new=%p new_end=%p stack=%p->%p "
@@ -322,6 +326,13 @@ void _emscripten_thread_exit(void* result) {
 
   // Call into the musl function that runs destructors of all thread-specific data.
   __pthread_tsd_run_dtors();
+
+  // Cancel any remaining active proxying contexts after TSD destructors (which
+  // include C++ `thread_local` destructors) so destructors can still call
+  // `emscripten_proxy_finish` without use-after-free. Note the tradeoff: if a
+  // destructor blocks on another thread that is itself waiting on an unfinished
+  // context from this thread, it will deadlock.
+  _emscripten_proxying_cancel_active_ctxs();
 
   // If this is the main runtime thread, don't proceed with
   // termination of the thread, but prepare for exit to call

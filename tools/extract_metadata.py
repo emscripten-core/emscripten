@@ -5,6 +5,7 @@
 
 import logging
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from . import webassembly
 from .settings import settings
@@ -244,6 +245,26 @@ def get_main_reads_params(module, export_map):
   return True
 
 
+def is_empty_function(module, function):
+  module.seek(function.offset)
+  skip_function_header(module)
+  end = function.offset + function.size
+  while module.tell() != end:
+    if module.read_byte() not in {OpCode.NOP, OpCode.END}:
+      return False
+  return True
+
+
+def has_empty_ctors(module, export_map):
+  # The linker generates the `__wasm_call_ctors` function even when there are
+  # no static constructors for it to call, because we ask for it to be
+  # exported.
+  ctors = export_map.get('__wasm_call_ctors')
+  if not ctors or ctors.kind != webassembly.ExternType.FUNC:
+    return False
+  return is_empty_function(module, module.get_function(ctors.index))
+
+
 def get_function_exports(module):
   rtn = {}
   for e in module.get_exports():
@@ -297,18 +318,62 @@ def get_string_at(module, address):
   return data_to_string(data[offset:str_end])
 
 
+class EmbindInvoker(NamedTuple):
+  is_method: bool
+  returns: bool
+  is_async: bool
+  arg_count: int
+
+
+class EmvalInvoker(NamedTuple):
+  kind: str
+  returns: bool
+  arg_count: int
+
+
+def parse_em_embind(module, export_map):
+  # Parse descriptors from the `em_embind` Wasm section:
+  # - `v<kind><returns><arg_count>`: emval invokers (from val.h).
+  # - `<is_method><returns><is_async><arg_count>`: embind invokers (from bind.h).
+  def parse_bool(c, desc):
+    assert c in {'t', 'f'}, f'unexpected em_embind flag in descriptor: {desc}'
+    return c == 't'
+
+  embind_invokers = set()
+  emval_invokers = set()
+  for desc in get_section_strings(module, export_map, 'em_embind').values():
+    if not desc:
+      continue
+    if desc.startswith('v'):
+      emval_invokers.add(EmvalInvoker(
+        kind=desc[1],
+        returns=parse_bool(desc[2], desc),
+        arg_count=int(desc[3:]),
+      ))
+    else:
+      embind_invokers.add(EmbindInvoker(
+        is_method=parse_bool(desc[0], desc),
+        returns=parse_bool(desc[1], desc),
+        is_async=parse_bool(desc[2], desc),
+        arg_count=int(desc[3:]),
+      ))
+  return embind_invokers, emval_invokers
+
+
 @dataclass(init=False)
 class Metadata:
   imports: list[str]
   export: list[str]
   em_asm_consts: dict[int, str]
   js_deps: list[str]
-  embind_invokers: set[str]
+  embind_invokers: set[EmbindInvoker]
+  emval_invokers: set[EmvalInvoker]
   em_js_funcs: dict[str, str]
   em_js_func_types: dict[str, webassembly.FuncType]
   features: list[str]
   invoke_funcs: list[str]
   main_reads_params: bool
+  empty_ctors: bool
   function_exports: dict[str, webassembly.FuncType]
   other_exports: list[webassembly.Export]
   all_exports: list[str]
@@ -343,10 +408,11 @@ def extract_metadata(filename):
     metadata.all_exports = [e.name.removeprefix('__em_js__') for e in exports]
     metadata.em_asm_consts = get_section_strings(module, export_map, 'em_asm')
     metadata.js_deps = [d for d in get_section_strings(module, export_map, 'em_lib_deps').values() if d]
-    metadata.embind_invokers = {d for d in get_section_strings(module, export_map, 'em_embind').values() if d}
+    metadata.embind_invokers, metadata.emval_invokers = parse_em_embind(module, export_map)
     metadata.em_js_funcs = em_js_funcs
     metadata.features = features
     metadata.main_reads_params = get_main_reads_params(module, export_map)
+    metadata.empty_ctors = has_empty_ctors(module, export_map)
     if '__rodata_start' in export_map and '__rodata_end' in export_map:
       metadata.rodata_start = get_addr_from_export(module, export_map['__rodata_start'])
       metadata.rodata_end = get_addr_from_export(module, export_map['__rodata_end'])

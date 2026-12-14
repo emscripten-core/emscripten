@@ -115,6 +115,17 @@ var NodeSockFSLibrary = {
       var proto = nodeSockHelpers.getDgram().Socket.prototype;
       return nodeSockHelpers.dgramSync ??= !!(proto.bindSync && proto.connectSync);
     },
+    // SO_REUSEPORT is only implemented on some platforms. On Windows and macOS,
+    // passing it would fail the bind, for both TCP and UDP sockets.
+    reusePort(o) {
+      return !!o.reusePort && !['darwin', 'win32'].includes(process.platform);
+    },
+    udpReuse(o) {
+      // libuv's REUSEADDR sets SO_REUSEPORT on BSD/macOS.
+      var reusePort = nodeSockHelpers.reusePort(o);
+      var reuseAddr = !!o.reuseAddr || (!!o.reusePort && !reusePort);
+      return { reuseAddr, reusePort };
+    },
     // Queue a received datagram and signal readiness. Shared by both backends.
     udpDeliver(sock, address, port, data) {
       // A connected datagram socket (sock.daddr set) must only see datagrams
@@ -162,7 +173,7 @@ var NodeSockFSLibrary = {
         // ipv6Only/reusePort are bind-time options, applied here from the cache.
         try {
           var bh = new (nodeSockHelpers.getNet().BoundSocket)({
-            host: addr, port, ipv6Only: o.ipv6Only, reusePort: o.reusePort,
+            host: addr, port, ipv6Only: o.ipv6Only, reusePort: nodeSockHelpers.reusePort(o),
           });
         }
         catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }
@@ -216,6 +227,16 @@ var NodeSockFSLibrary = {
       }
       return nodeSockHelpers.pipeModule;
     },
+    // The name node knows an AF_UNIX pathname by. On a Windows host node
+    // implements local sockets with named pipes, which exist only under
+    // \\?\pipe\ (binding any other path fails with EACCES), so the absolute
+    // form of the path is used as a name in that namespace.
+#if NODERAWFS
+    pipePath(path) {
+      if (process.platform !== 'win32' || /^\\\\[?.]\\pipe\\/i.test(path)) return path;
+      return '\\\\?\\pipe\\' + nodePath.resolve(path);
+    },
+#endif
     // Synchronously bind an AF_UNIX stream socket to a filesystem path,
     // reserving the entry (EADDRINUSE if already in use) exactly when POSIX
     // bind() would, and record the path. sock.bound is the resulting bound
@@ -223,11 +244,12 @@ var NodeSockFSLibrary = {
     // listen() (server.listen). node reports no name back for a pipe, so the
     // path we store here is authoritative for getsockname().
     bindPipe(sock, path) {
+      var name = nodeSockHelpers.pipePath(path);
       if (nodeSockHelpers.useBoundPipe()) {
         // The constructor binds synchronously and throws a conflict
         // (EADDRINUSE etc.) right here, matching POSIX bind().
         try {
-          var bh = new (nodeSockHelpers.getNet().BoundSocket)({ path });
+          var bh = new (nodeSockHelpers.getNet().BoundSocket)({ path: name });
         }
         catch (e) { throw new FS.ErrnoError(nodeSockHelpers.nodeErrToErrno(e)); }
         sock.bound = bh;
@@ -236,7 +258,7 @@ var NodeSockFSLibrary = {
       }
       var pipe = nodeSockHelpers.getPipe();
       var handle = new pipe.Pipe(pipe.constants.SERVER);
-      var code = handle.bind(path);
+      var code = handle.bind(name);
       if (code) {
         try { handle.close(); } catch (e) {}
         throw new FS.ErrnoError(nodeSockHelpers.codeToErrno(code));
@@ -277,10 +299,11 @@ var NodeSockFSLibrary = {
         var o = sock.opts ?? {};
         var v6 = sock.family === AF_INET6;
         // The bind-time flags are constructor options here, applied by bindSync.
+        var reuse = nodeSockHelpers.udpReuse(o);
         var socket = nodeSockHelpers.getDgram().createSocket({
           type: v6 ? 'udp6' : 'udp4',
-          reuseAddr: !!o.reuseAddr,
-          reusePort: !!o.reusePort,
+          reuseAddr: reuse.reuseAddr,
+          reusePort: reuse.reusePort,
           ipv6Only: v6 && !!o.ipv6Only,
         });
         socket.on('message', (msg, rinfo) => {
@@ -392,6 +415,9 @@ var NodeSockFSLibrary = {
       // Once bound the kernel decides, and the map just follows it.
       if (sock.udpBound) {
         var err = nodeSockHelpers.udpMembership(sock, group, iface, add);
+        // Windows refuses a join the socket already holds with EINVAL, where
+        // POSIX says EADDRINUSE.
+        if (err === EINVAL && add && m.has(key)) err = EADDRINUSE;
         if (err) return err;
       } else if (add ? m.has(key) : !m.has(key)) {
         return add ? EADDRINUSE : EADDRNOTAVAIL;
@@ -559,7 +585,18 @@ var NodeSockFSLibrary = {
         } catch (e) {}
         sock.udp = null;
       }
-      if (sock.server) { sock.server.close(); sock.server = null; }
+      if (sock.server) {
+        sock.server.close();
+        sock.server = null;
+        // node already accepted these, so server.close() leaves them open; the
+        // kernel resets whatever is still in a closing listener's accept queue.
+        for (var queued of sock.pending) {
+          // A pipe cannot be reset, so an AF_UNIX peer sees EOF instead.
+          if (sock.family !== AF_UNIX) queued.connection.resetAndDestroy?.();
+          FS.close(queued.stream);
+        }
+        sock.pending = [];
+      }
       if (sock.connection) {
         var conn = sock.connection;
         var linger = sock.opts?.linger;
@@ -624,7 +661,8 @@ var NodeSockFSLibrary = {
         } else {
           var o = sock.opts ?? {};
           var uc = nodeSockHelpers.udpWrap.constants;
-          var flags = (o.reuseAddr ? uc.UV_UDP_REUSEADDR : 0) | (o.reusePort ? uc.UV_UDP_REUSEPORT : 0);
+          var reuse = nodeSockHelpers.udpReuse(o);
+          var flags = (reuse.reuseAddr ? uc.UV_UDP_REUSEADDR : 0) | (reuse.reusePort ? uc.UV_UDP_REUSEPORT : 0);
           var ucode = addr.includes(':')
             ? udp.bind6(addr, port, flags | (o.ipv6Only ? uc.UV_UDP_IPV6ONLY : 0))
             : udp.bind(addr, port, flags);
@@ -666,7 +704,7 @@ var NodeSockFSLibrary = {
         // ECONNREFUSED, both through wireConnection's 'error' handler and the
         // same SO_ERROR/poll seam as TCP.
         nodeSockHelpers.wireConnection(sock, uconn);
-        uconn.connect({ path: addr });
+        uconn.connect({ path: nodeSockHelpers.pipePath(addr) });
         nodeSockHelpers.connectInProgress(sock);
         return;
       }
@@ -778,7 +816,18 @@ var NodeSockFSLibrary = {
       });
       // listen on the already-bound handle: accept would-blocks until a
       // connection arrives, surfaced through poll/accept.
-      server.listen(sock.bound, backlog || 511);
+      if (isUnix && !nodeSockHelpers.useBoundPipe()) {
+        // server.listen() takes over a raw pipe_wrap handle through its fd,
+        // wrapping it in a second Pipe and leaving the original handle
+        // unclosed (and a Windows named pipe has no fd at all). Hand the
+        // server the bound handle directly and start listening the way
+        // server.listen() itself does, which is also how it adopts a tcp_wrap
+        // handle as-is.
+        server._handle = sock.bound;
+        server._listen2(null, -1, -1, backlog || 511);
+      } else {
+        server.listen(sock.bound, backlog || 511);
+      }
     },
     accept(listensock) {
       if (!listensock.server) throw new FS.ErrnoError(EINVAL);

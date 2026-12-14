@@ -71,7 +71,7 @@ Emscripten tools and dependencies
   JavaScript
     `JavaScript <http://en.wikipedia.org/wiki/JavaScript>`_ (`ECMAScript <http://en.wikipedia.org/wiki/ECMAScript>`_) is a programming language that is primarily used as part of a web browser, providing programmatic access to objects within a host environment. With :term:`node.js`, it is also being used in server-side network programming.
 
-    The `asm.js <http://asmjs.org/faq.html>`_ subset of JavaScript is Emscripten's target output language.
+    The `asm.js`_ subset of JavaScript is Emscripten's target output language.
 
   Closure Compiler
     The closure compiler is used to minify Emscripten-generated code at higher optimisations.
@@ -129,3 +129,5 @@ Site / Sphinx
 
   reStructured text
     Markup language used to define content on this site. See the `reStructured text primer <http://sphinx-doc.org/rest.html>`_.
+
+.. _asm.js: https://en.wikipedia.org/wiki/Asm.js

@@ -20,6 +20,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +45,19 @@ def get_emsdk_version(emsdk_version_file=None):
   return utils.read_file(emsdk_version_file).strip()
 
 
+def fetch_url(url, attempts=3):
+  for attempt in range(attempts):
+    try:
+      with urllib.request.urlopen(url, timeout=30) as response:
+        return response.read()
+    except OSError as e:
+      # Retry server and network errors, which are often transient, but not
+      # client errors such as a missing file.
+      if attempt == attempts - 1 or (isinstance(e, urllib.error.HTTPError) and e.code < 500):
+        raise
+      time.sleep(2 ** attempt)
+
+
 def is_tagged_release(emsdk_hash):
   url = (
       'https://chromium.googlesource.com/emscripten-releases/+/'
@@ -50,8 +65,7 @@ def is_tagged_release(emsdk_hash):
   )
   if VERBOSE:
     print(f'Fetching commit info from {url}...')
-  with urllib.request.urlopen(url) as response:
-    data = response.read().decode('utf-8')
+  data = fetch_url(url).decode('utf-8')
   if data.startswith(")]}'"):
     data = data[4:]
   info = json.loads(data)
@@ -71,8 +85,8 @@ def fetch_deps(emsdk_hash):
   )
   if VERBOSE:
     print(f'Fetching {deps_file} file from {url}...')
-  with urllib.request.urlopen(url) as response:
-    return base64.b64decode(response.read()).decode('utf-8')
+  response = fetch_url(url)
+  return base64.b64decode(response).decode('utf-8')
 
 
 def parse_deps(content):

@@ -102,39 +102,32 @@ def align_memory(addr):
 
 
 def process_embind_metadata(metadata):
-  if not metadata.embind_invokers:
-    return
+  def tf(val):
+    return 't' if val else 'f'
 
-  # Parse descriptors from the `em_embind` Wasm section:
-  # - `v<kind><returns><arg_count>`: emval invokers (from val.h), mapped 1-to-1.
-  # - `<is_method><returns><is_async><arg_count>`: embind invokers (from bind.h),
-  #   expanded with cleanup modes (`n`: none, `s`: stack frame, `d`: destructor
-  #   stack) since runtime type registration isn't known at compile time.
-  imports_set = set(metadata.imports)
-  has_value_types = bool(imports_set & {
-    '_embind_register_value_object',
-    '_embind_register_value_array',
-  })
-  has_smart_ptr = '_embind_register_smart_ptr' in imports_set
-  expanded_invokers = set()
-  emval_invokers = set()
-  for desc in metadata.embind_invokers:
-    if desc.startswith('v'):
-      kind = desc[1]
-      returns = desc[2]
-      arg_count = int(desc[3:])
-      emval_invokers.add(f'{kind}{returns}{arg_count}')
-      continue
-    prefix = desc[:3]
-    is_method, _returns, is_async = prefix
-    arg_count = int(desc[3:])
-    expanded_invokers.add(f'{prefix}n{arg_count}')
-    if has_value_types and arg_count > 0 and is_async == 'f' and settings.ASYNCIFY != 1:
-      expanded_invokers.add(f'{prefix}s{arg_count}')
-    if (has_value_types and arg_count > 0) or (has_smart_ptr and (arg_count > 0 or is_method == 't')):
-      expanded_invokers.add(f'{prefix}d{arg_count}')
-  settings.EMBIND_INVOKERS = sorted(expanded_invokers)
-  settings.EMVAL_INVOKERS = sorted(emval_invokers)
+  if metadata.embind_invokers:
+    # Expand embind invokers from the `em_embind` section with cleanup modes
+    # (`n`: none, `s`: stack frame, `d`: destructor stack) since runtime type
+    # registration isn't known at compile time.
+    imports_set = set(metadata.imports)
+    has_value_types = bool(imports_set & {
+      '_embind_register_value_object',
+      '_embind_register_value_array',
+    })
+    has_smart_ptr = '_embind_register_smart_ptr' in imports_set
+    expanded_invokers = set()
+    for inv in metadata.embind_invokers:
+      prefix = f'{tf(inv.is_method)}{tf(inv.returns)}{tf(inv.is_async)}'
+      expanded_invokers.add(f'{prefix}n{inv.arg_count}')
+      if has_value_types and inv.arg_count > 0 and not inv.is_async and settings.ASYNCIFY != 1:
+        expanded_invokers.add(f'{prefix}s{inv.arg_count}')
+      if (has_value_types and inv.arg_count > 0) or (has_smart_ptr and (inv.arg_count > 0 or inv.is_method)):
+        expanded_invokers.add(f'{prefix}d{inv.arg_count}')
+    settings.EMBIND_INVOKERS = sorted(expanded_invokers)
+  if metadata.emval_invokers:
+    settings.EMVAL_INVOKERS = sorted(
+      f'{inv.kind}{tf(inv.returns)}{inv.arg_count}' for inv in metadata.emval_invokers
+    )
 
 
 def update_settings_glue(wasm_file, metadata, base_metadata):
@@ -155,6 +148,12 @@ def update_settings_glue(wasm_file, metadata, base_metadata):
     settings.WASM_EXPORTS = base_metadata.all_exports
   else:
     settings.WASM_EXPORTS = metadata.all_exports
+  if metadata.empty_ctors and not settings.EVAL_CTORS:
+    # There are no static constructors to run, so there is no point in calling
+    # `__wasm_call_ctors` from JS.  Unless the user asked for it to be exported,
+    # act as if it was not exported at all.
+    if asmjs_mangle(building.WASM_CALL_CTORS) not in building.user_requested_exports:
+      settings.WASM_EXPORTS.remove(building.WASM_CALL_CTORS)
   settings.RODATA_START = metadata.rodata_start
   settings.RODATA_END = metadata.rodata_end
   settings.HAVE_EM_ASM = bool(settings.MAIN_MODULE or len(metadata.em_asm_consts) != 0)
@@ -262,7 +261,7 @@ def compile_javascript(symbols_only=False):
   args = ['-']
   if symbols_only:
     args += ['--symbols-only']
-  return shared.run_js_tool(path_from_root('dist/compiler.mjs'),
+  return shared.run_js_tool(shared.js_tool_path('compiler.mjs'),
                             args, input=settings_json, stdout=subprocess.PIPE)
 
 
@@ -511,6 +510,9 @@ def emscript(in_wasm, out_wasm, outfile_js, js_syms, finalize=True, base_metadat
   else:
     function_exports = metadata.function_exports
     other_exports = metadata.other_exports
+
+  if building.WASM_CALL_CTORS not in settings.WASM_EXPORTS:
+    function_exports.pop(building.WASM_CALL_CTORS, None)
 
   other_exports = [e for e in other_exports if not shared.is_internal_global(e[0].name)]
 

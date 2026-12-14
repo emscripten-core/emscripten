@@ -33,14 +33,12 @@ from . import (
 )
 from .cmdline import OFormat, options
 from .minimal_runtime_shell import generate_minimal_runtime_html
-from .settings import (
+from .settings import default_setting, settings, user_settings
+from .settings_metadata import (
   DEPRECATED_SETTINGS,
   EXPERIMENTAL_SETTINGS,
   INCOMPATIBLE_SETTINGS,
   JS_ONLY_SETTINGS,
-  default_setting,
-  settings,
-  user_settings,
 )
 from .shared import DEBUG, DYLIB_EXTENSIONS, do_replace, get_emscripten_temp_dir, in_temp
 from .toolchain_profiler import ToolchainProfiler
@@ -313,6 +311,8 @@ def get_binaryen_passes():
     # the rewritten table entries with matching types. It must also run
     # before asyncify so the byn$fpcast-emu thunks get instrumented.
     passes += ['--fpcast-emu']
+    if settings.MAIN_MODULE or settings.SIDE_MODULE:
+      passes += ['--pass-arg=fpcast-emu-export-thunks']
   if optimizing:
     # wasm-emscripten-finalize will strip the features section for us
     # automatically, but if we did not modify the wasm then we didn't run it,
@@ -873,10 +873,9 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
     options.post_js.append(utils.path_from_root('src/emrun_postjs.js'))
     if settings.MINIMAL_RUNTIME:
       exit_with_error('--emrun is not compatible with MINIMAL_RUNTIME')
-    # emrun mode waits on program exit
-    if user_settings.get('EXIT_RUNTIME') == '0':
-      exit_with_error('--emrun is not compatible with EXIT_RUNTIME=0')
-    settings.EXIT_RUNTIME = 1
+    # emrun mode waits on program exit, unless the user explicitly disabled
+    # EXIT_RUNTIME. In that case the page does not report an exit code to emrun.
+    default_setting('EXIT_RUNTIME', 1)
     # emrun_postjs.js needs this library function.
     settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE += ['$addOnExit']
 
@@ -1041,15 +1040,16 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
   if settings.SAFE_HEAP not in {0, 1, 2}:
     exit_with_error('SAFE_HEAP must be 0, 1 or 2')
 
+  if settings.WASM == 2:
+    exit_with_error('WASM=2 is no longer supported')
+  if settings.WASM not in {0, 1}:
+    exit_with_error('WASM must be 0 or 1')
+
   if not settings.WASM:
     # When the user requests non-wasm output, we enable wasm2js. that is,
     # we still compile to wasm normally, but we compile the final output
     # to js.
     settings.WASM = 1
-    settings.WASM2JS = 1
-
-  if settings.WASM == 2:
-    # Requesting both Wasm and Wasm2JS support
     settings.WASM2JS = 1
 
   if settings.WASM2JS:
@@ -1208,10 +1208,9 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
      not settings.ENVIRONMENT_MAY_BE_SHELL:
     default_setting('TEXTDECODER', 2)
 
-  # If set to 1, we will run the autodebugger (the automatic debugging tool, see
-  # tools/autodebugger).  Note that this will disable inclusion of libraries. This
-  # is useful because including dlmalloc makes it hard to compare native and js
-  # builds
+  # If set, we will run the autodebugger (the automatic debugging tool, which
+  # instruments the wasm using binaryen passes; see src/lib/libautodebug.js for
+  # the logging functions that the instrumented code calls).
   if os.environ.get('EMCC_AUTODEBUG'):
     settings.AUTODEBUG = 1
 
@@ -1221,9 +1220,6 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
     # MODULE_MODULE=1 adds`--whole-archive` around all the system libraries which
     # results in duplicate math symbols when JS_MATH is used.
     exit_with_error('JS_MATH is not compatible with dynamic linking (MAIN_MODULE=1)')
-
-  if settings.WASM == 2 and settings.SINGLE_FILE:
-    exit_with_error('cannot have both WASM=2 and SINGLE_FILE enabled at the same time')
 
   if settings.CROSS_ORIGIN_STORAGE:
     setup_cross_origin_storage()
@@ -1278,6 +1274,8 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
       settings.INCLUDE_FULL_LIBRARY = 1
     # Called from preamble.js once the main module is instantiated.
     settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE += ['$loadDylibs']
+    if settings.PTHREADS:
+      settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE += ['$initFunctionsInTableMap']
     # `__stack_pointer` is exported for PIC side modules. `__heap_base` is used
     # by `$getMemory` in `libdylink.js` (cannot be in `$getMemory__deps` because
     # `wasm-ld` processes stub library dependencies before synthesizing optional
@@ -1660,12 +1658,20 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
     # (because stack overflows will trap rather than corrupting data).
     settings.STACK_FIRST = True
 
-  if '--stack-first' in linker_args:
-    settings.STACK_FIRST = True
-    if settings.USE_ASAN:
-      exit_with_error('--stack-first is not compatible with asan')
-    if 'GLOBAL_BASE' in user_settings:
-      exit_with_error('--stack-first is not compatible with -sGLOBAL_BASE')
+  # The position of the stack can also be chosen explicitly using linker flags.
+  # As in the linker itself, the last one wins.
+  stack_first_args = [arg for arg in linker_args if arg in {'--stack-first', '--no-stack-first'}]
+  if stack_first_args:
+    settings.STACK_FIRST = stack_first_args[-1] == '--stack-first'
+    if settings.STACK_FIRST:
+      if settings.USE_ASAN:
+        exit_with_error('--stack-first is not compatible with asan')
+      if 'GLOBAL_BASE' in user_settings:
+        exit_with_error('--stack-first is not compatible with -sGLOBAL_BASE')
+
+  if settings.STACK_FIRST:
+    # The static data comes right after the stack.
+    settings.GLOBAL_BASE = settings.STACK_SIZE
 
   set_max_memory()
 
@@ -2228,7 +2234,7 @@ def phase_final_emitting(target, js_target, wasm_target):
     args = [final_js, '-o', final_js]
     if not settings.MINIFY_WHITESPACE:
       args.append('--pretty')
-    shared.run_js_tool(utils.path_from_root('dist/unsafe_optimizations.mjs'), args, cwd=utils.path_from_root('.'))
+    shared.run_js_tool(shared.js_tool_path('unsafe_optimizations.mjs'), args, cwd=utils.path_from_root('.'))
     save_intermediate('unsafe-optimizations')
     # Finally, rerun Closure compile with simple optimizations. It will be able
     # to further minify the code. (n.b. it would not be safe to run in advanced
@@ -2236,7 +2242,7 @@ def phase_final_emitting(target, js_target, wasm_target):
     final_js = building.closure_compiler(final_js, advanced=False, extra_closure_args=settings.CLOSURE_ARGS)
     # Run unsafe_optimizations.js once more.  This allows the cleanup of newly
     # unused things that closure compiler leaves behind (e.g `new Float64Array(x)`).
-    shared.run_js_tool(utils.path_from_root('dist/unsafe_optimizations.mjs'), [final_js, '-o', final_js], cwd=utils.path_from_root('.'))
+    shared.run_js_tool(shared.js_tool_path('unsafe_optimizations.mjs'), [final_js, '-o', final_js], cwd=utils.path_from_root('.'))
     save_intermediate('unsafe-optimizations2')
 
   fix_js_mangling(final_js)
@@ -2383,40 +2389,15 @@ def phase_binaryen(target, wasm_target):
     symbols_file = shared.replace_or_append_suffix(target, '.symbols')
 
   if settings.WASM2JS:
-    symbols_file_js = None
-    if settings.WASM == 2:
-      # With normal wasm2js mode this file gets included as part of the
-      # preamble, but with WASM=2 its a separate file.
-      wasm2js_polyfill = building.read_and_preprocess(utils.path_from_root('src/wasm2js.js'), expand_macros=True)
-      wasm2js_template = wasm_target + '.js'
-      write_file(wasm2js_template, wasm2js_polyfill)
-      # generate secondary file for JS symbols
-      if options.emit_symbol_map:
-        symbols_file_js = shared.replace_or_append_suffix(wasm2js_template, '.symbols')
-    else:
-      wasm2js_template = final_js
-      if options.emit_symbol_map:
-        symbols_file_js = shared.replace_or_append_suffix(target, '.symbols')
+    final_js = building.wasm2js(final_js,
+                                wasm_target,
+                                opt_level=settings.OPT_LEVEL,
+                                use_closure_compiler=options.use_closure_compiler,
+                                debug_info=debug_function_names,
+                                symbols_file=symbols_file)
 
-    wasm2js = building.wasm2js(wasm2js_template,
-                               wasm_target,
-                               opt_level=settings.OPT_LEVEL,
-                               use_closure_compiler=options.use_closure_compiler,
-                               debug_info=debug_function_names,
-                               symbols_file=symbols_file,
-                               symbols_file_js=symbols_file_js)
-
-    shared.get_temp_files().note(wasm2js)
-
-    if settings.WASM == 2:
-      safe_copy(wasm2js, wasm2js_template)
-
-    if settings.WASM != 2:
-      final_js = wasm2js
-
+    shared.get_temp_files().note(final_js)
     save_intermediate('wasm2js')
-
-  generating_wasm = settings.WASM == 2 or not settings.WASM2JS
 
   # emit the final symbols, either in the binary or in a symbol map.
   # this will also remove debug info if we only kept it around in the intermediate invocations.
@@ -2424,12 +2405,12 @@ def phase_binaryen(target, wasm_target):
   # have anything to do here.
   if options.emit_symbol_map:
     intermediate_debug_info -= 1
-    if generating_wasm:
+    if not settings.WASM2JS:
       building.write_symbol_map(wasm_target, symbols_file)
       if not intermediate_debug_info:
         building.strip_sections(wasm_target, wasm_target, ['name'])
 
-  if settings.GENERATE_DWARF and settings.SEPARATE_DWARF and generating_wasm:
+  if settings.GENERATE_DWARF and settings.SEPARATE_DWARF and not settings.WASM2JS:
     # if the dwarf filename wasn't provided, use the default target + a suffix
     wasm_file_with_dwarf = settings.SEPARATE_DWARF
     if wasm_file_with_dwarf is True:
@@ -2444,7 +2425,7 @@ def phase_binaryen(target, wasm_target):
     intermediate_debug_info -= 1
   assert intermediate_debug_info == 0
   # strip debug info if it was not already stripped by the last command
-  if not debug_function_names and building.binaryen_kept_debug_info and generating_wasm:
+  if not debug_function_names and building.binaryen_kept_debug_info and not settings.WASM2JS:
     building.strip_sections(wasm_target, wasm_target, ['name'])
 
   # replace placeholder strings with correct subresource locations
@@ -2495,6 +2476,8 @@ def module_export_name_substitution():
     # On the web, with MINIMAL_RUNTIME, the Module object is always provided
     # via the shell html in order to provide the .wasm content.
     replacement = settings.EXPORT_NAME
+    if settings.PTHREADS or settings.WASM_WORKERS:
+      replacement = f'self.{settings.EXPORT_NAME}'
   else:
     replacement = f"typeof {settings.EXPORT_NAME} !== 'undefined' ? {settings.EXPORT_NAME} : {{}}"
   new_src = re.sub(r'{\s*[\'"]?__EMSCRIPTEN_PRIVATE_MODULE_EXPORT_NAME_SUBSTITUTION__[\'"]?:\s*1\s*}', replacement, src)
@@ -2514,7 +2497,7 @@ def generate_traditional_runtime_html(target, js_target, wasm_target):
 
   shell = building.read_and_preprocess(options.shell_html)
   if '{{{ SCRIPT }}}' not in shell:
-    exit_with_error('HTML shell must contain {{{ SCRIPT }}}, see src/shell.html for an example')
+    exit_with_error('HTML shell must contain {{{ SCRIPT }}}, see html/shell.html for an example')
 
   if settings.SINGLE_FILE:
     js_contents = script.inline or ''
@@ -2533,28 +2516,6 @@ def generate_traditional_runtime_html(target, js_target, wasm_target):
                              Module.wasmBinary = buf;
                              {script.inline};
                            }});
-'''
-
-    if settings.WASM == 2:
-      # If target browser does not support WebAssembly, we need to load
-      # the .wasm.js file before the main .js file.
-      script.un_src()
-      wasm2js_src = get_subresource_location_js(wasm_target + '.js')
-      script.inline = f'''
-          function loadMainJs() {{
-{script.inline}
-          }}
-          if (!window.WebAssembly || location.search.indexOf('_rwasm=0') > 0) {{
-            // Current browser does not support WebAssembly, load the .wasm.js JavaScript fallback
-            // before the main JS runtime.
-            var wasm2js = document.createElement('script');
-            wasm2js.src = {wasm2js_src};
-            wasm2js.onload = loadMainJs;
-            document.body.appendChild(wasm2js);
-          }} else {{
-            // Current browser supports Wasm, proceed with loading the main JS runtime.
-            loadMainJs();
-          }}
 '''
 
   shell = do_replace(shell, '{{{ SCRIPT }}}', script.replacement())
@@ -2688,7 +2649,7 @@ def map_to_js_libs(library_name):
     'GL': ['libwebgl.js', 'libhtml5_webgl.js'],
     'webgl.js': ['libwebgl.js', 'libhtml5_webgl.js'],
     'GLESv2': ['libwebgl.js'],
-    # N.b. there is no GLESv3 to link to (note [f] in https://www.khronos.org/registry/implementers_guide.html)
+    # N.b. there is no GLESv3 to link to (note [f] in https://registry.khronos.org/implementers_guide.html)
     'GLEW': ['libglew.js'],
     'glfw': ['libglfw.js'],
     'glfw3': ['libglfw.js'],
@@ -3015,17 +2976,13 @@ def binary_encode(filename):
 
 
 # Returns the subresource location for run-time access
-def get_subresource_location(path, mimetype='application/octet-stream'):
+def get_subresource_location(path):
   if settings.SINGLE_FILE:
     if settings.SINGLE_FILE_BINARY_ENCODE:
       return binary_encode(path)
-    return f'"data:{mimetype};base64,{base64_encode(path)}"'
+    return f'"data:application/octet-stream;base64,{base64_encode(path)}"'
   else:
     return f'"{os.path.basename(path)}"'
-
-
-def get_subresource_location_js(path):
-  return get_subresource_location(path, 'text/javascript')
 
 
 @ToolchainProfiler.profile()

@@ -60,6 +60,7 @@ from decorators import (
   also_with_wasmfs,
   disabled,
   flaky,
+  needs_make,
   no_2gb,
   no_4gb,
   no_highmem,
@@ -74,7 +75,7 @@ from decorators import (
 from tools import building, ports, shared, utils
 from tools.feature_matrix import Feature
 from tools.link import binary_encode
-from tools.utils import MACOS, WINDOWS, delete_dir, write_binary, write_file
+from tools.utils import LINUX, MACOS, WINDOWS, delete_dir, write_binary, write_file
 
 
 def make_test_chunked_synchronous_xhr_server(support_byte_ranges, data, port):
@@ -164,6 +165,8 @@ def is_swiftshader(_):
 no_swiftshader = skip_if_simple('not compatible with swiftshader', is_swiftshader)
 
 no_chrome = skip_if('no_chrome', lambda _: is_chrome(), 'chrome is not supported')
+
+no_chrome_linux = skip_if('no_chrome_linux', lambda _: is_chrome() and LINUX, 'chrome on linux is not supported')
 
 no_firefox = skip_if('no_firefox', lambda _: is_firefox(), 'firefox is not supported')
 
@@ -590,8 +593,6 @@ window.close = () => {
     # chrome's limit on IndexedDB item sizes, see
     # https://cs.chromium.org/chromium/src/content/renderer/indexed_db/webidbdatabase_impl.cc?type=cs&q=%22The+serialized+value+is+too+large%22&sq=package:chromium&g=0&l=177
     # https://cs.chromium.org/chromium/src/out/Debug/gen/third_party/blink/public/mojom/indexeddb/indexeddb.mojom.h?type=cs&sq=package:chromium&g=0&l=60
-    if is_chrome() and extra_size >= 100 * 1024 * 1024:
-      self.skipTest('chrome bug')
     create_file('somefile.txt', '''load me right before running the code please''' + ('_' * extra_size))
     print('size:', os.path.getsize('somefile.txt'))
     args = ['--use-preload-cache', '--js-library', 'test.js', '--preload-file', 'somefile.txt', '-o', 'page.html', '-sALLOW_MEMORY_GROWTH']
@@ -1060,7 +1061,7 @@ window.close = () => {
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL'])
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL', '-DDEPTH_ACTIVATED', '-DSTENCIL_ACTIVATED', '-DALPHA_ACTIVATED'])
 
-  # This test supersedes the one above, but it's skipped in the CI because anti-aliasing is not well supported by the Mesa software renderer.
+  # This test supersedes the one above, though anti-aliasing is not well supported by the Mesa software renderer.
   @requires_graphics_hardware
   def test_glut_glutget(self):
     self.btest_exit('glut_glutget.c', cflags=['-lglut', '-lGL'])
@@ -1412,7 +1413,7 @@ window.close = () => {
 
     create_file('data.dat', ' ')
     self.run_process([FILE_PACKAGER, 'more.data', '--preload', 'data.dat', '--separate-metadata', '--js-output=more.js'])
-    self.btest(Path('browser/separate_metadata_later.cpp'), '1', cflags=['-sFORCE_FILESYSTEM'])
+    self.btest('browser/separate_metadata_later.c', '1', cflags=['-sFORCE_FILESYSTEM'])
 
   @requires_safari_version(260001, 'TODO: Fails with "Assertion failed: false"') # Fails in Safari 18.5 (20621.2.5.11.8) with Intel x64 CPU only. Passes on Safari 18.5 (20621.2.5.11.8) with ARM M1, Safari 17.6 (17618.3.11.11.7, 17618)/x64 and Safari 26.0.1 (21622.1.22.11.15)/M4
   def test_idbstore(self):
@@ -1712,6 +1713,7 @@ window.close = () => {
     self.assertNotIn('gl-matrix', read_file('test.html'), 'Should not include glMatrix when not needed')
 
   @requires_graphics_hardware
+  @needs_make('make')
   @parameterized({
     'Hello_Triangle': ('CH02_HelloTriangle.o', [], []),
     'Simple_VertexShader': ('CH08_SimpleVertexShader.o', [], []),
@@ -2609,10 +2611,11 @@ Module["preRun"] = () => {
     'closure': (['-O2', '-g1', '--closure=1'],),
     'full_es2': (['-sFULL_ES2'],),
   })
+  @no_chrome('https://crbug.com/594838280')
   def test_html5_webgl_create_context_no_antialias(self, args):
     self.btest_exit('webgl_create_context.cpp', cflags=args + ['-DNO_ANTIALIAS', '-lGL'])
 
-  # This test supersedes the one above, but it's skipped in the CI because anti-aliasing is not well supported by the Mesa software renderer.
+  # This test supersedes the one above, though anti-aliasing is not well supported by the Mesa software renderer.
   @requires_graphics_hardware
   @parameterized({
     '': ([],),
@@ -2620,6 +2623,7 @@ Module["preRun"] = () => {
     'full_es2': (['-sFULL_ES2', '-DFULL_ES2', '-sGL_ASSERTIONS'],),
     'pthread': (['-pthread'],),
   })
+  @no_chrome('https://crbug.com/594838280')
   def test_html5_webgl_create_context(self, args):
     self.btest_exit('webgl_create_context.cpp', cflags=args + ['-lGL'])
 
@@ -2643,7 +2647,7 @@ Module["preRun"] = () => {
   # Verify bug https://github.com/emscripten-core/emscripten/issues/4556: creating a WebGL context to Module.canvas without an ID explicitly assigned to it.
   # (this only makes sense in the old deprecated -sDISABLE_DEPRECATED_FIND_EVENT_TARGET_BEHAVIOR=0 mode)
   def test_html5_special_event_targets(self):
-    self.btest_exit('html5_special_event_targets.cpp', cflags=['-lGL'])
+    self.btest_exit('html5_special_event_targets.c', cflags=['-lGL'])
 
   @requires_graphics_hardware
   @parameterized({
@@ -2803,11 +2807,11 @@ Module["preRun"] = () => {
   def test_webgl2_pbo(self):
     self.btest_exit('webgl2_pbo.c', cflags=['-sMAX_WEBGL_VERSION=2', '-lGL'])
 
-  @no_firefox('fails on CI likely due to GPU drivers there')
-  @no_safari('TODO: Fails with report_result?5') # Fails in Safari 17.6 (17618.3.11.11.7, 17618), Safari 26.0.1 (21622.1.22.11.15)
+  # This test needs a rather high amount of slack, since it renders a highly aliasing (moireing) pattern, which touches on
+  # mipmapping, filtering and subpixel sampling rules. (#28396)
   @requires_graphics_hardware
   def test_webgl2_sokol_mipmap(self):
-    self.reftest('third_party/sokol/mipmap-emsc.c', cflags=['-sMAX_WEBGL_VERSION=2', '-lGL', '-O1'], reference_slack=2)
+    self.reftest('third_party/sokol/mipmap-emsc.c', cflags=['-sMAX_WEBGL_VERSION=2', '-lGL', '-O1'], reference_slack=5)
 
   @no_firefox('fails on CI likely due to GPU drivers there')
   @no_4gb('fails to render')
@@ -3741,9 +3745,11 @@ Module["preRun"] = () => {
   def test_pthread_64bit_cxx11_atomics(self, opt):
     self.btest_exit('pthread/test_pthread_64bit_cxx11_atomics.cpp', cflags=opt)
 
-  # Test c++ std::thread::hardware_concurrency()
+  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test emscripten_num_logical_cores() / sysconf(_SC_NPROCESSORS_ONLN).
   def test_pthread_hardware_concurrency(self):
-    self.btest_exit('pthread/test_pthread_hardware_concurrency.cpp', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency'])
+    # Cap the pool at 32 Workers, since preloading one Worker per core on a machine
+    # with e.g. 256 cores can hang if browser doesn't allow that many parallel Workers.
+    self.btest_exit('pthread/test_pthread_hardware_concurrency.c', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=Math.min(navigator.hardwareConcurrency,32)'])
 
   # Test that we error if not ALLOW_BLOCKING_ON_MAIN_THREAD
   def test_pthread_main_thread_blocking_wait(self):
@@ -3876,7 +3882,6 @@ Module["preRun"] = () => {
     self.btest_exit('pthread/test_pthread_cancel_cond_wait.c', cflags=['-O3', '-pthread', '-sPTHREAD_POOL_SIZE=8'])
 
   # Test pthread_kill() operation
-  @no_chrome('pthread_kill hangs chrome renderer, and keep subsequent tests from passing')
   def test_pthread_kill(self):
     self.btest_exit('pthread/test_pthread_kill.c', cflags=['-O3', '-pthread', '-sPTHREAD_POOL_SIZE=8'])
 
@@ -4141,10 +4146,10 @@ Module["preRun"] = () => {
 
   # Tests MAIN_THREAD_EM_ASM_INT() function call signatures.
   def test_main_thread_em_asm_signatures(self):
-    self.btest_exit('core/test_em_asm_signatures.cpp')
+    self.btest_exit('core/test_em_asm_signatures.c')
 
   def test_main_thread_em_asm_signatures_pthreads(self):
-    self.btest_exit('core/test_em_asm_signatures.cpp', cflags=['-O3', '-pthread', '-sPROXY_TO_PTHREAD', '-sASSERTIONS'])
+    self.btest_exit('core/test_em_asm_signatures.c', cflags=['-O3', '-pthread', '-sPROXY_TO_PTHREAD', '-sASSERTIONS'])
 
   def test_main_thread_async_em_asm(self):
     self.btest_exit('core/test_main_thread_async_em_asm.cpp', cflags=['-O3', '-pthread', '-sPROXY_TO_PTHREAD', '-sASSERTIONS'])
@@ -4284,6 +4289,7 @@ Module["preRun"] = () => {
   # If testing on Mac, you also need --use-cmd-decoder=passthrough to get this extension.
   # Also there is a known bug with Mac Intel baseInstance which can fail producing the expected image result.
   @requires_webgl2
+  @no_chrome_linux('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://issues.chromium.org/issues/427956856')
   @no_firefox('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://bugzil.la/1677238')
   @no_safari('WEBGL_draw_instanced_base_vertex_base_instance is only available with the WebGL Draft Extensions feature flag, which is off by default, https://webkit.org/b/219140')
   @parameterized({
@@ -4338,6 +4344,12 @@ Module["preRun"] = () => {
     # Tests all the different possible versions of libgl
     args = ['-lGL', '-sOFFSCREEN_FRAMEBUFFER', '-DEXPLICIT_SWAP=1'] + threads + version
     self.btest_exit('webgl_draw_triangle.c', cflags=args)
+
+  # Tests that a WebGL context that is proxied to the main thread and uses
+  # implicit swap gets presented at each main loop iteration.
+  @requires_graphics_hardware
+  def test_webgl_proxied_implicit_swap(self):
+    self.btest_exit('webgl_proxied_implicit_swap.c', cflags=['-lGL', '-pthread', '-sPROXY_TO_PTHREAD', '-sOFFSCREEN_FRAMEBUFFER', '-sGL_SUPPORT_EXPLICIT_SWAP_CONTROL'])
 
   # Tests that VAOs can be used even if WebGL enableExtensionsByDefault is set to 0.
   @requires_graphics_hardware
@@ -4681,6 +4693,8 @@ Module["preRun"] = () => {
     '': (['-sRUNTIME_DEBUG'],),
     'modularize': (['-sMODULARIZE', '-sEXPORT_NAME=MyModule'],),
     'O3': (['-O3'],),
+    'O3_web': (['-O3', '-sENVIRONMENT=web'],),
+    'O3_web_no_closure': (['-O3', '-sENVIRONMENT=web', '--closure=0'],),
     'O3_modularize': (['-O3', '-sMODULARIZE', '-sEXPORT_NAME=MyModule'],),
     'O3_modularize_MINIMAL_RUNTIME_2': (['-O3', '-sMODULARIZE', '-sEXPORT_NAME=MyModule', '-sMINIMAL_RUNTIME=2'],),
   })
@@ -4737,7 +4751,7 @@ Module["preRun"] = () => {
     needed_api = 'mainScriptUrlOrBlob,locateFile'
     default_api = 'canvas,monitorRunDependencies,onAbort,onExit,postRun,print,printErr,setStatus'
 
-    self.set_setting('INCOMING_MODULE_JS_API', ','.join([needed_api, default_api]))
+    self.set_setting('INCOMING_MODULE_JS_API', f'{needed_api},{default_api}')
     js_name = 'hello_thread_with_loader.%s' % ('mjs' if es6 else 'js')
     if es6:
       self.cflags += ['-sEXPORT_ES6']
@@ -5041,53 +5055,17 @@ Module["preRun"] = () => {
   def test_emscripten_unwind_to_js_event_loop(self):
     self.btest_exit('test_emscripten_unwind_to_js_event_loop.c')
 
-  @requires_wasm2js
-  @parameterized({
-    '': ([],),
-    'minimal': (['-sMINIMAL_RUNTIME'],),
-  })
-  def test_wasm2js_fallback(self, args):
-    self.set_setting('EXIT_RUNTIME')
-    self.compile_btest('hello_world_small.c', ['-sWASM=2', '-o', 'test.html'] + args)
-
-    # First run with WebAssembly support enabled
-    # Move the Wasm2js fallback away to test it is not accidentally getting loaded.
-    os.rename('test.wasm.js', 'test.wasm.js.unused')
-    self.run_browser('test.html', '/report_result?exit:0')
-    os.rename('test.wasm.js.unused', 'test.wasm.js')
-
-    # Then disable WebAssembly support in VM, and try again.. Should still work with Wasm2JS fallback.
-    html = read_file('test.html')
-    html = html.replace('<body>', '<body><script>delete WebAssembly;</script>')
-    create_file('test.html', html)
-    os.remove('test.wasm') # Also delete the Wasm file to test that it is not attempted to be loaded.
-    self.run_browser('test.html', '/report_result?exit:0')
-
-  @requires_wasm2js
-  @parameterized({
-    '': ([],),
-    'minimal': (['-sMINIMAL_RUNTIME'],),
-  })
-  def test_wasm2js_fallback_on_wasm_compilation_failure(self, args):
-    self.set_setting('EXIT_RUNTIME')
-    self.compile_btest('hello_world_small.c', ['-sWASM=2', '-o', 'test.html'] + args)
-
-    # Run without the .wasm.js file present: with Wasm support, the page should still run
-    os.rename('test.wasm.js', 'test.wasm.js.unused')
-    self.run_browser('test.html', '/report_result?exit:0')
-
-    # Restore the .wasm.js file, then corrupt the .wasm file, that should trigger the Wasm2js fallback to run
-    os.rename('test.wasm.js.unused', 'test.wasm.js')
-    shutil.copy('test.js', 'test.wasm')
-    self.run_browser('test.html', '/report_result?exit:0')
-
   def test_system(self):
     self.btest_exit('test_system.c')
 
   # Tests the hello_wasm_worker.c documentation example code.
   @also_with_minimal_runtime
-  def test_wasm_worker_hello(self):
-    self.btest_exit('wasm_worker/hello_wasm_worker.c', cflags=['-sWASM_WORKERS', '-sENVIRONMENT=web'])
+  @parameterized({
+    '': ([],),
+    'closure': (['--closure=1'],),
+  })
+  def test_wasm_worker_hello(self, args):
+    self.btest_exit('wasm_worker/hello_wasm_worker.c', cflags=['-sWASM_WORKERS', '-sENVIRONMENT=web'] + args)
 
   @requires_es6_workers
   def test_wasm_worker_hello_export_es6(self):
@@ -5197,11 +5175,14 @@ Module["preRun"] = () => {
     self.btest('wasm_worker/hardware_concurrency_is_lock_free.c', expected='0', cflags=['-sWASM_WORKERS'])
 
   # Tests emscripten_atomic_wait_u32() and emscripten_atomic_notify() functions.
+  # Chrome 110-114 miscompile the wasm atomic.wait instructions in the Liftoff baseline compiler.
+  @requires_chrome_version(115, 'https://crbug.com/1432453')
   @also_with_minimal_runtime
   def test_wasm_worker_wait32_notify(self):
     self.btest('atomic/test_wait32_notify.c', expected='3', cflags=['-sWASM_WORKERS'])
 
   # Tests emscripten_atomic_wait_u64() and emscripten_atomic_notify() functions.
+  @requires_chrome_version(115, 'https://crbug.com/1432453')
   @also_with_minimal_runtime
   def test_wasm_worker_wait64_notify(self):
     self.btest('atomic/test_wait64_notify.c', expected='3', cflags=['-sWASM_WORKERS'])
@@ -5227,6 +5208,8 @@ Module["preRun"] = () => {
     self.btest('wasm_worker/cancel_all_wait_asyncs_at_address.c', expected='1', cflags=['-sWASM_WORKERS'])
 
   # Tests emscripten_lock_init(), emscripten_lock_waitinf_acquire() and emscripten_lock_release()
+  # Chrome 110-114 miscompile the wasm atomic.wait instructions in the Liftoff baseline compiler.
+  @requires_chrome_version(115, 'https://crbug.com/1432453')
   @also_with_minimal_runtime
   def test_wasm_worker_lock_waitinf(self):
     self.btest('wasm_worker/lock_waitinf_acquire.c', expected='0', cflags=['-sWASM_WORKERS'])
@@ -5449,7 +5432,7 @@ Module["preRun"] = () => {
   def test_emmalloc_memgrowth(self):
     if not self.is_4gb():
       self.set_setting('MAXIMUM_MEMORY', '4GB')
-    self.btest_exit('emmalloc_memgrowth.cpp', cflags=['-sMALLOC=emmalloc', '-sALLOW_MEMORY_GROWTH=1', '-sABORTING_MALLOC=0', '-sASSERTIONS=2', '-sMINIMAL_RUNTIME=1'])
+    self.btest_exit('emmalloc_memgrowth.c', cflags=['-sMALLOC=emmalloc', '-sALLOW_MEMORY_GROWTH=1', '-sABORTING_MALLOC=0', '-sASSERTIONS=2', '-sMINIMAL_RUNTIME=1'])
 
   @no_firefox('no 4GB support yet')
   @no_highmem('uses MAXIMUM_MEMORY')
@@ -5561,6 +5544,25 @@ Module["preRun"] = () => {
   # Note: doesn't need audio hardware (and has no AW code that tests 2GB or wasm64)
   def test_audio_worklet_worker(self):
     self.btest_exit('webaudio/audioworklet_worker.c', cflags=['-sAUDIO_WORKLET', '-sWASM_WORKERS'])
+
+  # Tests that an audioworklet starts up in all -sTEXTDECODER modes when using
+  # UTF8ToString(), UTF16ToString() and UTF32ToString(), and that they also work
+  # in the audioworklet, except with -sTEXTDECODER=2 which requires TextDecoder,
+  # which the audioworklet does not have.
+  # (-sTEXTDECODER=0 is no longer supported.)
+  @parameterized({
+    '1': (1,),
+    '2': (2,),
+  })
+  def test_audio_worklet_text_decoder(self, textdecoder):
+    cflags = ['-sAUDIO_WORKLET', '-sWASM_WORKERS', f'-sTEXTDECODER={textdecoder}']
+    if textdecoder == 2:
+      # Mute the warning about "If you need string marshalling in Audio Worklets, build with -sTEXTDECODER=1."
+      # for the purposes of this test.
+      cflags += ['-Wno-js-compiler']
+    else:
+      cflags += ['-DDECODE_IN_WORKLET=1']
+    self.btest_exit('webaudio/audioworklet_textdecoder.c', cflags=cflags)
 
   # Tests that posting functions between the main thread and the audioworklet thread works
   @parameterized({

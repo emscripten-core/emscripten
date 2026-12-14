@@ -2,7 +2,7 @@
 
 #include "webgl2.h"
 
-// 33. https://www.khronos.org/registry/webgl/extensions/EXT_disjoint_timer_query_webgl2/
+// 33. https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/
 #ifndef EMSCRIPTEN_GL_EXT_disjoint_timer_query_webgl2
 #define EMSCRIPTEN_GL_EXT_disjoint_timer_query_webgl2 1
 #define GL_QUERY_COUNTER_BITS_EXT 0x8864
@@ -12,7 +12,7 @@
 WEBGL_APICALL void GL_APIENTRY glQueryCounterEXT(GLuint query, GLenum target);
 #endif /* EMSCRIPTEN_GL_EXT_disjoint_timer_query_webgl2 */
 
-// 46. https://www.khronos.org/registry/webgl/extensions/WEBGL_draw_instanced_base_vertex_base_instance/
+// 46. https://registry.khronos.org/webgl/extensions/WEBGL_draw_instanced_base_vertex_base_instance/
 #ifndef EMSCRIPTEN_GL_WEBGL_draw_instanced_base_vertex_base_instance
 #define EMSCRIPTEN_GL_WEBGL_draw_instanced_base_vertex_base_instance 1
 
@@ -30,7 +30,7 @@ WEBGL_APICALL void GL_APIENTRY glDrawElementsInstancedBaseVertexBaseInstanceWEBG
 
 #endif /* EMSCRIPTEN_GL_WEBGL_draw_instanced_base_vertex_base_instance */
 
-// 47. https://www.khronos.org/registry/webgl/extensions/WEBGL_multi_draw_instanced_base_vertex_base_instance/
+// 47. https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw_instanced_base_vertex_base_instance/
 #ifndef EMSCRIPTEN_GL_WEBGL_multi_draw_instanced_base_vertex_base_instance
 #define EMSCRIPTEN_GL_WEBGL_multi_draw_instanced_base_vertex_base_instance 1
 

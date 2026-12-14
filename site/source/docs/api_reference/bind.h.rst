@@ -1,23 +1,23 @@
 .. _bind-h:
 
-===========================
-bind.h (under-construction)
-===========================
+======
+bind.h
+======
 
-The C++ APIs in `bind.h <https://github.com/emscripten-core/emscripten/blob/main/system/include/emscripten/bind.h>`_ define
+The C++ APIs in `bind.h`_ define the *Embind* functions, classes and macros
+that are used to expose C++ functions, classes, value types, enums and
+constants to JavaScript.
 
 Guide documentation for this API can be found in :ref:`Embind`.
+
+.. _bind.h: https://github.com/emscripten-core/emscripten/blob/main/system/include/emscripten/bind.h
 
 .. contents:: Table of Contents
     :local:
     :depth: 1
 
-How to use this API
-===================
-
-
 Defines
--------
+=======
 
 
 .. cpp:namespace: emscripten
@@ -91,46 +91,65 @@ select_overload and select_const
 ======================================
 
 
-.. cpp:function:: typename std::add_pointer<Signature>::type select_overload(typename std::add_pointer<Signature>::type fn)
+.. cpp:function:: Signature* select_overload(Signature* fn)
 
    .. code-block:: cpp
 
       // Prototype
       template<typename Signature>
-      typename std::add_pointer<Signature>::type select_overload(typename std::add_pointer<Signature>::type fn)
+      Signature* select_overload(Signature* fn)
 
-   :param typename std\:\:add_pointer<Signature>::type fn:
+   Selects a specific overload of an overloaded free function by explicitly
+   specifying its ``Signature`` template argument, e.g.
+   ``select_overload<int(int)>(&foo)``.
 
-.. cpp:function:: typename internal::MemberFunctionType<ClassType, Signature>::type select_overload()
+   :param Signature* fn: Pointer to the function overload to select.
+   :returns: ``fn``, as a pointer to a function of type ``Signature``.
+
+.. cpp:function:: auto select_overload(Signature (ClassType::*fn)) -> decltype(fn)
 
    .. code-block:: cpp
 
       // Prototype
       template<typename Signature, typename ClassType>
-      typename internal::MemberFunctionType<ClassType, Signature>::type select_overload(Signature (ClassType::*fn))
+      auto select_overload(Signature (ClassType::*fn)) -> decltype(fn)
 
-   :param Signature (ClassType::\*fn):
+   Selects a specific overload of an overloaded member function, e.g.
+   ``select_overload<void(int)>(&MyClass::foo)``.
 
-.. cpp:function:: auto select_const()
+   :param Signature (ClassType::\*fn): Pointer to the member function overload to select.
+   :returns: ``fn``, as a pointer to a member function of ``ClassType`` with type ``Signature``.
+
+.. cpp:function:: auto select_const(ReturnType (ClassType::*method)(Args...) const) -> decltype(method)
 
    .. code-block:: cpp
 
       // Prototype
       template<typename ClassType, typename ReturnType, typename... Args>
-      auto select_const(ReturnType (ClassType::*method)(Args...) const)
+      auto select_const(ReturnType (ClassType::*method)(Args...) const) -> decltype(method)
 
-   :param ReturnType (ClassType::\*method)(Args...) const:
+   Selects the ``const`` overload of a member function that has both
+   ``const`` and non-``const`` overloads with the same parameters.
+
+   :param ReturnType (ClassType::\*method)(Args...) const: Pointer to the ``const`` member function to select.
+   :returns: ``method``.
 
 
-.. cpp:function:: typename internal::CalculateLambdaSignature<LambdaType>::type optional_override(const LambdaType& fp)
+.. cpp:function:: internal::LambdaSignature<LambdaType>* optional_override(const LambdaType& fp)
 
    .. code-block:: cpp
 
       // Prototype
       template<typename LambdaType>
-      typename internal::CalculateLambdaSignature<LambdaType>::type optional_override(const LambdaType& fp)
+      internal::LambdaSignature<LambdaType>* optional_override(const LambdaType& fp)
 
-   :param const LambdaType& fp:
+   Converts a captureless lambda into a plain function pointer, so that it can
+   be passed to functions such as :cpp:func:`function` or
+   :cpp:func:`class_::function`. ``internal::LambdaSignature<LambdaType>`` is
+   the function type of the lambda's ``operator()`` (see `bind.h`_).
+
+   :param const LambdaType& fp: A captureless lambda.
+   :returns: ``fp``, converted to a function pointer.
 
 
 Functions
@@ -477,11 +496,10 @@ Classes
       A typedef of ``BaseSpecifier`` (a typename for the class).
 
 
-   .. cpp:type:: HELPNEEDEDHERE
+   .. cpp:function:: class_() = delete
 
-      ::
-
-         class_() = delete;
+      The default constructor is deleted: a ``class_`` must always be
+      constructed with a name (see below).
 
 
    .. cpp:function:: explicit class_(const char* name)

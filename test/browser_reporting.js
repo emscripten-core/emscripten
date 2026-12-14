@@ -23,7 +23,7 @@ async function reportResultToServer(result) {
 }
 
 function sendFileToServer(filename, contents) {
-  fetch(`${reportingURL}/upload?file=${encodeURIComponent(filename)}`, { method: "POST", body: contents });
+  return fetch(`${reportingURL}/upload?file=${encodeURIComponent(filename)}`, { method: "POST", body: contents });
 }
 
 function logMessageToServer(filename, message) {

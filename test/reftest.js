@@ -76,9 +76,10 @@ function doReftest() {
       if (wrong || reftestRebaseline) {
         // Generate a png of the actual rendered image and send it back
         // to the server.
+        // Wait for the upload to finish before reporting the result, so the upload
+        // can't race with a forcible browser quit.
         Module['canvas'].toBlob((blob) => {
-          sendFileToServer('actual.png', blob);
-          reportResultToServer(wrong);
+          sendFileToServer('actual.png', blob).finally(() => reportResultToServer(wrong));
         })
       } else {
         reportResultToServer(wrong);

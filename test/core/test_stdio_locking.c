@@ -15,7 +15,6 @@
 #include <stdlib.h>
 
 #ifdef __EMSCRIPTEN_WASM_WORKERS__
-#include <emscripten/eventloop.h>
 #include <emscripten/wasm_worker.h>
 #endif
 
@@ -26,25 +25,33 @@ char *char_repeat(int n, char c) {
   return dest;
 }
 
+#ifdef __EMSCRIPTEN_WASM_WORKERS__
+// Number of workers that have finished printing.
+_Atomic int workers_done = 0;
+
+void test_done() {
+  emscripten_terminate_all_wasm_workers();
+  printf("main done\n");
+}
+#endif
+
 void thread_func() {
   char *msg = char_repeat(100, 'a');
   for (int i = 0; i < 10; ++i) {
     printf("%s\n", msg);
   }
   free(msg);
+#ifdef __EMSCRIPTEN_WASM_WORKERS__
+  if (++workers_done == 2) {
+    emscripten_wasm_worker_post_function_v(EMSCRIPTEN_WASM_WORKER_ID_PARENT, test_done);
+  }
+#endif
 }
 
 #if defined(__EMSCRIPTEN_PTHREADS__)
 void *thread_main(void *arg) {
   thread_func();
   return 0;
-}
-#endif
-
-#if defined(__EMSCRIPTEN_WASM_WORKERS__)
-void terminate_worker(void* userData) {
-  emscripten_terminate_all_wasm_workers();
-  printf("main done\n");
 }
 #endif
 
@@ -56,9 +63,6 @@ int main() {
   worker[1] = emscripten_malloc_wasm_worker(/*stack size: */ 4096);
   emscripten_wasm_worker_post_function_v(worker[0], thread_func);
   emscripten_wasm_worker_post_function_v(worker[1], thread_func);
-
-  // Terminate both workers after a small delay
-  emscripten_set_timeout(terminate_worker, 1000, 0);
 #else
   pthread_t thread[2];
   void *thread_rtn;

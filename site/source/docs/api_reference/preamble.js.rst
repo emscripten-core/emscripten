@@ -56,16 +56,16 @@ Calling compiled C functions from JavaScript
   defined with ``extern "C"``.
 
   ``returnType`` and ``argTypes`` let you specify the types of parameters and
-  the return value. The possible types are ``"number"``, ``"string"``,
-  ``"array"``, or ``"boolean"``, which correspond to the appropriate JavaScript
-  types. Use ``"number"`` for any numeric type or C pointer, ``string`` for C
-  ``char*`` that represent strings, ``"boolean"`` for a boolean type,
-  ``"array"`` for JavaScript arrays and typed arrays, containing 8-bit integer
-  data - that is, the data is written into a C array of 8-bit integers; and in
-  particular if you provide a typed array here, it must be a Uint8Array or
-  Int8Array. If you want to receive an array of another type of data, you can
-  manually allocate memory and write to it, then provide a pointer here (as a
-  ``"number"``, as pointers are just numbers).
+  the return value. The possible types are ``"number"``, ``"pointer"``,
+  ``"string"``, ``"array"``, or ``"boolean"``, which correspond to the
+  appropriate JavaScript types. Use ``"number"`` for any numeric type,
+  ``"pointer"`` for a C pointer, ``string`` for C ``char*`` that represent
+  strings, ``"boolean"`` for a boolean type, ``"array"`` for JavaScript arrays
+  and typed arrays, containing 8-bit integer data - that is, the data is written
+  into a C array of 8-bit integers; and in particular if you provide a typed
+  array here, it must be a Uint8Array or Int8Array. If you want to receive an
+  array of another type of data, you can manually allocate memory and write to
+  it, then provide a pointer here (as a ``"pointer"``).
 
   .. code-block:: javascript
 
@@ -176,7 +176,7 @@ Calling compiled C functions from JavaScript
         my_func(12)
 
   :param ident: The name of the C function to be called.
-  :param returnType: The return type of the function. This can be ``"number"``, ``"string"`` or ``"array"``, which correspond to the appropriate JavaScript types (use ``"number"`` for any C pointer, and ``"array"`` for JavaScript arrays and typed arrays; note that arrays are 8-bit), or for a void function it can be ``null`` (note: the JavaScript ``null`` value, not a string containing the word "null").
+  :param returnType: The return type of the function. This can be ``"number"``, ``"pointer"``, ``"string"``, ``"boolean"`` or ``"array"``, which correspond to the appropriate JavaScript types (use ``"pointer"`` for any C pointer, and ``"array"`` for JavaScript arrays and typed arrays; note that arrays are 8-bit), or for a void function it can be ``null`` (note: the JavaScript ``null`` value, not a string containing the word "null").
   :param argTypes: An array of the types of arguments for the function (if there are no arguments, this can be omitted). Types are as in ``returnType``, except that ``array`` is not supported as there is no way for us to know the length of the array).
   :param opts: An optional options object, see :js:func:`ccall`.
   :returns: A JavaScript function that can be used for running the C function.

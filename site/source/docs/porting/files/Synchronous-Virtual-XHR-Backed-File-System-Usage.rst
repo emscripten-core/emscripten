@@ -16,7 +16,7 @@ The backend can improve start up time as the whole file system does not need to 
 Test code
 =========
 
-An example of how to implement a synchronous virtual XHR backed file system is provided in the test code at `test/test_browser.py <https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_browser.py#L1313>`_ (see ``test_chunked_synchronous_xhr``). The test case also contains an HTTP server (see `test_chunked_synchronous_xhr_server <https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_browser.py#L14>`_) showing CORS headers that might need to be set (if the resources are hosted from the same domain Emscripten runs from, there is no issue).
+An example of how to implement a synchronous virtual XHR backed file system is provided in the test code at `test/test_browser.py`_ (see ``test_chunked_synchronous_xhr``). The test case also uses an HTTP server (see ``make_test_chunked_synchronous_xhr_server`` in the same file) showing CORS headers that might need to be set (if the resources are hosted from the same domain Emscripten runs from, there is no issue).
 
 The tests use `checksummer.c <https://github.com/emscripten-core/emscripten/blob/main/test/checksummer.c>`_ as the Emscripten-compiled program. This is simply a vanilla C program using synchronous *libc* file system calls like ``fopen()``, ``fread()``, ``fclose()`` etc.
 
@@ -33,7 +33,7 @@ Instructions
 
   .. include:: ../../../../../test/test_browser.py
     :literal:
-    :start-after: create_file('worker_prejs.js'
+    :start-after: create_file('worker_prejs.js', r"""
     :end-before: var doTrace = true;
     :code: javascript
 
@@ -59,10 +59,12 @@ Instructions
 #.
   You will need a page that spawns the web worker.
 
-  The `test code <https://github.com/emscripten-core/emscripten/blob/1.29.12/tests/test_browser.py#L1286>`_ that does this is shown below:
+  The `test code <test/test_browser.py_>`__ that does this is shown below:
 
   .. include:: ../../../../../test/test_browser.py
     :literal:
-    :start-after: create_file('main.html', '''
-    :end-before: ''' % self.PORT)
+    :start-after: create_file(main, r"""
+    :end-before: """ % (worker_filename, self.PORT))
     :code: html
+
+.. _test/test_browser.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_browser.py

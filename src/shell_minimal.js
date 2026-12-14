@@ -29,6 +29,12 @@ var Module = globalThis.{{{ EXPORT_NAME }}} || {};
 #else
 var Module = {{{ EXPORT_NAME }}};
 #endif
+
+#if PTHREADS
+// The Module object provided by the shell html does not exist in the scope of
+// a pthread Worker, which loads this same script, so create one there.
+Module ||= {};
+#endif
 #endif // !MODULARIZE
 
 #if ENVIRONMENT_MAY_BE_NODE
@@ -94,7 +100,7 @@ if (ENVIRONMENT_IS_NODE && ENVIRONMENT_IS_SHELL) {
 // and build with --closure 1 to get Closure optimize out all the uses
 // altogether.
 
-#if ENVIRONMENT_MAY_BE_NODE && PTHREADS
+#if ENVIRONMENT_MAY_BE_NODE && (PTHREADS || WASM_WORKERS)
 // Set up the out() and err() hooks, which are how we can print to stdout or
 // stderr, respectively.
 // Normally just binding console.log/console.error here works fine, but
@@ -175,32 +181,16 @@ if (ENVIRONMENT_IS_WORKER) {
 if (!ENVIRONMENT_IS_PTHREAD) {
 #endif
 
-#if ENVIRONMENT_MAY_BE_NODE && ((WASM == 1 && !WASM2JS) || WASM == 2)
-// Wasm or Wasm2JS loading:
-
+#if ENVIRONMENT_MAY_BE_NODE && !WASM2JS
 if (ENVIRONMENT_IS_NODE) {
   var fs = require('node:fs');
-#if WASM == 2
-  if (globalThis.WebAssembly) Module['wasm'] = fs.readFileSync(__dirname + '/{{{ TARGET_BASENAME }}}.wasm');
-  else eval(fs.readFileSync(__dirname + '/{{{ TARGET_BASENAME }}}.wasm.js')+'');
-#else
-#if !WASM2JS
   Module['wasm'] = fs.readFileSync(__dirname + '/{{{ TARGET_BASENAME }}}.wasm');
-#endif
-#endif
 }
 #endif
 
-#if ENVIRONMENT_MAY_BE_SHELL && ((WASM == 1 && !WASM2JS) || WASM == 2)
+#if ENVIRONMENT_MAY_BE_SHELL && !WASM2JS
 if (ENVIRONMENT_IS_SHELL) {
-#if WASM == 2
-  if (globalThis.WebAssembly) Module['wasm'] = read('{{{ TARGET_BASENAME }}}.wasm', 'binary');
-  else eval(read('{{{ TARGET_BASENAME }}}.wasm.js')+'');
-#else
-#if !WASM2JS
   Module['wasm'] = read('{{{ TARGET_BASENAME }}}.wasm', 'binary');
-#endif
-#endif
 }
 #endif
 

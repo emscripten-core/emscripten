@@ -8,8 +8,10 @@
  * process, both non-blocking, driven by select in the main loop. Exercises
  * bind(:0) + getsockname (synchronous ephemeral port), listen, accept,
  * non-blocking connect, send and recv, then a peer reset (SO_LINGER 0 + close)
- * which the client's recv must report as ECONNRESET. This is plain POSIX and also builds and
- * runs natively, so the same code can be checked against the host stack.
+ * which the client's recv must report as ECONNRESET. A second client is then
+ * left unaccepted while the listener closes, which must reset it too. This is
+ * plain POSIX and also builds and runs natively, so the same code can be
+ * checked against the host stack.
  */
 
 #include <arpa/inet.h>
@@ -38,6 +40,7 @@ bool connected = false;
 bool ping_sent = false;
 bool pong_sent = false;
 bool reset_sent = false;
+bool backlog_reset = false; // second pass: the client is never accepted
 
 void set_nonblocking(int fd) {
   fcntl(fd, F_SETFL, O_NONBLOCK);
@@ -71,14 +74,20 @@ void main_loop(void) {
   struct timeval tv = {0};
   FD_ZERO(&fdr);
   FD_ZERO(&fdw);
-  FD_SET(listen_fd, &fdr);
+  if (listen_fd >= 0) FD_SET(listen_fd, &fdr);
   FD_SET(client_fd, &fdr);
   FD_SET(client_fd, &fdw);
   if (peer_fd >= 0) FD_SET(peer_fd, &fdr);
   select(64, &fdr, &fdw, NULL, &tv);
 
+  // server: close the listener with the client still in its accept queue
+  if (backlog_reset && ping_sent && listen_fd >= 0 && FD_ISSET(listen_fd, &fdr)) {
+    close(listen_fd);
+    listen_fd = -1;
+  }
+
   // server: accept the incoming connection
-  if (peer_fd < 0 && FD_ISSET(listen_fd, &fdr)) {
+  if (!backlog_reset && peer_fd < 0 && FD_ISSET(listen_fd, &fdr)) {
     struct sockaddr_in ca;
     socklen_t cl = sizeof(ca);
     peer_fd = accept(listen_fd, (struct sockaddr*)&ca, &cl);
@@ -123,7 +132,12 @@ void main_loop(void) {
     ssize_t n = recv(client_fd, buf, sizeof(buf), 0);
     if (reset_sent) {
       assert(n == -1 && errno == ECONNRESET);
-      test_success();
+      if (backlog_reset) {
+        test_success();
+      } else {
+        backlog_reset = true;
+        start_client();
+      }
     } else if (n == 4 && memcmp(buf, "pong", 4) == 0) {
       struct linger lg = { .l_onoff = 1, .l_linger = 0 };
       assert(setsockopt(peer_fd, SOL_SOCKET, SO_LINGER, &lg, sizeof(lg)) == 0);
