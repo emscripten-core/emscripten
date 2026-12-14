@@ -246,14 +246,7 @@ var LibraryDylink = {
 
   $setGOTEntry__internal: true,
   $setGOTEntry: (symName, addr) => {
-    var entry = GOT[symName];
-    if (entry) {
-      entry.value = addr;
-    } else {
-      // Not via `getGOTEntry`, which could needlessly assign a table slot to a
-      // main module function.
-      GOT[symName] = new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true}, addr);
-    }
+    getGOTEntry(symName).value = addr;
   },
 
   // Proxy handler used for GOT.mem and GOT.func imports.  Each of these
