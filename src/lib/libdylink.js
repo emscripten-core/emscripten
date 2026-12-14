@@ -200,6 +200,21 @@ var LibraryDylink = {
     }
   },
 
+  // Called once the main module has been instantiated.
+  $setMainModuleExports__internal: true,
+  $setMainModuleExports: (exports) => {
+    mainModuleExports = exports;
+    // Addresses requested while instantiating the main module itself.
+    for (var symName in GOT) {
+      if (GOT[symName].value == UNDEFINED_ADDR) {
+        var value = getMainModuleExport(symName);
+        if (value) {
+          setGOTEntry(symName, exportToAddress(value));
+        }
+      }
+    }
+  },
+
   $exportToAddress__internal: true,
   $exportToAddress: (value) => {
     if (typeof value === 'function') {
@@ -238,21 +253,6 @@ var LibraryDylink = {
       // Not via `getGOTEntry`, which could needlessly assign a table slot to a
       // main module function.
       GOT[symName] = new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true}, addr);
-    }
-  },
-
-  // Called once the main module has been instantiated.
-  $setMainModuleExports__internal: true,
-  $setMainModuleExports: (exports) => {
-    mainModuleExports = exports;
-    // Addresses requested while instantiating the main module itself.
-    for (var symName in GOT) {
-      if (GOT[symName].value == UNDEFINED_ADDR) {
-        var value = getMainModuleExport(symName);
-        if (value) {
-          setGOTEntry(symName, exportToAddress(value));
-        }
-      }
     }
   },
 
