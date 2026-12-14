@@ -14,7 +14,7 @@ size_t        _mi_theap_random_next(mi_theap_t* theap);
 bool          _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld);
 void          _mi_theap_meta_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld);
 mi_theap_t*   _mi_theap_alloc(mi_heap_t* heap, mi_tld_t* tld);
-mi_theap_t*   _mi_theap_create(mi_heap_t* heap, mi_tld_t* tld);
+mi_theap_t*   _mi_theap_create(mi_heap_t* heap, mi_tld_t* tld);   // `tld==NULL` uses the current thread
 void          _mi_theap_collect_abandon(mi_theap_t* theap);
 void          _mi_theap_abandon_owned_pages(mi_theap_t* theap);
 void          _mi_theap_release(mi_theap_t* theap, mi_theap_t* slot_theap);

@@ -33,20 +33,11 @@ terms of the MIT license. A copy of the license can be found in the file
 /* -----------------------------------------------------------
   Initialization.
 ----------------------------------------------------------- */
-#ifndef MI_DEFAULT_PHYSICAL_MEMORY_IN_KIB
-#if MI_SIZE_SIZE < 8
-#define MI_DEFAULT_PHYSICAL_MEMORY_IN_KIB   4*MI_MiB    // 4 GiB
-#else
-#define MI_DEFAULT_PHYSICAL_MEMORY_IN_KIB   32*MI_MiB   // 32 GiB
-#endif
-#endif
-
 // Default OS memory configuration (used until `_mi_os_init`)
 static const mi_os_mem_config_t mi_os_mem_config_default = {
   4096,     // page size
   0,        // large page size (usually 2MiB)
   4096,     // allocation granularity
-  MI_DEFAULT_PHYSICAL_MEMORY_IN_KIB,
   MI_MAX_VABITS, // in `arch.h`
   0,        // memory tag check mode
   0,        // memory tag line size
@@ -139,7 +130,8 @@ bool _mi_os_is_elevated(void) {
 
 // OS (small) page size
 size_t _mi_os_page_size(void) {
-  return mi_os_mem_config()->page_size;
+  const size_t psize = mi_os_mem_config()->page_size;
+  return (psize != 0 ? psize : 4*MI_KiB);  // fallback to 4KiB if not initialized; never return 0
 }
 
 // OS allocation granularity (usually the page size, but 64KiB on Windows)
@@ -838,18 +830,6 @@ bool _mi_os_reset(mi_subproc_t* subproc, void* addr, size_t size, bool eager) {
   return (err == 0);
 }
 
-
-void _mi_os_reuse( mi_subproc_t* subproc, void* addr, size_t size ) {
-  MI_UNUSED(subproc);
-  // page align conservatively within the range
-  size_t csize = 0;
-  void* const start = mi_os_page_align_area_conservative(addr, size, &csize);
-  if (csize == 0) return;
-  const int err = _mi_prim_reuse(start, csize);
-  if (err != 0) {
-    _mi_warning_message("cannot reuse OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n", err, err, start, csize);
-  }
-}
 
 // either resets or decommits memory, returns true if the memory needs
 // to be recommitted if it is to be re-used later on.

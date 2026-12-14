@@ -172,9 +172,9 @@ int mi_wdupenv_s(wchar_t** buf, size_t* size, const wchar_t* name) mi_attr_noexc
 }
 
 mi_decl_nodiscard void* mi_aligned_offset_recalloc(void* p, size_t newcount, size_t size, size_t alignment, size_t offset) mi_attr_noexcept { // Microsoft
-  return mi_recalloc_aligned_at(p, newcount, size, alignment, offset);
+  return (mi_recalloc_aligned_at)(p, newcount, size, alignment, offset);
 }
 
 mi_decl_nodiscard void* mi_aligned_recalloc(void* p, size_t newcount, size_t size, size_t alignment) mi_attr_noexcept { // Microsoft
-  return mi_recalloc_aligned(p, newcount, size, alignment);
+  return (mi_recalloc_aligned)(p, newcount, size, alignment);
 }
