@@ -2014,14 +2014,6 @@ WASM
 Whether to use compile code to WebAssembly. Set this to 0 to compile to JS
 instead of wasm (deprecated).
 
-Specify -sWASM=2 to target both WebAssembly and JavaScript at the same time
-(deprecated). In that build mode, two files a.wasm and a.wasm.js are produced,
-and at runtime the WebAssembly file is loaded if browser/shell supports it.
-Otherwise the .wasm.js fallback will be used.
-
-If WASM=2 is enabled and the browser fails to compile the WebAssembly module,
-the page will be reloaded in Wasm2JS mode.
-
 Default value: 1
 
 .. _standalone_wasm:
@@ -3516,7 +3508,6 @@ these settings please open a bug (or reply to one of the existing bugs).
  - ``MEMORY64``: prefer the standard -m64 or --target=wasm64 flags
  - ``SOCKET_WEBRTC``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27366)
  - ``WASM=0``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27608)
- - ``WASM=2``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27608)
  - ``MEMORY64=2``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27952)
 
 .. _legacy-settings:
@@ -3598,7 +3589,7 @@ for backwards compatibility with older versions:
  - ``EXTRA_EXPORTED_RUNTIME_METHODS``: No longer supported, use EXPORTED_RUNTIME_METHODS (Valid values: [[]])
  - ``SUPPORT_ERRNO``: No longer supported (Valid values: [0])
  - ``DEMANGLE_SUPPORT``: No longer supported (Valid values: [0])
- - ``MAYBE_WASM2JS``: No longer supported (use -sWASM=2) (Valid values: [0])
+ - ``MAYBE_WASM2JS``: No longer supported (Valid values: [0])
  - ``HEADLESS``: No longer supported, use headless browsers or Node.js with JSDOM (Valid values: [0])
  - ``USE_OFFSET_COVERTER``: No longer supported, not needed with modern v8 versions (Valid values: [0])
  - ``ASYNCIFY_LAZY_LOAD_CODE``: No longer supported (Valid values: [0])

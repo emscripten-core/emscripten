@@ -44,7 +44,7 @@ var WebAssembly = {
 #endif
           'instance': new WebAssembly.Instance(module, info)
         });
-#if ASSERTIONS || WASM == 2 // see postamble_minimal.js which uses .catch
+#if ASSERTIONS
         // Emulate a simple WebAssembly.instantiate(..).then(()=>{}).catch(()=>{}) syntax.
         return { catch: function() {} };
 #endif
@@ -53,8 +53,4 @@ var WebAssembly = {
   },
 
   RuntimeError: Error,
-
-#if !MINIMAL_RUNTIME
-  isWasm2js: true,
-#endif
 };

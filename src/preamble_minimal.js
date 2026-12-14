@@ -29,12 +29,8 @@ var tempDouble;
 var tempI64;
 #endif
 
-#if WASM2JS && WASM != 2
-// WASM == 2 includes wasm2js.js separately.
+#if WASM2JS
 #include "wasm2js.js"
-#if !WASM2JS
-}
-#endif
 #endif
 
 #include "runtime_common.js"

@@ -32,9 +32,7 @@ from tools.utils import path_from_root
 
 CPYTHON_REPO = 'https://github.com/python/cpython.git'
 
-# The CPython revision to test.  This must be recent enough to not rely on
-# `FS.filesystems`.  Once CPython 3.16.0a2 comes out we can switch to a tag.
-CPYTHON_REVISION = '069aac92c8c40e53b6931a4d31029c5c7bef0c15'
+CPYTHON_REVISION = 'v3.16.0a2'
 
 DEFAULT_CPYTHON_DIR = path_from_root('out', 'cpython')
 

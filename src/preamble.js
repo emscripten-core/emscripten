@@ -21,19 +21,14 @@
 {{{ makeModuleReceiveWithVar('wasmBinary') }}}
 
 #if WASM2JS
-#if WASM != 2
-// WASM == 2 includes wasm2js.js separately.
 #include "wasm2js.js"
+
+// We don't need to actually download a wasm binary, mark it as present but
+// empty.
+wasmBinary = [];
 #endif
 
-if (WebAssembly.isWasm2js) {
-  // We don't need to actually download a wasm binary, mark it as present but
-  // empty.
-  wasmBinary = [];
-}
-#endif
-
-#if ASSERTIONS && WASM == 1
+#if ASSERTIONS && !WASM2JS
 if (!globalThis.WebAssembly) {
   err('no native wasm support detected');
 }
@@ -404,7 +399,7 @@ function instrumentWasmTableWithAbort() {
 #if !SOURCE_PHASE_IMPORTS && !WASM_ESM_INTEGRATION
 var wasmBinaryFile;
 
-#if WASM2JS && WASM != 2
+#if WASM2JS
 
 // When building with wasm2js these 3 functions all no-ops.
 function findWasmBinary(file) {}
@@ -414,7 +409,7 @@ function getWasmBinary(file) {}
 #else
 
 function findWasmBinary() {
-#if SINGLE_FILE && SINGLE_FILE_BINARY_ENCODE && !WASM2JS
+#if SINGLE_FILE && SINGLE_FILE_BINARY_ENCODE
   return binaryDecode("<<< WASM_BINARY_DATA >>>", "<<< WASM_BINARY_SIZE >>>");
 #elif SINGLE_FILE
   return base64Decode('<<< WASM_BINARY_DATA >>>');
@@ -434,9 +429,11 @@ function findWasmBinary() {
   }
 #endif
 
+#if expectToReceiveOnModule('locateFile')
   if (Module['locateFile']) {
     return locateFile('{{{ WASM_BINARY_FILE }}}');
   }
+#endif
 
   // Use bundler-friendly `new URL(..., import.meta.url)` pattern; works in browsers too.
   return new URL('{{{ WASM_BINARY_FILE }}}', import.meta.url).href;
@@ -453,7 +450,7 @@ function getBinarySync(file) {
     return file;
   }
 #endif
-#if expectToReceiveOnModule('wasmBinary') || WASM2JS
+#if expectToReceiveOnModule('wasmBinary')
   if (file == wasmBinaryFile && wasmBinary) {
     return new Uint8Array(wasmBinary);
   }
@@ -546,23 +543,6 @@ async function instantiateArrayBuffer(binaryFile, imports) {
     return instance;
   } catch (reason) {
     err(`failed to asynchronously prepare wasm: ${reason}`);
-#if WASM == 2
-#if ENVIRONMENT_MAY_BE_NODE || ENVIRONMENT_MAY_BE_SHELL
-    if (globalThis.location) {
-#endif
-      // WebAssembly compilation failed, try running the JS fallback instead.
-      var search = location.search;
-      if (!search.includes('_rwasm=0')) {
-        // Reload the page with the `_rwasm=0` argument
-        location.href += (search ? search + '&' : '?') + '_rwasm=0';
-        // Return a promise that never resolves.  We don't want to
-        // call abort below, or return an error to our caller.
-        return new Promise(() => {});
-      }
-#if ENVIRONMENT_MAY_BE_NODE || ENVIRONMENT_MAY_BE_SHELL
-    }
-#endif
-#endif // WASM == 2
 
 #if ASSERTIONS && !SINGLE_FILE
     // Warn on some common problems.
@@ -699,16 +679,7 @@ function getWasmImports() {
   // instrumenting imports is used in asyncify in two ways: to add assertions
   // that check for proper import use, and for JSPI we use them to set up
   // the Promise API on the import side.
-#if PTHREADS
-  // In pthreads builds getWasmImports is called more than once but we only
-  // and the instrument the imports once.
-  if (!wasmImports.__instrumented) {
-    wasmImports.__instrumented = true;
-    Asyncify.instrumentWasmImports(wasmImports);
-  }
-#else
   Asyncify.instrumentWasmImports(wasmImports);
-#endif
 #endif
   // prepare imports
 #if MAIN_MODULE
@@ -870,7 +841,7 @@ function getWasmImports() {
 #if ASSERTIONS
     assert(wasmModule, "wasmModule should have been received via postMessage");
 #endif
-    var instance = new WebAssembly.Instance(wasmModule, getWasmImports());
+    var instance = new WebAssembly.Instance(wasmModule, info);
     return receiveInstance(instance);
   }
 #endif

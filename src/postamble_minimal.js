@@ -157,10 +157,12 @@ function initRuntime(wasmExports) {
 var instantiatePromise;
 #endif
 
-#if SINGLE_FILE && SINGLE_FILE_BINARY_ENCODE && !WASM2JS
+#if SINGLE_FILE && !WASM2JS
+#if SINGLE_FILE_BINARY_ENCODE
 Module['wasm'] = binaryDecode("<<< WASM_BINARY_DATA >>>", "<<< WASM_BINARY_SIZE >>>");
-#elif SINGLE_FILE && WASM == 1 && !WASM2JS
+#else
 Module['wasm'] = base64Decode('<<< WASM_BINARY_DATA >>>');
+#endif
 #endif
 
 #if LibraryManager.has('libexports.js')
@@ -316,28 +318,7 @@ null;
 
   return {{{ waitOnStartupPromisesAndEmitReady(); }}}
 
-}
-
-#if WASM == 2
-, (error) => {
-#if ASSERTIONS
-  console.error(error);
-#endif
-
-#if ENVIRONMENT_MAY_BE_NODE || ENVIRONMENT_MAY_BE_SHELL
-  if (globalThis.location) {
-#endif
-    // WebAssembly compilation failed, try running the JS fallback instead.
-    var search = location.search;
-    if (!search.includes('_rwasm=0')) {
-      location.href += (search ? search + '&' : '?') + '_rwasm=0';
-    }
-#if ENVIRONMENT_MAY_BE_NODE || ENVIRONMENT_MAY_BE_SHELL
-  }
-#endif
-}
-#endif // WASM == 2
-);
+});
 
 #if PTHREADS || WASM_WORKERS
 }

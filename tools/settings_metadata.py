@@ -114,7 +114,6 @@ DEPRECATED_SETTINGS = {
   'MEMORY64': 'prefer the standard -m64 or --target=wasm64 flags',
   'SOCKET_WEBRTC': 'under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27366)',
   'WASM=0': 'under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27608)',
-  'WASM=2': 'under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27608)',
   'MEMORY64=2': 'under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27952)',
 }
 
@@ -261,7 +260,7 @@ LEGACY_SETTINGS = [
   ['EXTRA_EXPORTED_RUNTIME_METHODS', [[]], 'No longer supported, use EXPORTED_RUNTIME_METHODS'],
   ['SUPPORT_ERRNO', [0], 'No longer supported'],
   ['DEMANGLE_SUPPORT', [0], 'No longer supported'],
-  ['MAYBE_WASM2JS', [0], 'No longer supported (use -sWASM=2)'],
+  ['MAYBE_WASM2JS', [0], 'No longer supported'],
   ['HEADLESS', [0], 'No longer supported, use headless browsers or Node.js with JSDOM'],
   ['USE_OFFSET_COVERTER', [0], 'No longer supported, not needed with modern v8 versions'],
   ['ASYNCIFY_LAZY_LOAD_CODE', [0], 'No longer supported'],
