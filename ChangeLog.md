@@ -25,6 +25,8 @@ See docs/process.md for more on how version tagging works.
 - mimalloc was updated to 3.7.2. (#28469)
 - Settings are now described in `settings.toml` rather than `settings.js`.
   This should not users but may require updates to documentation. (#28488)
+- `tools/wasm-sourcemap.py` was renamed to `tools/wasm_sourcemap.py` to make
+  it importable from Python. (#28668)
 
 7.0.5 - 12/11/26
 ----------------

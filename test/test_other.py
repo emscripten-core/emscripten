@@ -6,7 +6,6 @@
 import errno
 import glob
 import hashlib
-import importlib
 import itertools
 import json
 import locale
@@ -111,7 +110,7 @@ from decorators import (
   with_env_modify,
 )
 
-from tools import building, cache, config, response_file, shared, utils, webassembly
+from tools import building, cache, config, response_file, shared, utils, wasm_sourcemap, webassembly
 from tools.system_libs import DETERMINISTIC_PREFIX
 from tools.utils import (
   MACOS,
@@ -10175,7 +10174,7 @@ int main() {
     # on --sources and --load-prefix options).
     copy_asset('other/wasm_sourcemap/no_main.c')
     DW_AT_decl_file = '/emscripten/test/other/wasm_sourcemap/no_main.c'
-    wasm_map_cmd = [PYTHON, path_from_root('tools/wasm-sourcemap.py'),
+    wasm_map_cmd = [PYTHON, path_from_root('tools/wasm_sourcemap.py'),
                     *sources, *prefix, *load_prefix,
                     '--dwarfdump-output',
                     test_file('other/wasm_sourcemap/foo.wasm.dump'),
@@ -10204,7 +10203,6 @@ int main() {
   })
   @crossplatform
   def test_emcc_sourcemap_options(self, prefixes, sources):
-    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
     cwd = os.getcwd()
     copy_asset('hello_123.c')
     src_file = os.path.abspath('hello_123.c')
@@ -10242,7 +10240,7 @@ int main() {
     self.assertRegex(output, r'"mappings":\s*"(?:[A-Za-z0-9+\/]+[,;]?)+"')
 
   def test_wasm_sourcemap_dead(self):
-    wasm_map_cmd = [PYTHON, path_from_root('tools/wasm-sourcemap.py'),
+    wasm_map_cmd = [PYTHON, path_from_root('tools/wasm_sourcemap.py'),
                     '--dwarfdump-output',
                     test_file('other/wasm_sourcemap_dead/t.wasm.dump'),
                     '-o', 'a.out.wasm.map',

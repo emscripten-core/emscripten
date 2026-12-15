@@ -30,14 +30,14 @@ LLVM_CXXFILT = shared.llvm_tool_path('llvm-cxxfilt')
 
 EMSCRIPTEN_PREFIX = utils.normalize_path(utils.path_from_root())
 
-logger = logging.getLogger('wasm-sourcemap')
+logger = logging.getLogger('wasm_sourcemap')
 
 # FIXME: Generate Scopes info
 generate_scopes = False
 
 
 def parse_args(args):
-  parser = argparse.ArgumentParser(prog='wasm-sourcemap.py', description=__doc__)
+  parser = argparse.ArgumentParser(prog='wasm_sourcemap.py', description=__doc__)
   parser.add_argument('wasm', help='wasm file')
   parser.add_argument('-o', '--output', help='output source map')
   parser.add_argument('-p', '--prefix', nargs='*', help='replace source debug filename prefix for source map', default=[])
