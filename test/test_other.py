@@ -16,7 +16,6 @@ import random
 import re
 import shlex
 import shutil
-import struct
 import subprocess
 import sys
 import tarfile
@@ -67,6 +66,7 @@ from common import (
   env_modify,
   exe_path_from_root,
   get_nodejs,
+  is_bitcode,
   make_executable,
   path_from_root,
   test_file,
@@ -112,7 +112,6 @@ from decorators import (
 )
 
 from tools import building, cache, config, response_file, shared, utils, webassembly
-from tools.link import binary_encode
 from tools.system_libs import DETERMINISTIC_PREFIX
 from tools.utils import (
   MACOS,
@@ -120,7 +119,6 @@ from tools.utils import (
   delete_file,
   read_binary,
   read_file,
-  write_binary,
   write_file,
 )
 
@@ -129,24 +127,6 @@ empath_split = exe_path_from_root('empath-split')
 emprofile = exe_path_from_root('emprofile')
 emstrip = exe_path_from_root('emstrip')
 emsymbolizer = exe_path_from_root('emsymbolizer')
-
-
-def is_bitcode(filename):
-  try:
-    # look for magic signature
-    b = open(filename, 'rb').read(4)
-    if b[:2] == b'BC':
-      return True
-    # on macOS, there is a 20-byte prefix which starts with little endian
-    # encoding of 0x0B17C0DE
-    elif b == b'\xDE\xC0\x17\x0B':
-      b = bytearray(open(filename, 'rb').read(22))
-      return b[20:] == b'BC'
-  except IndexError:
-    # not enough characters in the input
-    # note that logging will be done on the caller function
-    pass
-  return False
 
 
 def uses_canonical_tmp(func):
@@ -10273,41 +10253,6 @@ int main() {
     # has only two entries
     self.assertRegex(output, r'"mappings":\s*"[A-Za-z0-9+/]+,[A-Za-z0-9+/]+"')
 
-  def test_wasm_sourcemap_line_zero(self):
-    # code at DWARF line 0 should map to no location, not to the row before it
-    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
-    emsymbolizer = importlib.import_module('tools.emsymbolizer')
-    entries = [
-      {'address': 0x10, 'line': 5, 'column': 3, 'file': 'a.c', 'eos': False},
-      {'address': 0x18, 'line': 0, 'column': 0, 'file': 'a.c', 'eos': False},
-      {'address': 0x1a, 'line': 0, 'column': 0, 'file': 'a.c', 'eos': False},
-      {'address': 0x20, 'line': 6, 'column': 1, 'file': 'a.c', 'eos': False},
-    ]
-    options = wasm_sourcemap.parse_args(['unused.wasm'])
-    write_file('a.wasm.map', json.dumps(wasm_sourcemap.build_sourcemap(entries, [], 0, options)))
-    source_map = emsymbolizer.WasmSourceMap()
-    source_map.parse('a.wasm.map')
-    # consecutive line 0 rows share one segment
-    self.assertEqual(source_map.offsets, [0x10, 0x18, 0x20])
-    self.assertEqual(source_map.lookup(0x14).line, 5)
-    self.assertIsNone(source_map.lookup(0x18).source)
-    self.assertIsNone(source_map.lookup(0x1c).source)
-    self.assertEqual(source_map.lookup(0x20).line, 6)
-    # the runtime's reader in source_map_support.js should agree
-    js = read_file(path_from_root('src/source_map_support.js'))
-    js = js[js.index('class WasmSourceMap'):js.index('let wasmSourceMap;')]
-    create_file('lookup.js', js + '''
-const map = JSON.parse(require('fs').readFileSync('a.wasm.map', 'utf8'));
-const sm = new WasmSourceMap(map);
-console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))));
-''')
-    self.assertEqual(json.loads(self.run_js('lookup.js')), [
-      {'file': 'a.c', 'line': 5, 'column': 3},
-      None,
-      None,
-      {'file': 'a.c', 'line': 6, 'column': 1},
-    ])
-
   def test_wasm_sourcemap_relative_paths(self):
     ensure_dir('build')
 
@@ -10339,24 +10284,6 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
     # of only two digits (that could be confused for an octal escape sequence)
     ensure_dir('inner Z ö☃ä A/21')
     test('inner Z ö☃ä A/21/A ä☃ö Z.cpp', 'inner Z ö☃ä A/21')
-
-  def test_wasm_sourcemap_extract_comp_dir_map(self):
-    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
-
-    def test(dump_file):
-      dwarfdump_output = read_file(
-          test_file(
-              os.path.join('other/wasm_sourcemap_extract_comp_dir_map',
-                           dump_file)))
-      map_stmt_list_to_comp_dir = wasm_sourcemap.extract_comp_dir_map(
-          dwarfdump_output)
-      self.assertEqual(map_stmt_list_to_comp_dir,
-                       {'0x00000000': '/emsdk/emscripten'})
-
-    # Make sure we can extract the compilation directories no matter what the
-    # order of `DW_AT_*` attributes is.
-    test('foo.wasm.dump')
-    test('bar.wasm.dump')
 
   def get_instr_addr(self, text, filename):
     # Runs llvm-objdump to get the address of the first occurrence of the
@@ -10947,34 +10874,6 @@ minimal
     js = read_file('a.js')
     ret = self.run_process(self.get_current_js_engine() + ['-e', js], stdout=PIPE).stdout
     self.assertContained('Hello, world!', ret)
-
-  def test_is_bitcode(self):
-    fname = 'tmp.o'
-
-    with open(fname, 'wb') as f:
-      f.write(b'foo')
-    self.assertFalse(is_bitcode(fname))
-
-    with open(fname, 'wb') as f:
-      f.write(b'\xDE\xC0\x17\x0B')
-      f.write(16 * b'\x00')
-      f.write(b'BC')
-    self.assertTrue(is_bitcode(fname))
-
-    with open(fname, 'wb') as f:
-      f.write(b'BC')
-    self.assertTrue(is_bitcode(fname))
-
-  def test_is_ar(self):
-    fname = 'tmp.a'
-
-    with open(fname, 'wb') as f:
-      f.write(b'foo')
-    self.assertFalse(utils.is_ar(fname))
-
-    with open(fname, 'wb') as f:
-      f.write(b'!<arch>\n')
-    self.assertTrue(utils.is_ar(fname))
 
   def test_dash_s_list_parsing(self):
     create_file('src.c', r'''
@@ -16614,27 +16513,6 @@ addToLibrary({
     # https://github.com/emscripten-core/emscripten/issues/25262
     self.do_runf_out_file('hello_world.c', cflags=['-Wno-deprecated', '-sLINKABLE'])
 
-  # Tests encoding of all byte pairs for binary encoding in SINGLE_FILE mode.
-  @parameterized({
-    '': ('',),
-    'strict': ('"use strict";',),
-  })
-  def test_binary_encode(self, extra):
-    # Encode values 0 .. 65535 into test data
-    test_data = bytearray(struct.pack('<' + 'H' * 65536, *range(65536)))
-    write_binary('data.tmp', test_data)
-    binary_encoded = binary_encode('data.tmp')
-    test_js = extra + '''
-function assert(c, m) { if (!c) throw m; }
-var u16 = new Uint16Array(binaryDecode(src, src.length).buffer);
-for(var i = 0; i < 65536; ++i)
-  if (u16[i] != i) throw i;
-console.log('OK');'''
-    # binaryDecode.js uses the preprocessor (and, with ASSERTIONS, assert()).
-    decode_js = building.read_and_preprocess(path_from_root('src/binaryDecode.js'))
-    write_file('test.js', decode_js + '\nvar src = ' + binary_encoded + ';\n' + test_js)
-    self.assertContained('OK', self.run_js('test.js'))
-
   @crossplatform
   def test_executable_output_default(self):
     # By default there should not be a #! line included
@@ -16681,27 +16559,6 @@ console.log('OK');'''
 
     err = self.run_process([EMCC, '-sUSE_PTHREADS', test_file('hello_world.c')], stderr=PIPE).stderr
     self.assertContained('emcc: warning: USE_PTHREADS is deprecated (prefer the standard -pthread flag). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
-
-  def test_setting_sets_validity(self):
-    from tools.settings import settings
-    from tools.settings_metadata import (
-      COMPILE_ONLY_SETTINGS,
-      COMPILE_TIME_SETTINGS,
-      EXPERIMENTAL_SETTINGS,
-      INTERNAL_SETTINGS,
-      JS_ONLY_SETTINGS,
-      MEM_SIZE_SETTINGS,
-    )
-    self.assertTrue(COMPILE_ONLY_SETTINGS <= COMPILE_TIME_SETTINGS)
-    setting_names = (
-      COMPILE_TIME_SETTINGS
-      | JS_ONLY_SETTINGS
-      | MEM_SIZE_SETTINGS
-      | INTERNAL_SETTINGS
-      | set(EXPERIMENTAL_SETTINGS)
-    )
-    for name in setting_names:
-      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings_metadata.py does not exist in settings.toml or settings_internal.toml")
 
   def test_cross_origin_storage(self):
     self.run_process([EMCC, test_file('hello_world.c'), '-sCROSS_ORIGIN_STORAGE', '-o', 'hello.js'])
