@@ -24,9 +24,10 @@
 #include <unistd.h>
 
 #include <emscripten/console.h>
-#include <emscripten/threading.h>
+#include <emscripten/eventloop.h>
 #include <emscripten/promise.h>
 #include <emscripten/proxying.h>
+#include <emscripten/threading.h>
 
 #include "dynlink.h"
 #include "pthread_impl.h"
@@ -42,10 +43,17 @@
 #endif
 
 struct async_data {
+  struct async_data* next;
   em_dlopen_callback onsuccess;
   em_arg_callback_func onerror;
   void* user_data;
+  int flags;
+  bool main_module;
+  char filename[];
 };
+
+// Queue requests on the thread that must run their callbacks.
+static thread_local struct async_data* async_tail;
 
 void __dl_vseterr(const char*, va_list);
 
@@ -192,6 +200,7 @@ static struct dso* load_library_start(const char* name, int flags) {
             p->file_data_size = size;
           } else {
             free(p->file_data);
+            p->file_data = NULL;
           }
         }
       }
@@ -421,25 +430,38 @@ int _emscripten_proxy_dlsync(pthread_t target_thread) {
 }
 #endif // _REENTRANT
 
+static void start_dlopen(void* arg);
+
+static void finish_dlopen(struct async_data* data, struct dso* dso) {
+  do_write_unlock();
+  struct async_data request = *data;
+  free(data);
+  if (request.next) {
+    emscripten_set_timeout(start_dlopen, 0, request.next);
+  } else {
+    async_tail = NULL;
+  }
+  if (dso) {
+    request.onsuccess(request.user_data, dso);
+  } else {
+    request.onerror(request.user_data);
+  }
+}
+
 static void dlopen_onsuccess(struct dso* dso, void* user_data) {
-  struct async_data* data = (struct async_data*)user_data;
   dbg("dlopen_js_onsuccess: dso=%p mem_addr=%p mem_size=%zu",
       dso,
       dso->mem_addr,
       dso->mem_size);
   load_library_done(dso);
-  do_write_unlock();
-  data->onsuccess(data->user_data, dso);
-  free(data);
+  finish_dlopen(user_data, dso);
 }
 
 static void dlopen_onerror(struct dso* dso, void* user_data) {
-  struct async_data* data = (struct async_data*)user_data;
   dbg("dlopen_js_onerror: dso=%p", dso);
-  do_write_unlock();
-  data->onerror(data->user_data);
+  free(dso->file_data);
   free(dso);
-  free(data);
+  finish_dlopen(user_data, NULL);
 }
 
 // Modified version of path_open from musl/ldso/dynlink.c
@@ -560,38 +582,68 @@ void* dlopen(const char* file, int flags) {
   return _dlopen(file, flags);
 }
 
-void emscripten_dlopen(const char* filename, int flags, void* user_data,
-                       em_dlopen_callback onsuccess, em_arg_callback_func onerror) {
-  dbg("emscripten_dlopen: %s", filename);
-  if (!filename) {
-    onsuccess(user_data, head->dso);
+static void start_dlopen(void* arg) {
+  struct async_data* data = arg;
+#ifdef _REENTRANT
+  // Another thread may need this event loop to finish synchronizing its load.
+  if (pthread_mutex_trylock(&write_lock)) {
+    emscripten_set_timeout(start_dlopen, 0, data);
     return;
   }
-  do_write_lock();
+#endif
+  if (data->main_module) {
+    finish_dlopen(data, head->dso);
+    return;
+  }
   char buf[2*NAME_MAX+2];
-  filename = find_dylib(buf, filename, sizeof buf);
+  const char* filename = find_dylib(buf, data->filename, sizeof buf);
   struct dso* p = find_existing(filename);
   if (p) {
-    do_write_unlock();
-    onsuccess(user_data, p);
+    finish_dlopen(data, p);
     return;
   }
-  p = load_library_start(filename, flags);
+  p = load_library_start(filename, data->flags);
   if (!p) {
-    do_write_unlock();
+    finish_dlopen(data, NULL);
+    return;
+  }
+
+  dbg("calling emscripten_dlopen_js %p", p);
+  _emscripten_dlopen_js(p, dlopen_onsuccess, dlopen_onerror, data);
+}
+
+void emscripten_dlopen(const char* filename,
+                       int flags,
+                       void* user_data,
+                       em_dlopen_callback onsuccess,
+                       em_arg_callback_func onerror) {
+  dbg("emscripten_dlopen: %s", filename);
+  size_t len = filename ? strlen(filename) + 1 : 0;
+  struct async_data* data = malloc(sizeof(*data) + len);
+  if (!data) {
+    error("Out of memory in emscripten_dlopen");
     onerror(user_data);
     return;
   }
+  *data = (struct async_data){
+    .onsuccess = onsuccess,
+    .onerror = onerror,
+    .user_data = user_data,
+    .flags = flags,
+    .main_module = !filename,
+  };
+  if (filename) {
+    memcpy(data->filename, filename, len);
+  }
 
-  // For async mode
-  struct async_data* d = malloc(sizeof(struct async_data));
-  d->user_data = user_data;
-  d->onsuccess = onsuccess;
-  d->onerror = onerror;
-
-  dbg("calling emscripten_dlopen_js %p", p);
-  // Unlock happens in dlopen_onsuccess/dlopen_onerror
-  _emscripten_dlopen_js(p, dlopen_onsuccess, dlopen_onerror, d);
+  struct async_data* prev = async_tail;
+  async_tail = data;
+  if (prev) {
+    prev->next = data;
+  } else {
+    // Even the first request can come from a callback that still needs dlsym.
+    emscripten_set_timeout(start_dlopen, 0, data);
+  }
 }
 
 static void promise_onsuccess(void* user_data, void* handle) {
@@ -613,15 +665,11 @@ static void promise_onerror(void* user_data) {
 // TODO(sbc): Consider inverting this and perhaps deprecating/removing
 // the old API.
 em_promise_t emscripten_dlopen_promise(const char* filename, int flags) {
-  // Create a promise that is resolved (and destroyed) once the operation
-  // succeeds.
+  // Bind the caller's promise before a synchronous allocation error can free p.
   em_promise_t p = emscripten_promise_create();
-  emscripten_dlopen(filename, flags, p, promise_onsuccess, promise_onerror);
-
-  // Create a second promise bound the first one to return the caller.  It's
-  // then up to the caller to destroy this promise.
   em_promise_t ret = emscripten_promise_create();
   emscripten_promise_resolve(ret, EM_PROMISE_MATCH, p);
+  emscripten_dlopen(filename, flags, p, promise_onsuccess, promise_onerror);
   return ret;
 }
 

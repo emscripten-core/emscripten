@@ -7515,6 +7515,27 @@ int main(int argc,char** argv) {
     self.assertContained('hello1_val by hello1:3', out)
     self.assertContained('hello1_val by hello2:3', out)
 
+  @parameterized({
+    '': (False, False),
+    'pthread': (True, False),
+    'proxy': (True, True),
+  })
+  def test_dlopen_queued(self, pthreads, proxy):
+    if pthreads:
+      self.require_pthreads()
+      self.cflags += ['-Wno-experimental']
+    if proxy:
+      self.set_setting('PROXY_TO_PTHREAD')
+    create_file('dep.c', 'int dep(void) { return 42; }\n')
+    self.emcc('dep.c', ['-sSIDE_MODULE', '-o', 'libdep.so'])
+    for name in ('a', 'b'):
+      create_file('side.c', f'int dep(void); int {name}(void) {{ return dep(); }}\n')
+      self.emcc('side.c', ['-sSIDE_MODULE', 'libdep.so', '-o', f'lib{name}.so'])
+
+    self.do_runf(test_file('other/test_dlopen_queued.c'), 'loaded a\nloaded b\nloaded main\nfailed\nfailed\nloaded a\n',
+                 cflags=['-sMAIN_MODULE=2', '-sEXIT_RUNTIME', '--embed-file', 'libdep.so',
+                         '--embed-file', 'liba.so', '--embed-file', 'libb.so'])
+
   def test_dlopen_async(self):
     create_file('side.c', 'int foo = 42;\n')
     create_file('pre.js', r'''
