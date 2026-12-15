@@ -6,7 +6,6 @@
 import os
 import shutil
 import socket
-import time
 
 if __name__ == '__main__':
   raise Exception('do not run this file directly; do something like: test/runner sockets_browser')
@@ -29,6 +28,7 @@ from sockets_common import (
   PythonTcpEchoServerProcess,
   WebsockifyServerHarness,
   requires_python_dev_packages,
+  verify_tcp_connection,
 )
 
 from tools.utils import path_from_root
@@ -198,13 +198,8 @@ class sockets_browser(BrowserCore):
                'sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n'
                'sec-websocket-version: 13\r\n'
                '\r\n')
-    for _ in range(50):
-      try:
-        sock = socket.create_connection(('localhost', port))
-        break
-      except ConnectionRefusedError:
-        time.sleep(0.1)
-    with sock:
+    self.assertTrue(verify_tcp_connection(port))
+    with socket.create_connection(('127.0.0.1', port)) as sock:
       sock.sendall(request.encode())
       response = b''
       while b'\r\n\r\n' not in response:
