@@ -11,7 +11,7 @@ import struct
 from common import RunnerCore, create_file, is_bitcode, path_from_root, test_file
 from decorators import parameterized
 
-from tools import building, utils
+from tools import building, utils, webassembly
 from tools.link import binary_encode
 from tools.utils import read_file, write_binary, write_file
 
@@ -139,3 +139,29 @@ console.log('OK');'''
     )
     for name in setting_names:
       self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings_metadata.py does not exist in settings.toml or settings_internal.toml")
+
+  def test_webassembly_extended_const(self):
+    # Test tools/webassembly.py parsing of extended-const arithmetic opcodes
+    # (i32.sub, i32.mul, i64.sub, i64.mul) in init expressions.
+    create_file('ec.wat', '''
+      (module
+        (global $g_i32_sub i32 (i32.sub (i32.const 10) (i32.const 3)))
+        (global $g_i32_mul i32 (i32.mul (i32.const 6) (i32.const 7)))
+        (global $g_i64_sub i64 (i64.sub (i64.const 100) (i64.const 42)))
+        (global $g_i64_mul i64 (i64.mul (i64.const 5) (i64.const 9)))
+      )
+    ''')
+    wasm_as = os.path.join(building.get_binaryen_bin(), 'wasm-as')
+    self.run_process([wasm_as, '--enable-extended-const', 'ec.wat', '-o', 'ec.wasm'])
+    with webassembly.Module('ec.wasm') as mod:
+      globs = mod.get_globals()
+      self.assertEqual(len(globs), 4)
+      self.assertEqual(globs[0].init, [
+        (webassembly.OpCode.I32_CONST, [10]),
+        (webassembly.OpCode.I32_CONST, [3]),
+        (webassembly.OpCode.I32_SUB, []),
+        (webassembly.OpCode.END, []),
+      ])
+      self.assertEqual(globs[1].init[2], (webassembly.OpCode.I32_MUL, []))
+      self.assertEqual(globs[2].init[2], (webassembly.OpCode.I64_SUB, []))
+      self.assertEqual(globs[3].init[2], (webassembly.OpCode.I64_MUL, []))
