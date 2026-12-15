@@ -1432,22 +1432,60 @@ function safeHeap(ast) {
 // Name minification
 
 const RESERVED = new Set([
+  // 2-character keywords
   'do',
   'if',
   'in',
+  // 3-character keywords and wasm2js/asm.js 'env'
+  'env',
   'for',
+  'let',
   'new',
   'try',
   'var',
-  'env',
-  'let',
+  // 4-character keywords and literals
   'case',
   'else',
   'enum',
-  'void',
+  'eval',
+  'null',
   'this',
+  'true',
   'void',
   'with',
+  // 5-character keywords and literals
+  'await',
+  'break',
+  'catch',
+  'class',
+  'const',
+  'false',
+  'super',
+  'throw',
+  'while',
+  'yield',
+  // 6+ character keywords and strict-mode reserved words
+  'delete',
+  'export',
+  'import',
+  'public',
+  'return',
+  'static',
+  'switch',
+  'typeof',
+  'default',
+  'extends',
+  'finally',
+  'package',
+  'private',
+  'continue',
+  'debugger',
+  'function',
+  'arguments',
+  'interface',
+  'protected',
+  'implements',
+  'instanceof',
 ]);
 const VALID_MIN_INITS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$';
 const VALID_MIN_LATERS = VALID_MIN_INITS + '0123456789';
