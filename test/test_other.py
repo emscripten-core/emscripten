@@ -522,12 +522,19 @@ class other(RunnerCore):
     self.assertContained('Hello, world!', self.run_js('run.mjs'))
 
   def test_pthread_proxying_js_oom(self):
+    create_file('lib.js', '''
+      addToLibrary({
+        proxied_js__sig: 'iii',
+        proxied_js__async: ['promise'],
+        proxied_js__proxy: 'sync',
+        proxied_js: (a, b) => a + b,
+      });
+    ''')
     self.do_runf('other/test_pthread_proxying_js_oom.c', 'done\n', cflags=[
       '-pthread',
       '-sPTHREAD_POOL_SIZE=1',
-      '-sASSERTIONS=0',
       '-sSAFE_HEAP',
-      '-Wl,--wrap=malloc',
+      '--js-library=lib.js',
     ])
 
   def test_esm_closure(self):
