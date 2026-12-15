@@ -23,6 +23,8 @@ See docs/process.md for more on how version tagging works.
 - Removed support for `-sWASM=2` (dual Wasm + wasm2js fallback output).
   `-sWASM=2` was marked as deprecated in 6.0.10 (#27655). (See #27608)
 - mimalloc was updated to 3.7.2. (#28469)
+- Settings are now described in `settings.toml` rather than `settings.js`.
+  This should not users but may require updates to documentation. (#28488)
 
 7.0.5 - 12/11/26
 ----------------

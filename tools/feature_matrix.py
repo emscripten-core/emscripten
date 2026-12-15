@@ -20,7 +20,7 @@ UNSUPPORTED = 0x7FFFFFFF
 # - DedicatedWorkerGlobalScope.name parameter for multithreading support, which
 #   landed first in Chrome 70, Firefox 55 and Safari 12.2.
 
-# N.b. when modifying these values, update comments in src/settings.js on
+# N.b. when modifying these values, update comments in src/settings.toml on
 # MIN_x_VERSION fields to match accordingly.
 OLDEST_SUPPORTED_CHROME = 85  # Released on 2020-08-25
 OLDEST_SUPPORTED_FIREFOX = 79  # Released on 2020-07-28

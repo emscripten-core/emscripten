@@ -631,20 +631,6 @@ def parse_args(newargs):  # ruff: ignore[complex-structure, too-many-branches, t
   return [a for a in newargs if a]
 
 
-def expand_byte_size_suffixes(value):
-  """Convert a string with KB/MB size suffix, such as "32MB", to number of bytes."""
-  value = value.strip()
-  match = re.match(r'^(\d+)\s*([kmgt]?b)?$', value, re.I)
-  if not match:
-    exit_with_error(f'invalid byte size `{value}`.  Valid suffixes are: kb, mb, gb, tb')
-  value, suffix = match.groups()
-  value = int(value)
-  if suffix:
-    size_suffixes = {suffix: 1024 ** i for i, suffix in enumerate(['b', 'kb', 'mb', 'gb', 'tb'])}
-    value *= size_suffixes[suffix.lower()]
-  return value
-
-
 def parse_symbol_list_file(contents):
   """Parse contents of one-symbol-per-line response file.
 
@@ -762,7 +748,7 @@ def apply_user_settings():
 
     # In those settings fields that represent amount of memory, translate suffixes to multiples of 1024.
     if key in MEM_SIZE_SETTINGS:
-      value = str(expand_byte_size_suffixes(value))
+      value = str(utils.expand_byte_size_suffixes(value))
 
     filename = None
     if value and value[0] == '@':
