@@ -7882,6 +7882,14 @@ addToLibrary({
     self.node_args += ['--permission', '--allow-fs-read=*', '--allow-fs-write=*']
     self.do_runf('fs/test_nodefs_nofollow.c', 'done\n', cflags=['-lnodefs.js'])
 
+  @requires_node
+  @parameterized({
+    '': (['-lnodefs.js', '-DNODEFS'],),
+    'noderawfs': (['-sNODERAWFS', '-DNODERAWFS'],),
+  })
+  def test_nodefs_chunked_io(self, cflags):
+    self.do_runf('fs/test_nodefs_chunked_io.c', 'done\n', cflags=['-sASSERTIONS=0'] + cflags)
+
   def test_no_output_in_normal_build(self):
     # use a command that exercises more things, to increase the chance of
     # warnings and other messages
