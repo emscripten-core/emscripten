@@ -279,7 +279,7 @@ var LibraryDylink = {
   $initFunctionsInTableMap: (exports) => {
     if (!ENVIRONMENT_IS_PTHREAD) {
       mainModuleExportSlots = [];
-      for (var name in exports) {
+      for (var name of Object.keys(exports)) {
         var value = exports[name];
         var addr = typeof value == 'function' && getFunctionAddress(value);
         if (addr) {
@@ -661,7 +661,7 @@ var LibraryDylink = {
 
 #if DYNCALLS || !WASM_BIGINT
   $registerDynCallSymbols: (exports) => {
-    for (var sym in exports) {
+    for (var sym of Object.keys(exports)) {
       if (sym.startsWith('dynCall_')) {
         var sig = sym.substring(8);
         dynCalls[sig] ??= exports[sym];
@@ -676,7 +676,7 @@ var LibraryDylink = {
     registerDynCallSymbols(exports);
 #endif
     // add symbols into global namespace TODO: weak linking etc.
-    for (var sym in exports) {
+    for (var sym of Object.keys(exports)) {
       var exp = exports[sym];
 #if ASSERTIONS == 2
       if (isSymbolDefined(sym)) {
