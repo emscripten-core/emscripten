@@ -521,6 +521,15 @@ class other(RunnerCore):
     ''')
     self.assertContained('Hello, world!', self.run_js('run.mjs'))
 
+  def test_pthread_proxying_js_oom(self):
+    self.do_runf('other/test_pthread_proxying_js_oom.c', 'done\n', cflags=[
+      '-pthread',
+      '-sPTHREAD_POOL_SIZE=1',
+      '-sASSERTIONS=0',
+      '-sSAFE_HEAP',
+      '-Wl,--wrap=malloc',
+    ])
+
   def test_esm_closure(self):
     self.run_process([EMCC, '-o', 'hello_world.mjs',
                       '--extern-post-js', test_file('modularize_post_js.js'),
