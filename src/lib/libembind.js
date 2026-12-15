@@ -523,19 +523,8 @@ var LibraryEmbind = {
       fromWireType(value) {
         var length = {{{ makeGetValue('value', '0', '*') }}};
         var payload = value + {{{ POINTER_SIZE }}};
-
-        var str;
-        if (stdStringIsUTF8) {
-          str = UTF8ToString(payload, length, true);
-        } else {
-          str = '';
-          for (var i = 0; i < length; ++i) {
-            str += String.fromCharCode(HEAPU8[payload + i]);
-          }
-        }
-
+        var str = readStdString(payload, length);
         _free(value);
-
         return str;
       },
       toWireType(destructors, value) {
