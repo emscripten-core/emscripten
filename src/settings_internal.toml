@@ -95,8 +95,8 @@ runtime logging that can help in debugging.
 default = false
 doc = '''
 Whether we should use binaryen's wasm2js to convert our wasm to JS. Set when
-wasm backend is in use with WASM=0 (to enable non-wasm output, we compile to
-wasm normally, then compile that to JS).
+WASM=0 (to enable non-wasm output, we compile to wasm normally, then compile
+that to JS).
 '''
 
 [UBSAN_RUNTIME]
