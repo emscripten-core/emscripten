@@ -1,0 +1,141 @@
+# Copyright 2026 The Emscripten Authors.  All rights reserved.
+# Emscripten is available under two separate licenses, the MIT license and the
+# University of Illinois/NCSA Open Source License.  Both these licenses can be
+# found in the LICENSE file.
+
+import importlib
+import json
+import os
+import struct
+
+from common import RunnerCore, create_file, is_bitcode, path_from_root, test_file
+from decorators import parameterized
+
+from tools import building, utils
+from tools.link import binary_encode
+from tools.utils import read_file, write_binary, write_file
+
+
+class internals(RunnerCore):
+  def test_wasm_sourcemap_line_zero(self):
+    # code at DWARF line 0 should map to no location, not to the row before it
+    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
+    emsymbolizer = importlib.import_module('tools.emsymbolizer')
+    entries = [
+      {'address': 0x10, 'line': 5, 'column': 3, 'file': 'a.c', 'eos': False},
+      {'address': 0x18, 'line': 0, 'column': 0, 'file': 'a.c', 'eos': False},
+      {'address': 0x1a, 'line': 0, 'column': 0, 'file': 'a.c', 'eos': False},
+      {'address': 0x20, 'line': 6, 'column': 1, 'file': 'a.c', 'eos': False},
+    ]
+    options = wasm_sourcemap.parse_args(['unused.wasm'])
+    write_file('a.wasm.map', json.dumps(wasm_sourcemap.build_sourcemap(entries, [], 0, options)))
+    source_map = emsymbolizer.WasmSourceMap()
+    source_map.parse('a.wasm.map')
+    # consecutive line 0 rows share one segment
+    self.assertEqual(source_map.offsets, [0x10, 0x18, 0x20])
+    self.assertEqual(source_map.lookup(0x14).line, 5)
+    self.assertIsNone(source_map.lookup(0x18).source)
+    self.assertIsNone(source_map.lookup(0x1c).source)
+    self.assertEqual(source_map.lookup(0x20).line, 6)
+    # the runtime's reader in source_map_support.js should agree
+    js = read_file(path_from_root('src/source_map_support.js'))
+    js = js[js.index('class WasmSourceMap'):js.index('let wasmSourceMap;')]
+    create_file('lookup.js', js + '''
+const map = JSON.parse(require('fs').readFileSync('a.wasm.map', 'utf8'));
+const sm = new WasmSourceMap(map);
+console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))));
+''')
+    self.assertEqual(json.loads(self.run_js('lookup.js')), [
+      {'file': 'a.c', 'line': 5, 'column': 3},
+      None,
+      None,
+      {'file': 'a.c', 'line': 6, 'column': 1},
+    ])
+
+  def test_wasm_sourcemap_extract_comp_dir_map(self):
+    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
+
+    def test(dump_file):
+      dwarfdump_output = read_file(
+          test_file(
+              os.path.join('other/wasm_sourcemap_extract_comp_dir_map',
+                           dump_file)))
+      map_stmt_list_to_comp_dir = wasm_sourcemap.extract_comp_dir_map(
+          dwarfdump_output)
+      self.assertEqual(map_stmt_list_to_comp_dir,
+                       {'0x00000000': '/emsdk/emscripten'})
+
+    # Make sure we can extract the compilation directories no matter what the
+    # order of `DW_AT_*` attributes is.
+    test('foo.wasm.dump')
+    test('bar.wasm.dump')
+
+  def test_is_bitcode(self):
+    fname = 'tmp.o'
+
+    with open(fname, 'wb') as f:
+      f.write(b'foo')
+    self.assertFalse(is_bitcode(fname))
+
+    with open(fname, 'wb') as f:
+      f.write(b'\xDE\xC0\x17\x0B')
+      f.write(16 * b'\x00')
+      f.write(b'BC')
+    self.assertTrue(is_bitcode(fname))
+
+    with open(fname, 'wb') as f:
+      f.write(b'BC')
+    self.assertTrue(is_bitcode(fname))
+
+  def test_is_ar(self):
+    fname = 'tmp.a'
+
+    with open(fname, 'wb') as f:
+      f.write(b'foo')
+    self.assertFalse(utils.is_ar(fname))
+
+    with open(fname, 'wb') as f:
+      f.write(b'!<arch>\n')
+    self.assertTrue(utils.is_ar(fname))
+
+  # Tests encoding of all byte pairs for binary encoding in SINGLE_FILE mode.
+  @parameterized({
+    '': ('',),
+    'strict': ('"use strict";',),
+  })
+  def test_binary_encode(self, extra):
+    # Encode values 0 .. 65535 into test data
+    test_data = bytearray(struct.pack('<' + 'H' * 65536, *range(65536)))
+    write_binary('data.tmp', test_data)
+    binary_encoded = binary_encode('data.tmp')
+    test_js = extra + '''
+function assert(c, m) { if (!c) throw m; }
+var u16 = new Uint16Array(binaryDecode(src, src.length).buffer);
+for(var i = 0; i < 65536; ++i)
+  if (u16[i] != i) throw i;
+console.log('OK');'''
+    # binaryDecode.js uses the preprocessor (and, with ASSERTIONS, assert()).
+    decode_js = building.read_and_preprocess(path_from_root('src/binaryDecode.js'))
+    write_file('test.js', decode_js + '\nvar src = ' + binary_encoded + ';\n' + test_js)
+    self.assertContained('OK', self.run_js('test.js'))
+
+  def test_setting_sets_validity(self):
+    from tools.settings import settings
+    from tools.settings_metadata import (
+      COMPILE_ONLY_SETTINGS,
+      COMPILE_TIME_SETTINGS,
+      EXPERIMENTAL_SETTINGS,
+      INTERNAL_SETTINGS,
+      JS_ONLY_SETTINGS,
+      MEM_SIZE_SETTINGS,
+    )
+    self.assertTrue(COMPILE_ONLY_SETTINGS <= COMPILE_TIME_SETTINGS)
+    setting_names = (
+      COMPILE_TIME_SETTINGS
+      | JS_ONLY_SETTINGS
+      | MEM_SIZE_SETTINGS
+      | INTERNAL_SETTINGS
+      | set(EXPERIMENTAL_SETTINGS)
+    )
+    for name in setting_names:
+      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings_metadata.py does not exist in settings.toml or settings_internal.toml")
