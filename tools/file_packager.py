@@ -362,7 +362,7 @@ def main():  # ruff: ignore[complex-structure, too-many-branches, too-many-state
   try:
     args = substitute_response_files(sys.argv[1:])
   except OSError as e:
-    utils.exit_with_error(e)
+    utils.exit_with_error(str(e))
 
   if '--help' in args:
     print(__doc__.strip())
