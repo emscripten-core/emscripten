@@ -676,6 +676,7 @@ var LibraryDylink = {
     registerDynCallSymbols(exports);
 #endif
     // add symbols into global namespace TODO: weak linking etc.
+    // We intentionally use Object.keys over Object.values for performance reasons
     for (var sym of Object.keys(exports)) {
       var exp = exports[sym];
 #if ASSERTIONS == 2
