@@ -68,13 +68,6 @@ void emscripten_set_socket_connection_callback(void *userData, em_socket_callbac
 void emscripten_set_socket_message_callback(void *userData, em_socket_callback callback);
 void emscripten_set_socket_close_callback(void *userData, em_socket_callback callback);
 
-// getaddrinfo() as one asynchronous lookup in three variants. Each resolves
-// to the head of a newly allocated addrinfo list (free with freeaddrinfo()),
-// or a (negative) EAI_* code. emscripten_dns_lookup() is synchronous (it is
-// what getaddrinfo() calls): where the stack cannot wait for a real lookup -
-// the main thread without ASYNCIFY/JSPI - it returns EAI_AGAIN.
-// emscripten_dns_lookup_promise() returns an em_promise_t fulfilled with the
-// result.
 struct addrinfo;
 intptr_t emscripten_dns_lookup(const char *name, const char *service, const struct addrinfo *hints);
 em_promise_t emscripten_dns_lookup_promise(const char *name, const char *service, const struct addrinfo *hints);

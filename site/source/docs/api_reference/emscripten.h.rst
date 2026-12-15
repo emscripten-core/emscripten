@@ -1608,7 +1608,7 @@ Functions
 .. c:function:: intptr_t emscripten_dns_lookup(const char *name, const char *service, const struct addrinfo *hints)
                 em_promise_t emscripten_dns_lookup_promise(const char *name, const char *service, const struct addrinfo *hints)
 
-  ``getaddrinfo()`` as one asynchronous lookup in two variants. Each
+  ``emscripten_dns_lookup()`` performs a DNS lookup in two variants. Each
   resolves to the head of a newly allocated ``addrinfo`` list (free it with
   ``freeaddrinfo()``), or a negative ``EAI_*`` code.
 

@@ -1174,9 +1174,9 @@ addToLibrary({
 #endif
   },
 
-  // getaddrinfo() as one asynchronous body with variants: resolves to the
-  // head of a newly allocated addrinfo list (freed with freeaddrinfo), or an
-  // EAI_* code (negative). Numeric addresses and errors complete
+  // emscripten_dns_lookup() as one asynchronous body with variants: resolves
+  // to the head of a newly allocated addrinfo list (freed with freeaddrinfo),
+  // or an EAI_* code (negative). Numeric addresses and errors complete
   // synchronously; under NODERAWSOCKETS a hostname awaits node:dns, or is
   // EAI_AGAIN where the caller cannot wait. getaddrinfo() itself
   // (system/lib/libc/getaddrinfo.c) calls the synchronous form.
