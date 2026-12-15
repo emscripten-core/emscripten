@@ -542,6 +542,32 @@ class other(RunnerCore):
       '--js-library=lib.js',
     ] + extra_cflags)
 
+  def test_pthread_checkmailbox_no_initial_run(self):
+    self.run_process([
+      EMCC,
+      test_file('other/test_pthread_checkmailbox_no_initial_run.c'),
+      '-pthread',
+      '-sPTHREAD_POOL_SIZE=1',
+      '-sEXIT_RUNTIME',
+      '-sMODULARIZE',
+      '-sEXPORT_NAME=CreateMod',
+      '-sEXPORTED_FUNCTIONS=_start_bg',
+      '-o', 'mod.js',
+    ])
+    create_file('run.js', '''
+      const CreateMod = require('./mod.js');
+      const keepalive = setInterval(() => {}, 1000);
+      CreateMod({
+        noInitialRun: true,
+        onExit(code) {
+          console.log('ON_EXIT:' + code);
+          clearInterval(keepalive);
+        },
+      }).then((m) => { m._start_bg(); });
+    ''')
+    out = self.run_js('run.js')
+    self.assertContained('A: proxied write from pthread\nB: second proxied write from pthread\nON_EXIT:0\n', out)
+
   def test_esm_closure(self):
     self.run_process([EMCC, '-o', 'hello_world.mjs',
                       '--extern-post-js', test_file('modularize_post_js.js'),

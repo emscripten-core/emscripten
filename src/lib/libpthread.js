@@ -303,10 +303,10 @@ var LibraryPThread = {
             spawnThread(d);
             break;
           case CMD_CLEANUP_THREAD:
-            // cleanupThread needs to be run via callUserCallback since it calls
-            // back into user code to free thread data. Without this it's possible
-            // the unwind or ExitStatus exception could escape here.
-            callUserCallback(() => cleanupThread(d.thread));
+            // cleanupThread needs to handle exceptions since it calls back into
+            // user code to free thread data, without triggering maybeExit()
+            // when nothing was keeping the runtime alive (e.g. noInitialRun).
+            runInternalPthreadCallback(() => cleanupThread(d.thread));
             break;
 #if MAIN_MODULE
           case CMD_MARK_AS_FINISHED:
@@ -1282,6 +1282,31 @@ var LibraryPThread = {
   },
 #endif // MAIN_MODULE
 
+  // Like callUserCallback, but skips maybeExit() when keepRuntimeAlive() was
+  // already false before the callback ran. This prevents internal pthread
+  // messages (mailbox servicing, thread cleanup) from tearing down an
+  // EXIT_RUNTIME=1 runtime when noInitialRun is true or before an entry point
+  // exits, while still exiting when a callback drops the last keepalive.
+  $runInternalPthreadCallback__internal: true,
+  $runInternalPthreadCallback: (func) => {
+#if !MINIMAL_RUNTIME
+    if (!ENVIRONMENT_IS_PTHREAD && !keepRuntimeAlive()) {
+#if EXIT_RUNTIME
+      if (runtimeExited || ABORT) return;
+#else
+      if (ABORT) return;
+#endif
+      try {
+        func();
+      } catch (e) {
+        handleException(e);
+      }
+      return;
+    }
+#endif
+    callUserCallback(func);
+  },
+
   $checkMailbox__deps: ['pthread_self', '_emscripten_check_mailbox'],
   $checkMailbox: () => {
     // checkMailbox can be called after the pthread has shut down. See
@@ -1294,7 +1319,7 @@ var LibraryPThread = {
 #endif
     var pthread_ptr = _pthread_self();
     if (!pthread_ptr) return;
-    callUserCallback(() => {
+    runInternalPthreadCallback(() => {
       // If we are using Atomics.waitAsync as our notification mechanism, wait
       // for a notification before processing the mailbox to avoid missing any
       // work that could otherwise arrive after we've finished processing the
