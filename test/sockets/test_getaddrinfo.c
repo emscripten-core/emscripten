@@ -77,9 +77,7 @@ int main() {
   assert(err == EAI_NONAME);
   err = getaddrinfo("", "80", &hints, &servinfo);
   assert(err == EAI_NONAME);
-  char long_host[256];
-  memset(long_host, 'a', sizeof(long_host) - 1);
-  long_host[sizeof(long_host) - 1] = 0;
+  char long_host[256] = {[0 ... 254] = 'a'};
   err = getaddrinfo(long_host, "80", &hints, &servinfo);
   assert(err == EAI_NONAME);
 
