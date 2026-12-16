@@ -14,6 +14,7 @@
 
 #include <arpa/inet.h>
 #include <assert.h>
+#include <emscripten/em_asm.h>
 #include <emscripten/eventloop.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -143,8 +144,6 @@ int main(void) {
   int err = getaddrinfo("nonexistent.invalid", NULL, &hints, &res);
   assert(err == EAI_NONAME || err == EAI_AGAIN);
   assert(!res);
-  assert(getaddrinfo("a b", NULL, &hints, &res) == EAI_NONAME);
-  assert(!res);
 
   // gethostbyname() resolves through the same lookup.
   h = gethostbyname("localhost");
@@ -175,6 +174,17 @@ int main(void) {
   h = gethostbyaddr(&loopback, sizeof(loopback), AF_INET);
   assert(h && !strcmp(h->h_name, host));
   assert(reverse("127.0.0.1", NI_NUMERICHOST, host, sizeof(host)) == 0);
+  assert(!strcmp(host, "127.0.0.1"));
+
+  // Force node:dns to throw before calling the callback.
+  MAIN_THREAD_EM_ASM({
+    const dns = (process.getBuiltinModule || require)('dns');
+    dns.lookup = dns.lookupService = () => { throw new Error('DNS lookup failed'); };
+  });
+  assert(!lookup("localhost", AF_INET, EAI_NONAME));
+  assert(reverse("127.0.0.1", NI_NAMEREQD, host, sizeof(host)) == EAI_NONAME);
+  host[0] = 0;
+  assert(reverse("127.0.0.1", 0, host, sizeof(host)) == 0);
   assert(!strcmp(host, "127.0.0.1"));
 #endif
 

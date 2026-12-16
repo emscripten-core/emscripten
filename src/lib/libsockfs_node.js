@@ -80,9 +80,7 @@ var NodeSockFSLibrary = {
       else if (family === AF_INET6) opts.family = 6;
       var dns = nodeSockHelpers.getDns();
       return new Promise((resolve) => {
-        // dns.lookup() throws synchronously on invalid hostnames (e.g.
-        // ERR_INVALID_ARG_VALUE in newer Node, DEP0118 under
-        // --throw-deprecation); resolve to EAI_NONAME instead of rejecting.
+        // Node 25+ throws ERR_INVALID_ARG_VALUE for an empty hostname.
         try {
           dns.lookup(name, opts, (err, addresses) => {
             if (err) {
@@ -111,13 +109,13 @@ var NodeSockFSLibrary = {
     lookupService(addr, port) {
       var dns = nodeSockHelpers.getDns();
       return new Promise((resolve) => {
-        // dns.lookupService() throws DNSException / ERR_INVALID_ARG_VALUE
-        // synchronously when cares.getnameinfo() fails immediately.
+        // dns.lookupService() throws if it can't start the reverse lookup.
         try {
           dns.lookupService(addr, port, (err, hostname) => {
             resolve(err ? null : hostname);
           });
         } catch {
+          // getnameinfo() can still return the numeric address.
           resolve(null);
         }
       });
