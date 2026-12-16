@@ -3,7 +3,6 @@
 # University of Illinois/NCSA Open Source License.  Both these licenses can be
 # found in the LICENSE file.
 
-import importlib
 import json
 import logging
 import os
@@ -1192,10 +1191,6 @@ def emit_wasm_source_map(wasm_file, map_file, final_wasm):
   # source file paths must be relative to the location of the map (which is
   # emitted alongside the wasm)
   base_path = os.path.dirname(os.path.abspath(final_wasm))
-
-  # TODO(sbc): Rename wasm-sourcemap so it can be imported directly without
-  # importlib.
-  wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
   sourcemap_cmd = [wasm_file,
                    '--dwarfdump=' + LLVM_DWARFDUMP,
                    '-o', map_file,
@@ -1207,10 +1202,12 @@ def emit_wasm_source_map(wasm_file, map_file, final_wasm):
   if settings.GENERATE_SOURCE_MAP == 2:
     sourcemap_cmd += ['--sources']
 
+  # TODO(sbc): Move this to top of the file and find a way to break dependency cycle.
+  from . import wasm_sourcemap
   # TODO(sbc): Convert to using library internal API instead of running `main` here
   rtn = wasm_sourcemap.main(sourcemap_cmd)
   if rtn != 0:
-    exit_with_error('wasm-sourcemap failed (%s)', sourcemap_cmd)
+    exit_with_error('wasm_sourcemap failed (%s)', sourcemap_cmd)
 
 
 def get_binaryen_feature_flags():

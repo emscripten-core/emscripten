@@ -3090,7 +3090,7 @@ SOURCE_MAP_PREFIXES
 ===================
 
 List of path substitutions to apply in the "sources" field of the source map.
-Corresponds to the ``--prefix`` option used in ``tools/wasm-sourcemap.py``.
+Corresponds to the ``--prefix`` option used in ``tools/wasm_sourcemap.py``.
 Must be used with ``-gsource-map``.
 
 This setting allows to map path prefixes to the proper ones so that the final

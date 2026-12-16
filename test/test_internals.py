@@ -3,7 +3,6 @@
 # University of Illinois/NCSA Open Source License.  Both these licenses can be
 # found in the LICENSE file.
 
-import importlib
 import json
 import os
 import struct
@@ -11,7 +10,7 @@ import struct
 from common import RunnerCore, create_file, is_bitcode, path_from_root, test_file
 from decorators import parameterized
 
-from tools import building, utils, webassembly
+from tools import building, emsymbolizer, utils, wasm_sourcemap, webassembly
 from tools.link import binary_encode
 from tools.utils import read_file, write_binary, write_file
 
@@ -19,8 +18,6 @@ from tools.utils import read_file, write_binary, write_file
 class internals(RunnerCore):
   def test_wasm_sourcemap_line_zero(self):
     # code at DWARF line 0 should map to no location, not to the row before it
-    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
-    emsymbolizer = importlib.import_module('tools.emsymbolizer')
     entries = [
       {'address': 0x10, 'line': 5, 'column': 3, 'file': 'a.c', 'eos': False},
       {'address': 0x18, 'line': 0, 'column': 0, 'file': 'a.c', 'eos': False},
@@ -53,8 +50,6 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
     ])
 
   def test_wasm_sourcemap_extract_comp_dir_map(self):
-    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
-
     def test(dump_file):
       dwarfdump_output = read_file(
           test_file(
