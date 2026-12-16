@@ -765,7 +765,7 @@ function getWasmImports() {
 #if PTHREADS
     initFunctionsInTableMap(origExports);
 #endif
-    updateGOT(origExports);
+    setMainModuleExports(origExports);
 #endif
 
 #if EXPORTED_RUNTIME_METHODS.has('wasmExports')
