@@ -6389,6 +6389,46 @@ int main(void) {
     output = self.run_js('run.mjs')
     self.assertContained('done init\nHello, world!\ngot module\n', output)
 
+  @also_with_wasmfs
+  @crossplatform
+  def test_modularize_preinit(self):
+    create_file('src.c', r'''
+      #include <assert.h>
+      #include <stdio.h>
+      int main() {
+        FILE* f = fopen("/test.txt", "r");
+        assert(f);
+        char buf[32] = {0};
+        fread(buf, 1, sizeof(buf) - 1, f);
+        printf("%s\n", buf);
+        fclose(f);
+        return 0;
+      }
+    ''')
+    create_file('run.mjs', '''
+    import Module from './out.mjs';
+    let preInitArg;
+    const mod = await Module({
+      preInit: (m) => {
+        preInitArg = m;
+        m.FS.createDataFile('/', 'test.txt', new TextEncoder().encode('hello from preInit'), true, false);
+      }
+    });
+    if (preInitArg !== mod) throw new Error('unexpected Module arg');
+    ''')
+    self.emcc('src.c', ['-sMODULARIZE', '-sEXPORTED_RUNTIME_METHODS=FS', '-o', 'out.mjs'])
+    self.assertContained('hello from preInit\n', self.run_js('run.mjs'))
+
+  def test_modularize_instance_preinit(self):
+    create_file('run.mjs', '''
+    import init from './hello_world.mjs';
+    await init({
+      preInit: (m) => console.log('preInit:', typeof m),
+    });
+    ''')
+    self.emcc('hello_world.c', ['-o', 'hello_world.mjs', '-sMODULARIZE=instance', '-Wno-experimental'])
+    self.assertContained('preInit: object\nHello, world!\n', self.run_js('run.mjs'))
+
   def test_modularize_run_dependency(self):
     # Ensure that dependencies are fulfilled before the module promise is resolved.
     create_file('pre.js', '''
