@@ -143,6 +143,8 @@ int main(void) {
   int err = getaddrinfo("nonexistent.invalid", NULL, &hints, &res);
   assert(err == EAI_NONAME || err == EAI_AGAIN);
   assert(!res);
+  assert(getaddrinfo("a b", NULL, &hints, &res) == EAI_NONAME);
+  assert(!res);
 
   // gethostbyname() resolves through the same lookup.
   h = gethostbyname("localhost");

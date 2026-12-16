@@ -248,6 +248,47 @@ class sockets_node(RunnerCore):
     # Same, unwinding the wasm stack under ASYNCIFY.
     self.do_runf('sockets/test_dns.c', 'done\n', cflags=['-sNODERAWSOCKETS', '-sASYNCIFY', '-sEXIT_RUNTIME'])
 
+  def test_noderawsockets_dns_sync_throw(self):
+    # Synchronous throws from node:dns (e.g. ERR_INVALID_ARG_VALUE on invalid
+    # hostnames, or DNSException from lookupService) resolve to EAI_NONAME
+    # rather than rejecting the lookup promise.
+    create_file('dns_throw.js', '''
+      if (typeof process == 'object') {
+        var dnsMod = (process.getBuiltinModule || require)('dns');
+        dnsMod.lookup = () => {
+          throw Object.assign(new TypeError('invalid hostname'), { code: 'ERR_INVALID_ARG_VALUE' });
+        };
+        dnsMod.lookupService = () => {
+          throw Object.assign(new Error('getnameinfo failed'), { code: 'EINVAL' });
+        };
+      }
+    ''')
+    self.do_run('''
+      #include <arpa/inet.h>
+      #include <assert.h>
+      #include <netdb.h>
+      #include <stdio.h>
+      #include <string.h>
+      #include <sys/socket.h>
+
+      int main(void) {
+        struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM };
+        struct addrinfo* res = NULL;
+        assert(getaddrinfo("bad.invalid", NULL, &hints, &res) == EAI_NONAME);
+        assert(!res);
+
+        struct sockaddr_in sa = { .sin_family = AF_INET };
+        sa.sin_addr.s_addr = inet_addr("127.0.0.1");
+        char host[64];
+        assert(getnameinfo((struct sockaddr*)&sa, sizeof(sa), host, sizeof(host), NULL, 0, NI_NAMEREQD) == EAI_NONAME);
+        assert(getnameinfo((struct sockaddr*)&sa, sizeof(sa), host, sizeof(host), NULL, 0, 0) == 0);
+        assert(!strcmp(host, "127.0.0.1"));
+
+        printf("done\\n");
+        return 0;
+      }
+    ''', 'done\n', force_c=True, cflags=['-sNODERAWSOCKETS', '-sASYNCIFY', '-sEXIT_RUNTIME', '--pre-js=dns_throw.js'])
+
   def test_noderawsockets_epoll_socket_blocking(self):
     # A blocking epoll_wait() on a socket is woken by an incoming datagram
     # through the unified readiness wait-queue (the SOCKFS.emit bridge), with

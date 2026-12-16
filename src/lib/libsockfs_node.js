@@ -78,33 +78,48 @@ var NodeSockFSLibrary = {
       var opts = { all: true };
       if (family === AF_INET) opts.family = 4;
       else if (family === AF_INET6) opts.family = 6;
+      var dns = nodeSockHelpers.getDns();
       return new Promise((resolve) => {
-        nodeSockHelpers.getDns().lookup(name, opts, (err, addresses) => {
-          if (err) {
-            switch (err.code) {
-              case 'EAI_AGAIN':
-              case 'ETIMEDOUT':
-              case 'ESERVFAIL':
-              case 'EREFUSED':
-                return resolve(EAI_AGAIN);
-              default:
-                return resolve(EAI_NONAME);
+        // dns.lookup() throws synchronously on invalid hostnames (e.g.
+        // ERR_INVALID_ARG_VALUE in newer Node, DEP0118 under
+        // --throw-deprecation); resolve to EAI_NONAME instead of rejecting.
+        try {
+          dns.lookup(name, opts, (err, addresses) => {
+            if (err) {
+              switch (err.code) {
+                case 'EAI_AGAIN':
+                case 'ETIMEDOUT':
+                case 'ESERVFAIL':
+                case 'EREFUSED':
+                  return resolve(EAI_AGAIN);
+                default:
+                  return resolve(EAI_NONAME);
+              }
             }
-          }
-          if (!addresses.length) return resolve(EAI_NONAME);
-          resolve(addresses.map((a) => a.family === 6 ?
-            { family: AF_INET6, addr: inetPton6(a.address) } :
-            { family: AF_INET, addr: inetPton4(a.address) }));
-        });
+            if (!addresses.length) return resolve(EAI_NONAME);
+            resolve(addresses.map((a) => a.family === 6 ?
+              { family: AF_INET6, addr: inetPton6(a.address) } :
+              { family: AF_INET, addr: inetPton4(a.address) }));
+          });
+        } catch {
+          resolve(EAI_NONAME);
+        }
       });
     },
     // Reverse-resolve a numeric address via node:dns. Resolves to the host
     // name, or null when there is none.
     lookupService(addr, port) {
+      var dns = nodeSockHelpers.getDns();
       return new Promise((resolve) => {
-        nodeSockHelpers.getDns().lookupService(addr, port, (err, hostname) => {
-          resolve(err ? null : hostname);
-        });
+        // dns.lookupService() throws DNSException / ERR_INVALID_ARG_VALUE
+        // synchronously when cares.getnameinfo() fails immediately.
+        try {
+          dns.lookupService(addr, port, (err, hostname) => {
+            resolve(err ? null : hostname);
+          });
+        } catch {
+          resolve(null);
+        }
       });
     },
     // True when node:dgram exposes both synchronous bindSync and connectSync
