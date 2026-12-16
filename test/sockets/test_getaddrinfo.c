@@ -80,6 +80,12 @@ int main() {
   char long_host[256] = {[0 ... 254] = 'a'};
   err = getaddrinfo(long_host, "80", &hints, &servinfo);
   assert(err == EAI_NONAME);
+  // A two-byte é makes this 254 characters but still 255 bytes.
+  memcpy(long_host, "\xc3\xa9", 2);
+  assert(getaddrinfo(long_host, "80", &hints, &servinfo) == EAI_NONAME);
+  long_host[254] = 0;
+  assert(getaddrinfo(long_host, "80", &hints, &servinfo) == 0);
+  freeaddrinfo(servinfo);
 
   // invalid socket type
   memset(&hints, 0, sizeof(hints));
