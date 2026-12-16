@@ -1021,7 +1021,7 @@ addToLibrary({
       }
       prev = ai;
     }
-    return head;
+    return head || EAI_NONAME;
   },
 
   // The getaddrinfo body, allocating nothing. Returns an EAI_* code or a

@@ -27,6 +27,7 @@
 
 int stage;
 int returned;
+char long_host[260];
 
 struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM };
 struct addrinfo h4 = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM };
@@ -67,8 +68,8 @@ void lookup(const char* name, const char* service, struct addrinfo* hints,
 }
 
 em_promise_result_t on_host(void** result, void* data, void* value) {
-  assert(stage++ == 2);
-  assert((intptr_t)value > 0);
+  assert(stage++ == 4);
+  assert((uintptr_t)value <= (uintptr_t)-4096 && value != NULL);
   check_localhost(value);
   printf("done\n");
 #ifdef __EMSCRIPTEN_PTHREADS__
@@ -77,9 +78,9 @@ em_promise_result_t on_host(void** result, void* data, void* value) {
   return EM_PROMISE_FULFILL;
 }
 
-em_promise_result_t on_error(void** result, void* data, void* value) {
-  assert(stage++ == 1);
-  assert((intptr_t)value == EAI_SERVICE);
+em_promise_result_t on_invalid(void** result, void* data, void* value) {
+  assert(stage++ == 3);
+  assert((intptr_t)value == EAI_NONAME);
 
   // A hostname: pending until node:dns answers.
   lookup("localhost", "80", &h4, on_host);
@@ -88,6 +89,24 @@ em_promise_result_t on_error(void** result, void* data, void* value) {
   struct addrinfo* res;
   assert(getaddrinfo("localhost", "80", &h4, &res) == EAI_AGAIN);
 #endif
+  return EM_PROMISE_FULFILL;
+}
+
+em_promise_result_t on_empty(void** result, void* data, void* value) {
+  assert(stage++ == 2);
+  assert((intptr_t)value == EAI_NONAME);
+
+  // Over-long and invalid hostnames also resolve to EAI_NONAME.
+  lookup(long_host, NULL, &hints, on_invalid);
+  return EM_PROMISE_FULFILL;
+}
+
+em_promise_result_t on_error(void** result, void* data, void* value) {
+  assert(stage++ == 1);
+  assert((intptr_t)value == EAI_SERVICE);
+
+  // An empty hostname resolves to EAI_NONAME rather than rejecting.
+  lookup("", NULL, &hints, on_empty);
   return EM_PROMISE_FULFILL;
 }
 
@@ -106,12 +125,16 @@ em_promise_result_t on_numeric(void** result, void* data, void* value) {
 }
 
 int main() {
+  memset(long_host, 'a', sizeof(long_host) - 1);
   // The synchronous form completes for a numeric address and an error.
   struct addrinfo* res = NULL;
   assert(getaddrinfo("10.9.8.7", "80", &hints, &res) == 0);
   check_v4(res, "10.9.8.7");
   freeaddrinfo(res);
   assert(getaddrinfo("10.9.8.7", "http", &hints, &res) == EAI_SERVICE);
+  assert(getaddrinfo("", NULL, &hints, &res) == EAI_NONAME);
+  assert(getaddrinfo("", "80", &hints, &res) == EAI_NONAME);
+  assert(getaddrinfo(long_host, NULL, &hints, &res) == EAI_NONAME);
 
   lookup("10.9.8.7", "80", &hints, on_numeric);
   returned = 1;
