@@ -394,6 +394,7 @@ commands:
           environment:
             EMTEST_DETECT_TEMPFILE_LEAKS: "0"
             EMTEST_HEADLESS: "1"
+            EMTEST_SWIFTSHADER: "1"
             EMTEST_CORES: "2"
           command: |
             # There are tests in the browser test suite that using libraries
@@ -478,6 +479,7 @@ commands:
             EMTEST_LACKS_SOUND_HARDWARE: "1"
             EMTEST_DETECT_TEMPFILE_LEAKS: "0"
             EMTEST_HEADLESS: "1"
+            EMTEST_SWIFTSHADER: "1"
             EMTEST_CORES: "2"
           command: |
             test/runner sockets_node sockets_browser
