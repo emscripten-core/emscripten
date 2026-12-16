@@ -78,10 +78,14 @@ commands:
       - run:
           name: emsdk_env.sh
           command: |
+            # construct_env emits a literal `export PATH="..."` (without `$PATH`).
+            # Guard with EMSDK so nested bash scripts inherit PATH changes.
+            echo 'if [ -z "${EMSDK:-}" ]; then' >> $BASH_ENV
             EMSDK_BASH=1 ~/emsdk/emsdk construct_env >> $BASH_ENV
             # In order make our external version of emscripten use the emsdk
             # config we need to explicitly set EM_CONFIG here.
             echo "export EM_CONFIG=~/emsdk/.emscripten" >> $BASH_ENV
+            echo 'fi' >> $BASH_ENV
   bootstrap:
     description: "bootstrap"
     steps:
@@ -187,11 +191,11 @@ commands:
             # Write the version of clang into a file for use in the ccache key
             ./upstream/bin/clang --version > clang_version.txt
             echo "clang version:"
-            cat ~/emsdk/clang_version.txt
+            cat clang_version.txt
             # Remove the emsdk version of emscripten to save space in the
             # persistent workspace and to avoid any confusion with the version
             # we are trying to test.
-            rm -Rf emscripten
+            rm -Rf emscripten upstream/emscripten
             echo "import os" >> .emscripten
             # We use an out-of-tree cache directory so it can be part of the
             # persisted workspace (see below).
