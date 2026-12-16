@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 
 struct addrinfo* lookup(const char* name, int family, int expect) {
   struct addrinfo hints = {0};
@@ -97,6 +98,10 @@ int main(void) {
   assert(((struct in_addr*)h->h_addr_list[0])->s_addr == inet_addr("10.9.8.7"));
   assert(!h->h_addr_list[1]);
   assert(!strcmp(h->h_name, "10.9.8.7"));
+
+  struct sockaddr_un sa = {.sun_family = AF_UNIX, .sun_path = "test.sock"};
+  assert(getnameinfo((struct sockaddr*)&sa, sizeof(sa), host, sizeof(host), NULL, 0, 0) == EAI_FAMILY);
+  assert(getnameinfo((struct sockaddr*)&sa, sizeof(sa), host, sizeof(host), NULL, 0, NI_NUMERICHOST) == EAI_FAMILY);
 
   // A hostname is a real node:dns lookup.
 #ifdef NO_WAIT
