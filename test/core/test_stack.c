@@ -8,7 +8,7 @@
 #include <assert.h>
 #include <stdio.h>
 
-int test(int i) {
+__attribute__((noinline)) int test(int i) {
   int x = 10;
   int ret = (long)&x;  // both for the number, and forces x to not be nativized
   if (i > 0) {
