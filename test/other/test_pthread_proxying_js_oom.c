@@ -15,7 +15,7 @@ _Atomic int fail_malloc_countdown = 0;
 _Atomic int rejected_count = 0;
 
 void* malloc(size_t size) {
-  int prev = atomic_load(&fail_malloc_countdown);
+  int prev = fail_malloc_countdown;
   while (prev > 0) {
     if (atomic_compare_exchange_weak(&fail_malloc_countdown, &prev, prev - 1)) {
       if (prev == 1) {
