@@ -69,6 +69,20 @@ int main() {
   // despite documenting EAI_NONAME as the right result for that case
   // assert(err == EAI_NONAME);
 
+  // empty and over-long hostnames
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  err = getaddrinfo("", NULL, &hints, &servinfo);
+  assert(err == EAI_NONAME);
+  err = getaddrinfo("", "80", &hints, &servinfo);
+  assert(err == EAI_NONAME);
+  char long_host[256];
+  memset(long_host, 'a', sizeof(long_host) - 1);
+  long_host[sizeof(long_host) - 1] = 0;
+  err = getaddrinfo(long_host, "80", &hints, &servinfo);
+  assert(err == EAI_NONAME);
+
   // invalid socket type
   memset(&hints, 0, sizeof(hints));
   hints.ai_family = AF_INET;

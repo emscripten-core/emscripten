@@ -964,6 +964,12 @@ addToLibrary({
     }
   },
 
+  ...defineInternalConsts({
+    // RFC 1035 limits DNS names to 255 wire octets: 253 characters, or 254
+    // with a trailing root dot (matching musl's is_valid_hostname).
+    $MAX_HOSTNAME_LEN: 254,
+  }),
+
   getaddrinfo__deps: ['malloc', 'htonl'],
   getaddrinfo__proxy: 'sync',
 #if NODERAWSOCKETS && (PTHREADS || ASYNCIFY)
@@ -1116,6 +1122,9 @@ addToLibrary({
     // try as a numeric address
     //
     node = UTF8ToString(node);
+    if (!node || node.length > MAX_HOSTNAME_LEN) {
+      return EAI_NONAME;
+    }
     addr = inetPton4(node);
     if (addr !== null) {
       // incoming node is a valid ipv4 address

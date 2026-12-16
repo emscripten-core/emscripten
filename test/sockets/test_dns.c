@@ -91,6 +91,11 @@ int main(void) {
   struct addrinfo* res = lookup("10.9.8.7", AF_UNSPEC, 0);
   assert(count_v4(res, "10.9.8.7") == 1 && !res->ai_next);
   freeaddrinfo(res);
+  lookup("", AF_UNSPEC, EAI_NONAME);
+  char long_host[256];
+  memset(long_host, 'a', sizeof(long_host) - 1);
+  long_host[sizeof(long_host) - 1] = 0;
+  lookup(long_host, AF_UNSPEC, EAI_NONAME);
 
   // gethostbyname() of a numeric address needs no lookup either.
   struct hostent* h = gethostbyname("10.9.8.7");
