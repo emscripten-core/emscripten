@@ -54,15 +54,12 @@ enum {
   _EMVAL_LAST_RESERVED_HANDLE = 8,
 };
 
-typedef struct _EM_DESTRUCTORS* EM_DESTRUCTORS;
 typedef struct _EM_INVOKER* EM_INVOKER;
 typedef double EM_GENERIC_WIRE_TYPE;
 typedef const void* EM_VAR_ARGS;
 
 void _emval_incref(EM_VAL value);
 void _emval_decref(EM_VAL value);
-
-void _emval_run_destructors(EM_DESTRUCTORS handle);
 
 EM_VAL _emval_new_array(void);
 EM_VAL _emval_new_array_from_memory_view(EM_VAL mv);
@@ -93,13 +90,11 @@ EM_GENERIC_WIRE_TYPE _emval_invoke(
     EM_INVOKER caller,
     EM_VAL handle,
     const char* methodName,
-    EM_DESTRUCTORS* destructors,
     EM_VAR_ARGS argv);
 int64_t _emval_invoke_i64(
     EM_INVOKER caller,
     EM_VAL handle,
     const char* methodName,
-    EM_DESTRUCTORS* destructors,
     EM_VAR_ARGS argv);
 EM_VAL _emval_typeof(EM_VAL value);
 bool _emval_instanceof(EM_VAL object, EM_VAL constructor);
@@ -126,24 +121,6 @@ struct symbol_registrar {
   symbol_registrar() {
     internal::_emval_register_symbol(address);
   }
-};
-
-struct DestructorsRunner {
-public:
-  explicit DestructorsRunner(EM_DESTRUCTORS d)
-      : destructors(d)
-  {}
-  ~DestructorsRunner() {
-    if (destructors) {
-      _emval_run_destructors(destructors);
-    }
-  }
-
-  DestructorsRunner(const DestructorsRunner&) = delete;
-  void operator=(const DestructorsRunner&) = delete;
-
-private:
-  EM_DESTRUCTORS destructors;
 };
 
 template<typename WireType>
@@ -275,6 +252,20 @@ struct WireTypePack {
 private:
   std::array<GenericWireType, PackSize<Args...>::value> elements;
 };
+
+template<typename RetWire>
+EMSCRIPTEN_ALWAYS_INLINE RetWire invokeEmval(
+    EM_INVOKER mc,
+    EM_VAL handle,
+    const char* methodName,
+    EM_VAR_ARGS argv) {
+  if constexpr (std::is_integral<RetWire>::value && sizeof(RetWire) == 8) {
+    // 64-bit integers can't go through "generic wire type" because double and int64 have different ABI.
+    return static_cast<RetWire>(_emval_invoke_i64(mc, handle, methodName, argv));
+  } else {
+    return GenericWireTypeConverter<RetWire>::from(_emval_invoke(mc, handle, methodName, argv));
+  }
+}
 
 template<EM_INVOKER_KIND Kind, typename ReturnType, size_t ArgCount>
 inline void recordEmvalInvokerDescriptor() {
@@ -627,27 +618,17 @@ private:
       _emval_create_invoker(argTypes.getCount(), argTypes.getTypes(), Kind));
 
     WireTypePack<Args...> argv(std::forward<Args>(args)...);
-    EM_DESTRUCTORS destructors = nullptr;
 
-    RetWire result;
-    if constexpr (std::is_integral<RetWire>::value && sizeof(RetWire) == 8) {
-      // 64-bit integers can't go through "generic wire type" because double and int64 have different ABI.
-      result = static_cast<RetWire>(_emval_invoke_i64(
-        mc,
-        handle,
-        methodName,
-        &destructors,
-        argv));
+    if constexpr (std::is_void_v<Ret>) {
+      invokeEmval<RetWire>(mc, handle, methodName, argv);
     } else {
-      result = GenericWireTypeConverter<RetWire>::from(_emval_invoke(
-        mc,
-        handle,
-        methodName,
-        &destructors,
-        argv));
+      using FromWire = decltype(BindingType<Ret>::fromWireType(std::declval<RetWire>()));
+      if constexpr (is_wire_ref<std::remove_cv_t<std::remove_reference_t<FromWire>>>::value) {
+        return BindingType<Ret>::fromWireType(invokeEmval<RetWire>(mc, handle, methodName, argv)).get();
+      } else {
+        return BindingType<Ret>::fromWireType(invokeEmval<RetWire>(mc, handle, methodName, argv));
+      }
     }
-    DestructorsRunner rd(destructors);
-    return BindingType<Ret>::fromWireType(result);
   }
 
   template<typename T, typename... Policies>

@@ -42,8 +42,8 @@ function createEmvalInvokerBody(signature, toValue = 'Emval.toValue') {
       call = `obj[getStringOrSymbol(methodName)](${args})`;
       break;
   }
-  decls.push(returns ? `return emval_returnValue(toReturnWire, destructorsRef, ${call});` : `${call};`);
-  return `(${params}) => (handle, methodName, destructorsRef, args) => {\n${decls.join('\n')}\n}`;
+  decls.push(returns ? `return toReturnWire(false, ${call});` : `${call};`);
+  return `(${params}) => (handle, methodName, args) => {\n${decls.join('\n')}\n}`;
 }
 
 var LibraryEmVal = {
@@ -141,12 +141,6 @@ var LibraryEmVal = {
     }
   },
 
-  _emval_run_destructors: (handle) => {
-    var destructors = Emval.toValue(handle);
-    runDestructors(destructors);
-    __emval_decref(handle);
-  },
-
   _emval_new_array: () => Emval.toHandle([]),
 
 #if !SUPPORT_BIG_ENDIAN
@@ -236,16 +230,6 @@ var LibraryEmVal = {
     handle[key] = value;
   },
 
-  $emval_returnValue: (toReturnWire, destructorsRef, handle) => {
-    var destructors = [];
-    var result = toReturnWire(destructors, handle);
-    if (destructors.length) {
-      // void, primitives and any other types w/o destructors don't need to allocate a handle
-      {{{ makeSetValue('destructorsRef', '0', 'Emval.toHandle(destructors)', '*') }}};
-    }
-    return result;
-  },
-
   _emval_equals: (first, second) => {
     first = Emval.toValue(first);
     second = Emval.toValue(second);
@@ -296,9 +280,9 @@ var LibraryEmVal = {
 
 #if MAIN_MODULE && DYNAMIC_EXECUTION
   $createEmvalInvokerBody: createEmvalInvokerBody,
-  $createEmvalInvoker: (signature) => new Function('toValue', 'getStringOrSymbol', 'emval_returnValue',
+  $createEmvalInvoker: (signature) => new Function('toValue', 'getStringOrSymbol',
     `return ${createEmvalInvokerBody(signature, 'toValue')}`
-  )(Emval.toValue, getStringOrSymbol, emval_returnValue),
+  )(Emval.toValue, getStringOrSymbol),
 #endif
   $emval_invokerFunctions: `{${EMVAL_INVOKERS.map((sig) => `'${sig}': ${createEmvalInvokerBody(sig)},`).join('\n')}}`,
 
@@ -330,8 +314,8 @@ var LibraryEmVal = {
     return emval_addMethodCaller(createNamedFunction(functionName, invokerFunction));
   },
 
-  _emval_invoke: (caller, handle, methodName, destructorsRef, args) => {
-    return emval_methodCallers[caller](handle, methodName, destructorsRef, args);
+  _emval_invoke: (caller, handle, methodName, args) => {
+    return emval_methodCallers[caller](handle, methodName, args);
   },
 
   // Same as `_emval_invoke`, just imported into Wasm under a different return type.
