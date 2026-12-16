@@ -13479,6 +13479,21 @@ exec "$@"
     self.run_process([EMCC, '@rsp1.txt'])
     self.assertContained('Hello, world!', self.run_js('hello.js'))
 
+    # Reusing the same response file twice non-cyclically should still work
+    create_file('common.rsp', '-DFOO=1\n')
+    self.assertEqual(
+      response_file.substitute_response_files(['@common.rsp', '@common.rsp']),
+      ['-DFOO=1', '-DFOO=1'],
+    )
+
+  @crossplatform
+  def test_response_file_cyclic(self):
+    # Cyclic response files should fail cleanly instead of hitting RecursionError
+    create_file('cycle_a.rsp', '@cycle_b.rsp\n')
+    create_file('cycle_b.rsp', '@cycle_a.rsp\n')
+    err = self.expect_fail([EMCC, '@cycle_a.rsp'])
+    self.assertContained("emcc: error: recursive expansion of: 'cycle_a.rsp'", err)
+
   def test_output_name_collision(self):
     # Ensure that the secondary filenames never collide with the primary output filename
     # In this case we explicitly ask for JS to be created in a file with the `.wasm` suffix.

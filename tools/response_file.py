@@ -58,7 +58,7 @@ def create_response_file(args, directory):
   return response_filename
 
 
-def expand_response_file(arg):
+def expand_response_file(arg, _seen=frozenset()):
   """Read a response file, and returns the list of cmdline params found in the file.
 
   The encoding that the response filename should be read with can be specified
@@ -75,10 +75,14 @@ def expand_response_file(arg):
   else:
     response_filename = None
 
-  # Is the argument is not a response file, or if the file does not exist
+  # If the argument is not a response file, or if the file does not exist
   # just return original argument.
   if not response_filename or not os.path.exists(response_filename):
     return [arg]
+
+  real_path = os.path.realpath(response_filename)
+  if real_path in _seen:
+    raise OSError(f"recursive expansion of: '{response_filename}'")
 
   # Guess encoding based on the file suffix
   components = os.path.basename(response_filename).split('.')
@@ -108,12 +112,12 @@ def expand_response_file(arg):
     logging.warning(f'read response file {response_filename}: {args}')
 
   # Response file can be recursive so call substitute_response_files on the arguments
-  return substitute_response_files(args)
+  return substitute_response_files(args, _seen | {real_path})
 
 
-def substitute_response_files(args):
+def substitute_response_files(args, _seen=frozenset()):
   """Substitute any response files found in args with their contents."""
   new_args = []
   for arg in args:
-    new_args += expand_response_file(arg)
+    new_args += expand_response_file(arg, _seen)
   return new_args
