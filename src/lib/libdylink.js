@@ -1275,14 +1275,25 @@ var LibraryDylink = {
       dso.exports = exports;
     }
 
-    if (flags.loadAsync) {
+    async function loadAsync() {
 #if DYLINK_DEBUG
       dbg('loadDynamicLibrary: done (async)');
 #endif
-      return getExports().then((exports) => {
-        moduleLoaded(exports);
+      try {
+        moduleLoaded(await getExports());
         return true;
-      });
+      } catch (e) {
+        // A queued load may request the same library or dependency again.
+        delete LDSO.loadedLibsByName[libName];
+        if (handle != undefined) {
+          delete LDSO.loadedLibsByHandle[handle];
+        }
+        throw e;
+      }
+    }
+
+    if (flags.loadAsync) {
+      return loadAsync();
     }
 
     moduleLoaded(getExports());

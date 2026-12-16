@@ -343,6 +343,10 @@ void _emscripten_thread_exit(void* result) {
 
   /* At this point we are committed to thread termination. */
 
+#ifdef EMSCRIPTEN_DYNAMIC_LINKING
+  _emscripten_dlopen_thread_exit();
+#endif
+
   /* The thread list lock must be AS-safe. */
   __tl_lock();
 

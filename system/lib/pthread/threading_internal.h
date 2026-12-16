@@ -89,6 +89,7 @@ void _emscripten_thread_free_tls(void);
 void _emscripten_thread_exit(void* result);
 void _emscripten_proxying_cancel_active_ctxs(void);
 void _emscripten_process_dlopen_queue(void);
+void _emscripten_dlopen_thread_exit(void);
 extern em_proxying_queue* _Atomic _dlopen_proxying_queue;
 
 #if !defined(__EMSCRIPTEN_PTHREADS__) || defined(NDEBUG)
