@@ -8538,7 +8538,12 @@ int main() {
     self.assert_fail([EMXX, '-Wall', 'src_tmp_fixed_lang'], 'unknown file type: src_tmp_fixed_lang')
     self.assert_fail([EMXX, '-Werror', 'src_tmp_fixed_lang', '-x', 'c++'], "'-x c++' after last input file has no effect [-Wunused-command-line-argument] [-Werror]")
 
-  def test_disable_inlining(self):
+  @parameterized({
+    '': (['-fno-inline-functions'], False),
+    'setting': (['-sINLINING_LIMIT'], False),
+    'none': ([], True),
+  })
+  def test_disable_inlining(self, args, expect_inlined):
     create_file('test.c', r'''
 #include <stdio.h>
 
@@ -8552,12 +8557,15 @@ int main() {
 }
 ''')
 
-    # Without the 'INLINING_LIMIT', -O2 inlines foo() and then DCEs it because it has
+    # Without `-fno-inline-functions`, -O2 inlines foo() and then DCEs it because it has
     # no callers and is static
-    cmd = [EMCC, 'test.c', '-O2', '-o', 'test.o', '-c', '-sINLINING_LIMIT']
+    cmd = [EMCC, 'test.c', '-O2', '-o', 'test.o', '-c'] + args
     self.run_process(cmd)
     output = self.run_process([common.LLVM_OBJDUMP, '-t', 'test.o'], stdout=PIPE).stdout
-    self.assertContained('foo', output)
+    if expect_inlined:
+      self.assertNotContained('foo', output)
+    else:
+      self.assertContained('foo', output)
 
   @crossplatform
   @parameterized({
