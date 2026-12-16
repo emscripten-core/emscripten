@@ -3280,8 +3280,9 @@ FS.staticInit();
 // include: postlibrary.js
 // This file is included after the automatically-generated JS library code
 // but before the wasm module is created.
-{}
-
+// No ATMODULES hooks
+// Export JS symbols onto `Module` before running `preInit` so that `preInit`
+// callbacks can access them (e.g. `Module.FS` in `-sMODULARIZE` mode).
 // Begin runtime exports
 Module["addRunDependency"] = addRunDependency;
 

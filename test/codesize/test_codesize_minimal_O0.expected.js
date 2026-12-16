@@ -748,8 +748,6 @@ async function createWasm() {
 // This file is included after the automatically-generated JS library code
 // but before the wasm module is created.
 
-{
-
   // Begin ATMODULES hooks
   
 Module['FS_createDataFile'] = FS.createDataFile;
@@ -778,8 +776,8 @@ Module['FS_createPreloadedFile'] = FS.createPreloadedFile;
   assert(typeof Module['wasmMemory'] === 'undefined', 'Use of `wasmMemory` detected.  Use -sIMPORTED_MEMORY to define wasmMemory externally');
   assert(typeof Module['INITIAL_MEMORY'] === 'undefined', 'Detected runtime INITIAL_MEMORY setting.  Use -sIMPORTED_MEMORY to define wasmMemory dynamically');
 
-}
-
+// Export JS symbols onto `Module` before running `preInit` so that `preInit`
+// callbacks can access them (e.g. `Module.FS` in `-sMODULARIZE` mode).
 // Begin runtime exports
   var missingLibrarySymbols = [
   'writeI53ToI64',
@@ -1114,6 +1112,7 @@ unexportedSymbols.forEach(unexportedRuntimeSymbol);
   // End runtime exports
   // Begin JS library exports
   // End JS library exports
+
 
 // end include: postlibrary.js
 
