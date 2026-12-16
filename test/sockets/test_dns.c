@@ -14,7 +14,6 @@
 
 #include <arpa/inet.h>
 #include <assert.h>
-#include <emscripten/em_asm.h>
 #include <emscripten/eventloop.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -22,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 
 struct addrinfo* lookup(const char* name, int family, int expect) {
   struct addrinfo hints = {0};
@@ -99,6 +99,10 @@ int main(void) {
   assert(!h->h_addr_list[1]);
   assert(!strcmp(h->h_name, "10.9.8.7"));
 
+  struct sockaddr_un sa = {.sun_family = AF_UNIX, .sun_path = "test.sock"};
+  assert(getnameinfo((struct sockaddr*)&sa, sizeof(sa), host, sizeof(host), NULL, 0, 0) == EAI_FAMILY);
+  assert(getnameinfo((struct sockaddr*)&sa, sizeof(sa), host, sizeof(host), NULL, 0, NI_NUMERICHOST) == EAI_FAMILY);
+
   // A hostname is a real node:dns lookup.
 #ifdef NO_WAIT
   lookup("localhost", AF_INET, EAI_AGAIN);
@@ -174,17 +178,6 @@ int main(void) {
   h = gethostbyaddr(&loopback, sizeof(loopback), AF_INET);
   assert(h && !strcmp(h->h_name, host));
   assert(reverse("127.0.0.1", NI_NUMERICHOST, host, sizeof(host)) == 0);
-  assert(!strcmp(host, "127.0.0.1"));
-
-  // Force node:dns to throw before calling the callback.
-  MAIN_THREAD_EM_ASM({
-    const dns = (process.getBuiltinModule || require)('dns');
-    dns.lookup = dns.lookupService = () => { throw new Error('DNS lookup failed'); };
-  });
-  assert(!lookup("localhost", AF_INET, EAI_NONAME));
-  assert(reverse("127.0.0.1", NI_NAMEREQD, host, sizeof(host)) == EAI_NONAME);
-  host[0] = 0;
-  assert(reverse("127.0.0.1", 0, host, sizeof(host)) == 0);
   assert(!strcmp(host, "127.0.0.1"));
 #endif
 

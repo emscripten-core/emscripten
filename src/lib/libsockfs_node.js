@@ -78,46 +78,33 @@ var NodeSockFSLibrary = {
       var opts = { all: true };
       if (family === AF_INET) opts.family = 4;
       else if (family === AF_INET6) opts.family = 6;
-      var dns = nodeSockHelpers.getDns();
       return new Promise((resolve) => {
-        // Node 25+ throws ERR_INVALID_ARG_VALUE for an empty hostname.
-        try {
-          dns.lookup(name, opts, (err, addresses) => {
-            if (err) {
-              switch (err.code) {
-                case 'EAI_AGAIN':
-                case 'ETIMEDOUT':
-                case 'ESERVFAIL':
-                case 'EREFUSED':
-                  return resolve(EAI_AGAIN);
-                default:
-                  return resolve(EAI_NONAME);
-              }
+        nodeSockHelpers.getDns().lookup(name, opts, (err, addresses) => {
+          if (err) {
+            switch (err.code) {
+              case 'EAI_AGAIN':
+              case 'ETIMEDOUT':
+              case 'ESERVFAIL':
+              case 'EREFUSED':
+                return resolve(EAI_AGAIN);
+              default:
+                return resolve(EAI_NONAME);
             }
-            if (!addresses.length) return resolve(EAI_NONAME);
-            resolve(addresses.map((a) => a.family === 6 ?
-              { family: AF_INET6, addr: inetPton6(a.address) } :
-              { family: AF_INET, addr: inetPton4(a.address) }));
-          });
-        } catch {
-          resolve(EAI_NONAME);
-        }
+          }
+          if (!addresses.length) return resolve(EAI_NONAME);
+          resolve(addresses.map((a) => a.family === 6 ?
+            { family: AF_INET6, addr: inetPton6(a.address) } :
+            { family: AF_INET, addr: inetPton4(a.address) }));
+        });
       });
     },
     // Reverse-resolve a numeric address via node:dns. Resolves to the host
     // name, or null when there is none.
     lookupService(addr, port) {
-      var dns = nodeSockHelpers.getDns();
       return new Promise((resolve) => {
-        // dns.lookupService() throws if it can't start the reverse lookup.
-        try {
-          dns.lookupService(addr, port, (err, hostname) => {
-            resolve(err ? null : hostname);
-          });
-        } catch {
-          // getnameinfo() can still return the numeric address.
-          resolve(null);
-        }
+        nodeSockHelpers.getDns().lookupService(addr, port, (err, hostname) => {
+          resolve(err ? null : hostname);
+        });
       });
     },
     // True when node:dgram exposes both synchronous bindSync and connectSync

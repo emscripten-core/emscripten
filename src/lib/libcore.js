@@ -1192,7 +1192,11 @@ addToLibrary({
 #endif
   getnameinfo: (sa, salen, node, nodelen, serv, servlen, flags) => {
     var info = readSockaddr(sa, salen);
-    if (info.errno) {
+    if (info.errno
+#if NODERAWSOCKETS
+      || info.family === AF_UNIX
+#endif
+    ) {
       return EAI_FAMILY;
     }
     var port = info.port;
