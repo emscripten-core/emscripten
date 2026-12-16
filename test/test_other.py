@@ -520,6 +520,28 @@ class other(RunnerCore):
     ''')
     self.assertContained('Hello, world!', self.run_js('run.mjs'))
 
+  @parameterized({
+    '': ([],),
+    # _emscripten_run_js_on_main_thread is not fallible and asserts on OOM in
+    # debug builds, so test its NULL-deref protection with ASSERTIONS=0.
+    'no_assertions': (['-sASSERTIONS=0', '-DTEST_ASYNC_OOM'],),
+  })
+  def test_pthread_proxying_js_oom(self, extra_cflags):
+    create_file('lib.js', '''
+      addToLibrary({
+        proxied_js__sig: 'iii',
+        proxied_js__async: ['promise'],
+        proxied_js__proxy: 'sync',
+        proxied_js: (a, b) => a + b,
+      });
+    ''')
+    self.do_runf('other/test_pthread_proxying_js_oom.c', 'done\n', cflags=[
+      '-pthread',
+      '-sPTHREAD_POOL_SIZE=1',
+      '-sSAFE_HEAP',
+      '--js-library=lib.js',
+    ] + extra_cflags)
+
   def test_esm_closure(self):
     self.run_process([EMCC, '-o', 'hello_world.mjs',
                       '--extern-post-js', test_file('modularize_post_js.js'),
