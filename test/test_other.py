@@ -13587,7 +13587,7 @@ exec "$@"
     create_file('cycle_a.rsp', '@cycle_b.rsp\n')
     create_file('cycle_b.rsp', '@cycle_a.rsp\n')
     err = self.expect_fail([EMCC, '@cycle_a.rsp'])
-    self.assertContained('recursive response file detected', err)
+    self.assertContained("emcc: error: recursive expansion of: 'cycle_a.rsp'", err)
 
   def test_output_name_collision(self):
     # Ensure that the secondary filenames never collide with the primary output filename

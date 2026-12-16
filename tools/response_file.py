@@ -82,7 +82,7 @@ def expand_response_file(arg, _seen=frozenset()):
 
   real_path = os.path.realpath(response_filename)
   if real_path in _seen:
-    raise OSError(f'recursive response file detected: {response_filename}')
+    raise OSError(f"recursive expansion of: '{response_filename}'")
 
   # Guess encoding based on the file suffix
   components = os.path.basename(response_filename).split('.')
