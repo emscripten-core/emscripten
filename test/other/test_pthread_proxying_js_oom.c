@@ -46,8 +46,10 @@ void* worker(void* arg) {
   // Keep this worker alive after returning until both OOM promises settle.
   emscripten_runtime_keepalive_push();
 
+#ifdef TEST_ASYNC_OOM
   // 1. Async path via MAIN_THREAD_ASYNC_EM_ASM: 1st malloc (proxied_js_func_t)
-  // fails -> must not write to NULL.
+  // fails -> must not write to NULL (tested with ASSERTIONS=0 since
+  // _emscripten_run_js_on_main_thread asserts on OOM in debug builds).
   fail_malloc_countdown = 1;
   MAIN_THREAD_ASYNC_EM_ASM({ throw new Error('should not run'); }, 1, 2);
   assert(fail_malloc_countdown == 0);
@@ -57,9 +59,10 @@ void* worker(void* arg) {
   fail_malloc_countdown = 2;
   MAIN_THREAD_ASYNC_EM_ASM({ throw new Error('should not run'); }, 1, 2);
   assert(fail_malloc_countdown == 0);
+#endif
 
-  // 3. Promise path via __async: 'auto' + __proxy: 'sync': 1st malloc fails ->
-  // returns a rejected promise.
+  // 3. Promise path via __async: ['promise'] + __proxy: 'sync': 1st malloc
+  // fails -> returns a rejected promise.
   fail_malloc_countdown = 1;
   em_promise_t p1 = proxied_js_promise(1, 2);
   assert(fail_malloc_countdown == 0);

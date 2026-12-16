@@ -735,9 +735,12 @@ double _emscripten_run_js_on_main_thread(int func_index,
     return f.result;
   }
 
-  // Make a heap allocated copy of the proxied_js_func_t
+  // Make a heap allocated copy of the proxied_js_func_t.
+  // This function is not fallible, so assert on OOM in debug builds and avoid
+  // dereferencing NULL in release builds.
   proxied_js_func_t* arg = malloc(sizeof(proxied_js_func_t));
   if (!arg) {
+    assert(false && "malloc failed in _emscripten_run_js_on_main_thread");
     return 0;
   }
   *arg = f;
@@ -748,6 +751,7 @@ double _emscripten_run_js_on_main_thread(int func_index,
     arg->argBuffer = malloc(buf_size);
     if (!arg->argBuffer) {
       free(arg);
+      assert(false && "malloc failed in _emscripten_run_js_on_main_thread");
       return 0;
     }
     memcpy(arg->argBuffer, buffer, buf_size);
