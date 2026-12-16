@@ -951,7 +951,6 @@ class TestCoreBase(RunnerCore):
     self.do_core_test('test_rounding.c')
 
   def test_stack(self):
-    self.set_setting('INLINING_LIMIT')
     # some extra coverage in all test suites for stack checks
     self.set_setting('STACK_OVERFLOW_CHECK', 2)
 
@@ -1333,8 +1332,6 @@ int main(int argc, char **argv) {
 
   def test_exceptions_allowed(self):
     self.set_setting('EXCEPTION_CATCHING_ALLOWED', ["_Z12somefunctionv"])
-    # otherwise it is inlined and not identified
-    self.set_setting('INLINING_LIMIT')
 
     self.do_core_test('test_exceptions_allowed.cpp')
     js_out = self.output_name('test_exceptions_allowed')
@@ -1383,8 +1380,6 @@ int main(int argc, char **argv) {
 
   def test_exceptions_allowed_2(self):
     self.set_setting('EXCEPTION_CATCHING_ALLOWED', ["main"])
-    # otherwise it is inlined and not identified
-    self.set_setting('INLINING_LIMIT')
     self.do_core_test('test_exceptions_allowed_2.cpp')
 
     # When 'main' function does not have a signature, its contents will be
@@ -1393,8 +1388,6 @@ int main(int argc, char **argv) {
 
   def test_exceptions_allowed_uncaught(self):
     self.set_setting('EXCEPTION_CATCHING_ALLOWED', ["_Z4testv"])
-    # otherwise it is inlined and not identified
-    self.set_setting('INLINING_LIMIT')
     self.do_core_test('test_exceptions_allowed_uncaught.cpp', cflags=['-std=c++11'])
 
   @with_all_eh_sjlj
@@ -2456,8 +2449,6 @@ The current type of b is: 9
     self.do_core_test('test_functionpointer_libfunc_varargs.c')
 
   def test_structbyval(self):
-    self.set_setting('INLINING_LIMIT')
-
     # part 1: make sure that normally, passing structs by value works
 
     src = r'''
@@ -2468,13 +2459,13 @@ The current type of b is: 9
         int x, y;
       };
 
-      void dump(struct point p) {
+      __attribute__((noinline)) void dump(struct point p) {
         p.x++; // should not modify
         p.y++; // anything in the caller!
         printf("dump: %d,%d\n", p.x, p.y);
       }
 
-      void dumpmod(struct point *p) {
+      __attribute__((noinline)) void dumpmod(struct point *p) {
         p->x++; // should not modify
         p->y++; // anything in the caller!
         printf("dump: %d,%d\n", p->x, p->y);
