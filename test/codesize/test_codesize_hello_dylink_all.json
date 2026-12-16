@@ -1,7 +1,7 @@
 {
   "a.out.js": 266111,
-  "a.out.nodebug.wasm": 535914,
-  "total": 802025,
+  "a.out.nodebug.wasm": 535970,
+  "total": 802081,
   "sent": [
     "IMG_Init",
     "IMG_Load",
@@ -4528,6 +4528,7 @@
     "$processblock",
     "$processblock",
     "$processblock",
+    "$promise_ondrop",
     "$promise_onerror",
     "$promise_onsuccess",
     "$pselect",
@@ -4586,6 +4587,7 @@
     "$pwrite",
     "$pwritev",
     "$qsort",
+    "$queue_dlopen",
     "$quick_exit",
     "$raise",
     "$rand",
@@ -4637,6 +4639,7 @@
     "$scanexp",
     "$scanf",
     "$sched_yield",
+    "$schedule_start",
     "$secure_getenv",
     "$seed48",
     "$seekdir",
