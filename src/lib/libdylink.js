@@ -403,12 +403,14 @@ var LibraryDylink = {
     return relocated;
   },
 
+  // Checks the given unresolved symbols, or all of them by default.
   $reportUndefinedSymbols__internal: true,
-  $reportUndefinedSymbols: () => {
+  $reportUndefinedSymbols__docs: '/** @param {!Iterable<string>=} symNames */',
+  $reportUndefinedSymbols: (symNames = unresolvedSymbols) => {
 #if DYLINK_DEBUG
     dbg('reportUndefinedSymbols');
 #endif
-    for (var symName of unresolvedSymbols) {
+    for (var symName of symNames) {
       var entry = GOT[symName];
       if (entry.value == UNDEFINED_ADDR) {
 #if DYLINK_DEBUG
@@ -444,7 +446,9 @@ var LibraryDylink = {
         }
       }
     }
-    unresolvedSymbols.clear();
+    if (symNames == unresolvedSymbols) {
+      unresolvedSymbols.clear();
+    }
 #if DYLINK_DEBUG
     dbg('done reportUndefinedSymbols');
 #endif
@@ -959,7 +963,9 @@ var LibraryDylink = {
       moduleExports = Asyncify.instrumentWasmExports(moduleExports);
 #endif
       if (!flags.allowUndefined) {
-        reportUndefinedSymbols();
+        // Check only this module's GOT imports: modules still loading set theirs later.
+        var gotImports = WebAssembly.Module.imports(module).filter((imp) => imp.module.startsWith('GOT.'));
+        reportUndefinedSymbols(gotImports.map((imp) => imp.name));
       }
 #if STACK_OVERFLOW_CHECK >= 2
       // If the runtime has already been initialized we set the stack limits
