@@ -1431,6 +1431,11 @@ function safeHeap(ast) {
 
 // Name minification
 
+// Reserved words that cannot be emitted as minified identifiers. Only 2-4
+// character words are listed: 1-4 character names already provide over 14.3M
+// identifiers (54 + 54*64 + 54*64^2 + 54*64^3), far beyond Wasm's limits
+// (e.g. 1,000,000 functions/globals in V8), so 5+ character names are never
+// reached.
 const RESERVED = new Set([
   // 2-character keywords
   'do',
@@ -1453,39 +1458,6 @@ const RESERVED = new Set([
   'true',
   'void',
   'with',
-  // 5-character keywords and literals
-  'await',
-  'break',
-  'catch',
-  'class',
-  'const',
-  'false',
-  'super',
-  'throw',
-  'while',
-  'yield',
-  // 6+ character keywords and strict-mode reserved words
-  'delete',
-  'export',
-  'import',
-  'public',
-  'return',
-  'static',
-  'switch',
-  'typeof',
-  'default',
-  'extends',
-  'finally',
-  'package',
-  'private',
-  'continue',
-  'debugger',
-  'function',
-  'arguments',
-  'interface',
-  'protected',
-  'implements',
-  'instanceof',
 ]);
 const VALID_MIN_INITS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$';
 const VALID_MIN_LATERS = VALID_MIN_INITS + '0123456789';
