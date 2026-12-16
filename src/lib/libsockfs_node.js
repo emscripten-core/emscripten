@@ -79,27 +79,23 @@ var NodeSockFSLibrary = {
       if (family === AF_INET) opts.family = 4;
       else if (family === AF_INET6) opts.family = 6;
       return new Promise((resolve) => {
-        try {
-          nodeSockHelpers.getDns().lookup(name, opts, (err, addresses) => {
-            if (err) {
-              switch (err.code) {
-                case 'EAI_AGAIN':
-                case 'ETIMEDOUT':
-                case 'ESERVFAIL':
-                case 'EREFUSED':
-                  return resolve(EAI_AGAIN);
-                default:
-                  return resolve(EAI_NONAME);
-              }
+        nodeSockHelpers.getDns().lookup(name, opts, (err, addresses) => {
+          if (err) {
+            switch (err.code) {
+              case 'EAI_AGAIN':
+              case 'ETIMEDOUT':
+              case 'ESERVFAIL':
+              case 'EREFUSED':
+                return resolve(EAI_AGAIN);
+              default:
+                return resolve(EAI_NONAME);
             }
-            if (!addresses.length) return resolve(EAI_NONAME);
-            resolve(addresses.map((a) => a.family === 6 ?
-              { family: AF_INET6, addr: inetPton6(a.address) } :
-              { family: AF_INET, addr: inetPton4(a.address) }));
-          });
-        } catch {
-          resolve(EAI_NONAME);
-        }
+          }
+          if (!addresses.length) return resolve(EAI_NONAME);
+          resolve(addresses.map((a) => a.family === 6 ?
+            { family: AF_INET6, addr: inetPton6(a.address) } :
+            { family: AF_INET, addr: inetPton4(a.address) }));
+        });
       });
     },
     // Reverse-resolve a numeric address via node:dns. Resolves to the host

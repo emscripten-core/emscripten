@@ -975,6 +975,7 @@ addToLibrary({
   $allocAddrInfo__internal: true,
   $allocAddrInfo__deps: ['malloc'],
   $allocAddrInfo: (desc) => {
+    // A number here means an error code which we simply return.
     if (typeof desc === 'number') return desc;
     var {type, proto, port} = desc;
 

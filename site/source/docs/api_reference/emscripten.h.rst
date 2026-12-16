@@ -1608,7 +1608,7 @@ Functions
 .. c:function:: intptr_t emscripten_dns_lookup(const char *name, const char *service, const struct addrinfo *hints)
                 em_promise_t emscripten_dns_lookup_promise(const char *name, const char *service, const struct addrinfo *hints)
 
-  ``emscripten_dns_lookup()`` performs a DNS lookup in two variants. Each
+  Perform a DNS lookup in two variants. Each
   resolves to the non-NULL head of a newly allocated ``addrinfo`` list (free
   it with ``freeaddrinfo()``), or an ``EAI_*`` error code in ``[-4095, -1]``
   (test ``(uintptr_t)r > (uintptr_t)-4096``, not ``r < 0``, so wasm32 pointers
