@@ -8642,7 +8642,7 @@ int main() {
 
   @parameterized({
     '': (['-fno-inline-functions'], False),
-    'setting': (['-sINLINING_LIMIT'], False),
+    'setting': (['-sINLINING_LIMIT', '-Wno-deprecated'], False),
     'none': ([], True),
   })
   def test_disable_inlining(self, args, expect_inlined):
@@ -8661,8 +8661,7 @@ int main() {
 
     # Without `-fno-inline-functions`, -O2 inlines foo() and then DCEs it because it has
     # no callers and is static
-    cmd = [EMCC, 'test.c', '-O2', '-o', 'test.o', '-c'] + args
-    self.run_process(cmd)
+    self.run_process([EMCC, 'test.c', '-O2', '-o', 'test.o', '-c'] + args + self.get_cflags())
     output = self.run_process([common.LLVM_OBJDUMP, '-t', 'test.o'], stdout=PIPE).stdout
     if expect_inlined:
       self.assertNotContained('foo', output)
@@ -16682,6 +16681,13 @@ addToLibrary({
 
     err = self.run_process([EMCC, '-sUSE_PTHREADS', test_file('hello_world.c')], stderr=PIPE).stderr
     self.assertContained('emcc: warning: USE_PTHREADS is deprecated (prefer the standard -pthread flag). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
+
+  def test_deprecated_settings_compile_only(self):
+    err = self.run_process([EMCC, '-c', '-sUSE_PTHREADS', test_file('hello_world.c'), '-o', 'hello.o'], stderr=PIPE).stderr
+    self.assertContained('emcc: warning: USE_PTHREADS is deprecated (prefer the standard -pthread flag). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
+
+    err = self.run_process([EMCC, '-c', '-sINLINING_LIMIT', test_file('hello_world.c'), '-o', 'hello.o'], stderr=PIPE).stderr
+    self.assertContained('emcc: warning: INLINING_LIMIT is deprecated (use -fno-inline-functions instead). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
 
   def test_cross_origin_storage(self):
     self.run_process([EMCC, test_file('hello_world.c'), '-sCROSS_ORIGIN_STORAGE', '-o', 'hello.js'])

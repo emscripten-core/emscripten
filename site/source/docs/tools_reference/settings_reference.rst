@@ -436,6 +436,8 @@ This does not affect the inlining policy in Binaryen.
 
 .. note:: Only applicable during compilation
 
+.. note:: This setting is deprecated
+
 Default value: false
 
 .. _support_big_endian:
@@ -3509,6 +3511,7 @@ these settings please open a bug (or reply to one of the existing bugs).
  - ``SOCKET_WEBRTC``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27366)
  - ``WASM=0``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27608)
  - ``MEMORY64=2``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27952)
+ - ``INLINING_LIMIT``: use -fno-inline-functions instead
 
 .. _legacy-settings:
 

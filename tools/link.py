@@ -35,7 +35,6 @@ from .cmdline import OFormat, options
 from .minimal_runtime_shell import generate_minimal_runtime_html
 from .settings import default_setting, settings, user_settings
 from .settings_metadata import (
-  DEPRECATED_SETTINGS,
   EXPERIMENTAL_SETTINGS,
   INCOMPATIBLE_SETTINGS,
   JS_ONLY_SETTINGS,
@@ -603,17 +602,6 @@ def add_system_js_lib(lib):
 
 
 def check_settings():
-  for s, reason in DEPRECATED_SETTINGS.items():
-    if s in user_settings:
-      if f'{s}={user_settings[s]}' in DEPRECATED_SETTINGS:
-        # Specific setting value has its own deprecation entry
-        continue
-      diagnostics.warning('deprecated', f'{s} is deprecated ({reason}). Please open a bug if you have a continuing need for this setting')
-    elif '=' in s:
-      setting, val = s.split('=', 1)
-      if user_settings.get(setting) == val:
-        diagnostics.warning('deprecated', f'{s} is deprecated ({reason}). Please open a bug if you have a continuing need for this setting')
-
   for name, msg in EXPERIMENTAL_SETTINGS.items():
     if getattr(settings, name):
       diagnostics.warning('experimental', msg)
