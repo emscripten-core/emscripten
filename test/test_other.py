@@ -9794,9 +9794,10 @@ end
     # sent via response file
     create_file("file'1", ' ')
     create_file("file'2", ' ')
+    create_file("foo 'bar'", ' ')
     create_file("hyvää päivää", ' ')
     create_file("snowman freezes covid ☃ 🦠", ' ')
-    create_file("tmp.rsp", response_file.create_response_file_contents(("file'1", "file'2", "hyvää päivää", "snowman freezes covid ☃ 🦠")))
+    create_file("tmp.rsp", response_file.create_response_file_contents(("file'1", "file'2", "foo 'bar'", "hyvää päivää", "snowman freezes covid ☃ 🦠")))
     self.run_process([EMAR, 'cr', 'libfoo.a', '@tmp.rsp'])
 
   def test_response_file_bom(self):
@@ -13618,6 +13619,34 @@ exec "$@"
     self.do_run(out_js, 'Hello, world!', no_build=True)
 
     self.assertContained('emcc: error: @foo.txt: No such file or directory', self.expect_fail([EMCC, '@foo.txt']))
+
+    # Test -Wl,@file preserves the -Wl, prefix so linker-only flags are routed
+    # to the linker rather than passed to clang -c.
+    create_file('wl_flags.rsp', '--export=my_exported_fn\n')
+    self.assertEqual(
+      response_file.substitute_response_files(['-Wl,@wl_flags.rsp']),
+      ['-Wl,--export=my_exported_fn'],
+    )
+    create_file('wl_test.c', 'int my_exported_fn() { return 42; }\nint main() { return 0; }\n')
+    self.run_process([EMCC, 'wl_test.c', '-Wl,@wl_flags.rsp', '-o', 'wl_test.js'])
+    exports = {e.name for e in webassembly.get_exports('wl_test.wasm')}
+    self.assertIn('my_exported_fn', exports)
+
+  @crossplatform
+  def test_response_file_quoting(self):
+    # Test round-trip serialization for edge-case arguments: single quotes
+    # inside space-containing args, empty args, tabs, newlines, quotes, and backslashes.
+    edge_args = [
+      "foo 'bar'",
+      "file'1",
+      '',
+      'a\tb',
+      'hello\nworld',
+      'with "quotes"',
+      r'back\slash',
+    ]
+    create_file('edge.rsp', response_file.create_response_file_contents(edge_args))
+    self.assertEqual(response_file.substitute_response_files(['@edge.rsp']), edge_args)
 
   # Tests that the filename suffix of the response files can be used to detect which encoding the file is.
   @crossplatform
