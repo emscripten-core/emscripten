@@ -964,6 +964,11 @@ addToLibrary({
     }
   },
 
+  ...defineInternalConsts({
+    // musl's __lookup_name accepts up to 254 bytes, allowing a trailing root dot.
+    $MAX_HOSTNAME_LEN: 254,
+  }),
+
   getaddrinfo__deps: ['malloc', 'htonl'],
   getaddrinfo__proxy: 'sync',
 #if NODERAWSOCKETS && (PTHREADS || ASYNCIFY)
@@ -1112,10 +1117,15 @@ addToLibrary({
       return 0;
     }
 
+    var nameLen = findStringEnd(HEAPU8, node, MAX_HOSTNAME_LEN + 1) - node;
+    if (!nameLen || nameLen > MAX_HOSTNAME_LEN) {
+      return EAI_NONAME;
+    }
+    node = UTF8ToString(node, nameLen, /*ignoreNul=*/true);
+
     //
     // try as a numeric address
     //
-    node = UTF8ToString(node);
     addr = inetPton4(node);
     if (addr !== null) {
       // incoming node is a valid ipv4 address
