@@ -38,6 +38,11 @@ export function dump(item) {
 }
 
 let warnings = false;
+let printWarnings = true;
+
+export function disableWarnings() {
+  printWarnings = false;
+}
 
 export function warningOccured() {
   return warnings;
@@ -65,7 +70,9 @@ function errorPrefix(lineNo) {
 
 export function warn(msg, lineNo) {
   warnings = true;
-  printErr(`warning: ${errorPrefix(lineNo)}${msg}`);
+  if (printWarnings) {
+    printErr(`warning: ${errorPrefix(lineNo)}${msg}`);
+  }
 }
 
 const seenWarnings = new Set();
