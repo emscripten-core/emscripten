@@ -370,7 +370,8 @@ class SafariConfig:
 
   @staticmethod
   def open_url_args(url):
-    return [url]
+    # ['--args', '-ApplePersistenceIgnoreState', 'YES'] part has to appear after url for Safari.
+    return [url, '--args', '-ApplePersistenceIgnoreState', 'YES']
 
 
 # checks if browser testing is enabled
