@@ -597,12 +597,12 @@ private:
   static Ret internalCall(EM_VAL handle, const char *methodName, Args&&... args) {
     using namespace internal;
     using Policy = WithPolicies<FilterTypes<isPolicy, Args...>>;
-    auto filteredArgs = Filter<isNotPolicy>(args...);
+    auto filteredArgs = Filter<isNotPolicy>(std::forward<Args>(args)...);
     return std::apply(
         [&](auto&&... actualArgs) -> decltype(auto) {
           return internalCallWithPolicy<Kind, Policy, Ret>(handle, methodName, std::forward<decltype(actualArgs)>(actualArgs)...);
         },
-        filteredArgs
+        std::move(filteredArgs)
     );
   }
 
