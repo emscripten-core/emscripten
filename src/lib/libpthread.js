@@ -379,9 +379,6 @@ var LibraryPThread = {
       // object are present. Proxy known handlers back to the main thread if specified.
       var handlers = [];
       var knownHandlers = [
-#if expectToReceiveOnModule('onExit')
-        'onExit',
-#endif
 #if !MINIMAL_RUNTIME
 #if expectToReceiveOnModule('onAbort')
         'onAbort',
