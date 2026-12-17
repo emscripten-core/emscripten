@@ -703,7 +703,7 @@ extraLibraryFuncs.push('jsfunc');
     self.do_runf('main.c', '42\n', cflags=['-L.', '-lfoo.js'])
 
     # If the library path is not included with `-L` we expect the command to fail
-    self.assert_fail([EMCC, 'main.c', '-lfoo.js'], 'emcc: error: unable to find library -lfoo.js')
+    self.assert_fail([EMCC, 'main.c', '-lfoo.js'], 'emld: error: unable to find library -lfoo.js')
 
   # Tests using the #warning directive in JS library files
   def test_jslib_warnings(self):
@@ -716,14 +716,15 @@ extraLibraryFuncs.push('jsfunc');
       self.assertEqual(proc.stderr, '''\
 warning: warning_in_js_libraries.js:5: #warning This is a warning string!
 warning: warning_in_js_libraries.js:7: #warning This is a second warning string!
-emcc: warning: warnings in JS library compilation [-Wjs-compiler]
+emld: warning: warnings in JS library compilation [-Wjs-compiler]
 ''')
 
       err = self.expect_fail([EMCC, test_file('hello_world.c'), '--js-library', 'warning_in_js_libraries.js', '-Werror'])
       self.assertEqual(err, '''\
 warning: warning_in_js_libraries.js:5: #warning This is a warning string!
 warning: warning_in_js_libraries.js:7: #warning This is a second warning string!
-emcc: error: warnings in JS library compilation [-Wjs-compiler] [-Werror]
+emld: error: warnings in JS library compilation [-Wjs-compiler] [-Werror]
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
 ''')
 
   # Tests using the #error directive in JS library files
