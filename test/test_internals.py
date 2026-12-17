@@ -5,9 +5,17 @@
 
 import json
 import os
+import re
 import struct
 
-from common import RunnerCore, create_file, is_bitcode, path_from_root, test_file
+from common import (
+  RunnerCore,
+  create_file,
+  exe_path_from_root,
+  is_bitcode,
+  path_from_root,
+  test_file,
+)
 from decorators import parameterized
 
 from tools import building, emsymbolizer, utils, wasm_sourcemap, webassembly
@@ -56,6 +64,45 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
       None,
       {'file': 'a.c', 'line': 6, 'column': 1},
     ])
+
+  def test_emsymbolizer_sourcemap_errors(self):
+    def write_map(name, mappings):
+      create_file(name, json.dumps({
+        'version': 3,
+        'sources': ['a.c'],
+        'names': [],
+        'mappings': mappings,
+      }))
+
+    # Empty mappings and empty comma-separated segments should parse cleanly
+    write_map('empty.map', '')
+    sm = emsymbolizer.WasmSourceMap()
+    sm.parse('empty.map')
+    self.assertEqual(sm.offsets, [])
+    self.assertEqual(sm.mappings, {})
+    self.assertIsNone(sm.lookup(0))
+
+    write_map('empty_seg.map', ',CAAA,')
+    sm = emsymbolizer.WasmSourceMap()
+    sm.parse('empty_seg.map')
+    self.assertEqual(sm.offsets, [1])
+
+    # Invalid characters (including '=' padding) and truncated VLQ sequences
+    # should raise emsymbolizer.Error (and exit cleanly via CLI)
+    emsymbolizer_cli = exe_path_from_root('emsymbolizer')
+    create_file('empty.wasm', b'\x00asm\x01\x00\x00\x00', binary=True)
+    for name, mappings, expected_msg in [
+      ('badchar.map', '!', 'Invalid character (!) in VLQ'),
+      ('eq.map', '=', 'Invalid character (=) in VLQ'),
+      ('truncated.map', 'g', 'Truncated VLQ sequence'),
+      ('truncated_multi.map', 'Ag', 'Truncated VLQ sequence'),
+    ]:
+      write_map(name, mappings)
+      sm = emsymbolizer.WasmSourceMap()
+      with self.assertRaisesRegex(emsymbolizer.Error, re.escape(expected_msg)):
+        sm.parse(name)
+      err = self.expect_fail([emsymbolizer_cli, '-s', 'sourcemap', '-f', name, 'empty.wasm', '0'])
+      self.assertContained(expected_msg, err)
 
   def test_wasm_sourcemap_extract_comp_dir_map(self):
     def test(dump_file):
