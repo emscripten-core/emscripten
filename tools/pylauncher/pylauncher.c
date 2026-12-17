@@ -154,26 +154,22 @@ static wchar_t* get_script_path() {
   return script_path_tools;
 }
 
-// Make this process, and every child it starts, a member of a job object that
-// kills all its members when the job's last handle is closed.
-static void make_current_process_tree_a_kill_on_close_job() {
+static void setup_terminate_on_close_job() {
   HANDLE job = CreateJobObjectW(NULL, NULL);
   if (!job) {
-    dbg("pylauncher: CreateJobObjectW failed (%lu)\n", GetLastError());
-    return;
+    fprintf(stderr, "pylauncher: CreateJobObjectW failed (%lu)\n", GetLastError());
+    abort();
   }
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
   ZeroMemory(&info, sizeof(info));
   info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
   if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info))) {
-    dbg("pylauncher: SetInformationJobObject failed (%lu)\n", GetLastError());
-    CloseHandle(job);
-    return;
+    fprintf(stderr, "pylauncher: SetInformationJobObject failed (%lu)\n", GetLastError());
+    abort();
   }
   if (!AssignProcessToJobObject(job, GetCurrentProcess())) {
-    dbg("pylauncher: AssignProcessToJobObject failed (%lu)\n", GetLastError());
-    CloseHandle(job);
-    return;
+    fprintf(stderr, "pylauncher: AssignProcessToJobObject failed (%lu)\n", GetLastError());
+    abort();
   }
 }
 
@@ -229,7 +225,7 @@ int main() {
   si.cb = sizeof(si);
   ZeroMemory(&pi, sizeof(pi));
 
-  make_current_process_tree_a_kill_on_close_job();
+  setup_terminate_on_close_job();
 
   dbg("pylauncher: running: %ls\n", command_line);
   if (!CreateProcessW(NULL, command_line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
