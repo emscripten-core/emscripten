@@ -359,10 +359,7 @@ def main():  # ruff: ignore[complex-structure, too-many-branches, too-many-state
     return 1
 
   # read response files very early on
-  try:
-    args = substitute_response_files(sys.argv[1:])
-  except OSError as e:
-    utils.exit_with_error(str(e))
+  args = substitute_response_files(sys.argv[1:])
 
   if '--help' in args:
     print(__doc__.strip())

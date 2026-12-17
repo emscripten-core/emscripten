@@ -9,7 +9,7 @@ import shlex
 import tempfile
 
 from . import shared
-from .utils import WINDOWS, get_env_int
+from .utils import WINDOWS, exit_with_error, get_env_int
 
 DEBUG = get_env_int('EMCC_DEBUG')
 
@@ -77,12 +77,12 @@ def expand_response_file(arg, _seen=frozenset()):
 
   # If the argument is not a response file, or if the file does not exist
   # just return original argument.
-  if not response_filename or not os.path.exists(response_filename):
+  if not response_filename or not os.path.isfile(response_filename):
     return [arg]
 
   real_path = os.path.realpath(response_filename)
   if real_path in _seen:
-    raise OSError(f"recursive expansion of: '{response_filename}'")
+    exit_with_error(f"recursive expansion of: '{response_filename}'")
 
   # Guess encoding based on the file suffix
   components = os.path.basename(response_filename).split('.')

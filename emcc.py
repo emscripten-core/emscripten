@@ -326,10 +326,7 @@ def main(args):
   # Handle some global flags
 
   # read response files very early on
-  try:
-    args = substitute_response_files(args)
-  except OSError as e:
-    exit_with_error(str(e))
+  args = substitute_response_files(args)
 
   if '--help' in args:
     # Documentation for emcc and its options must be updated in:
