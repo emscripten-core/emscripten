@@ -20,7 +20,7 @@ from decorators import parameterized
 
 from tools import building, emsymbolizer, utils, wasm_sourcemap, webassembly
 from tools.link import binary_encode
-from tools.utils import read_file, write_binary, write_file
+from tools.utils import read_binary, read_file, write_binary, write_file
 
 
 class internals(RunnerCore):
@@ -31,6 +31,45 @@ class internals(RunnerCore):
     write_binary('a.wasm', wasm_sourcemap.append_source_mapping(webassembly.MAGIC + webassembly.VERSION, url))
     with webassembly.Module('a.wasm') as module:
       self.assertEqual(module.get_sourceMappingURL(), url)
+
+  def test_wasm_sourcemap_strip(self):
+    foo_wasm = test_file('other/wasm_sourcemap/foo.wasm')
+    orig_bytes = read_binary(foo_wasm)
+    stripped_bytes = wasm_sourcemap.strip_debug_sections(orig_bytes)
+    write_binary('stripped.wasm', stripped_bytes)
+
+    with webassembly.Module(foo_wasm) as orig:
+      orig_custom = [s.name for s in orig.sections() if s.type == webassembly.SecType.CUSTOM]
+      orig_non_custom = [(s.type, orig_bytes[s.offset:s.offset + s.size])
+                         for s in orig.sections() if s.type != webassembly.SecType.CUSTOM]
+    self.assertTrue(any(n.startswith('.debug_') for n in orig_custom))
+    self.assertIn('name', orig_custom)
+    self.assertTrue(orig_non_custom)
+
+    with webassembly.Module('stripped.wasm') as stripped:
+      stripped_custom = [s.name for s in stripped.sections() if s.type == webassembly.SecType.CUSTOM]
+      stripped_non_custom = [(s.type, stripped_bytes[s.offset:s.offset + s.size])
+                             for s in stripped.sections() if s.type != webassembly.SecType.CUSTOM]
+    self.assertEqual(stripped_custom, ['name'])
+    self.assertEqual(stripped_non_custom, orig_non_custom)
+
+    # Also verify linking, sourceMappingURL, and reloc..debug_* sections are stripped
+    def make_custom_section(name, payload=b'\x00'):
+      name_bytes = name.encode('utf-8')
+      body = webassembly.to_leb(len(name_bytes)) + name_bytes + payload
+      return b'\x00' + webassembly.to_leb(len(body)) + body
+
+    synthetic = (
+      webassembly.MAGIC + webassembly.VERSION
+      + make_custom_section('linking')
+      + make_custom_section('sourceMappingURL')
+      + make_custom_section('reloc..debug_info')
+      + make_custom_section('.debug_line')
+      + make_custom_section('producers')
+    )
+    write_binary('synthetic_stripped.wasm', wasm_sourcemap.strip_debug_sections(synthetic))
+    with webassembly.Module('synthetic_stripped.wasm') as mod:
+      self.assertEqual([s.name for s in mod.sections() if s.type == webassembly.SecType.CUSTOM], ['producers'])
 
   def test_wasm_sourcemap_line_zero(self):
     # code at DWARF line 0 should map to no location, not to the row before it
