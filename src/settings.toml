@@ -1572,10 +1572,10 @@ webpage for details:
 https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src
 in particular the 'unsafe-eval' and 'wasm-unsafe-eval' policies.
 
-When this flag is set, the following features (linker flags) are unavailable:
-
- - -shared/-sSIDE_MODULE: the EM_ASM and EM_JS code of side modules would
-   need to be eval()'d when they are loaded at runtime.
+Side modules cannot use ``EM_ASM`` or ``EM_JS`` with this flag. JS libraries
+loaded via :ref:`SIDE_MODULE_JS` work without ``eval`` with :ref:`EXPORT_ES6`,
+or where they are registered first, except when a pthread needs to reconstruct
+a factory during ``dlopen`` (see :ref:`Dynamic-Linking`).
 
 Additionally, the following Emscripten runtime functions are unavailable when
 DYNAMIC_EXECUTION=0 is set, and an attempt to call them will throw an exception:
@@ -1583,7 +1583,6 @@ DYNAMIC_EXECUTION=0 is set, and an attempt to call them will throw an exception:
 - emscripten_run_script(),
 - emscripten_run_script_int(),
 - emscripten_run_script_string(),
-- dlopen(),
 - the functions ccall() and cwrap() are still available, but they are
   restricted to only being able to call functions that have been exported in
   the Module object in advance.
@@ -2717,10 +2716,13 @@ exports).
 [SIDE_MODULE_JS]
 default = false
 doc = '''
-Keeps the symbols that a side module uses from the JS libraries it is linked
-with (``--js-library``) in the side module itself, where they are private to
-it.  A main module is built with this setting to load such side modules,
-which is the default for one that is linked with them.
+Emit the JS libraries used by a side module as a JS file alongside it
+(``lib.so.js`` for ``lib.so``, or the ES module ``lib.so.mjs`` with
+:ref:`EXPORT_ES6`, which is to match that of the main module). Each side
+module instance gets private JS state. The main module enables this setting
+automatically when linked with such a side module. For synchronous
+``dlopen``, register the companion's factory with
+``Module.registerSideModuleJS`` first.
 See :ref:`Dynamic-Linking`.
 '''
 

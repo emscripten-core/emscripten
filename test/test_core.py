@@ -4804,6 +4804,7 @@ res64 - external 64\n''', header='''\
     ''', expected='other says 45.2', main_cflags=['--js-library', 'lib.js'], force_c=True)
 
   @needs_dylink
+  @no_modularize_instance('uses Module object directly')
   def test_dylink_side_jslib(self):
     # With SIDE_MODULE_JS, the symbols a side module uses from the JS libraries
     # it is linked with are private to it, whether it is loaded on startup or
@@ -4848,7 +4849,19 @@ res64 - external 64\n''', header='''\
     self.build_dlfcn_lib('libside.c', 'libb.so', ['-sSIDE_MODULE_JS', '--js-library', 'lib.js', '-DSIDE=side_b', '-DBASE=200'])
     self.clear_setting('SIDE_MODULE')
     self.set_setting('MAIN_MODULE', 2)
-    self.cflags += ['liba.so', '--js-library', 'main_lib.js', '--embed-file', 'libb.so']
+    # The JS of liba.so is loaded with it on startup, while that of libb.so is
+    # to be registered ahead of the synchronous dlopen.
+    create_file('pre.js', '''
+      Module['preRun'] = () => {
+        addRunDependency('libb');
+        readAsync(locateFile('libb.so.js')).then((data) => {
+          var source = UTF8ArrayToString(new Uint8Array(data));
+          Module['registerSideModuleJS']('libb.so', (0, eval)(source));
+          removeRunDependency('libb');
+        });
+      };
+    ''')
+    self.cflags += ['liba.so', '--js-library', 'main_lib.js', '--embed-file', 'libb.so', '--pre-js', 'pre.js']
     self.do_run(r'''
       #include <assert.h>
       #include <dlfcn.h>

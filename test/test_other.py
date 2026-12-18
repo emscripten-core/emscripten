@@ -2378,6 +2378,53 @@ Module['postRun'] = () => {
     self.do_runf('core/test_em_js.cpp', cflags=['-Wno-experimental', '-pthread'])
 
   @requires_pthreads
+  def test_dylink_pthread_side_jslib(self):
+    create_file('lib.js', '''
+      addToLibrary({
+        $state: { count: 0 },
+        js_next: () => ++state.count,
+      });
+    ''')
+    create_file('side.c', 'int js_next(void); int next(void) { return js_next(); }')
+    flags = ['-pthread', '-Wno-experimental', '-sSIDE_MODULE_JS']
+    self.emcc('side.c', ['-sSIDE_MODULE', '-sEXPORT_ES6', '--js-library', 'lib.js', '-o', 'side.so', *flags])
+    create_file('main.c', r'''
+      #include <assert.h>
+      #include <dlfcn.h>
+      #include <pthread.h>
+      #include <stdio.h>
+
+      int (*next)(void);
+
+      void* run(void* arg) {
+        assert(next() == 1);
+        return NULL;
+      }
+
+      int main() {
+        void* lib = dlopen("side.so", RTLD_NOW);
+        assert(lib);
+        next = dlsym(lib, "next");
+        assert(next() == 1);
+        pthread_t t;
+        pthread_create(&t, NULL, run, NULL);
+        pthread_join(t, NULL);
+        assert(next() == 2);
+        printf("done\n");
+      }
+    ''')
+    self.emcc('main.c', [*flags, '-sMAIN_MODULE=2', '-sPTHREAD_POOL_SIZE=1', '--embed-file', 'side.so',
+                         '-sEXPORTED_RUNTIME_METHODS=callMain', '-o', 'main.mjs'])
+    create_file('run.mjs', '''
+      import createModule from './main.mjs';
+      import factory from './side.so.mjs';
+      const mod = await createModule({noInitialRun: true});
+      mod.registerSideModuleJS('side.so', factory);
+      mod.callMain();
+    ''')
+    self.assertContained('done\n', self.run_js('run.mjs'))
+
+  @requires_pthreads
   @parameterized({
     '': (False,),
     'flipped': (True,),
@@ -13499,13 +13546,17 @@ exec "$@"
     'closure': (['-sMAIN_MODULE=2', 'libside.so', '--closure=1'],),
     'growable': (['-sMAIN_MODULE=2', 'libside.so', '-sGROWABLE_ARRAYBUFFERS'],),
     'dlopen': (['-sMAIN_MODULE', '-sSIDE_MODULE_JS', '--embed-file', 'libside.so', '-DDLOPEN'],),
+    'es6': (['-sMAIN_MODULE=2', 'libside.so'], True),
+    'es6_closure': (['-sMAIN_MODULE=2', 'libside.so', '--closure=1'], True),
+    'es6_dlopen': (['-sMAIN_MODULE', '-sSIDE_MODULE_JS', '--embed-file', 'libside.so', '-DDLOPEN'], True),
   })
-  def test_dylink_side_jslib_deps(self, args):
+  def test_dylink_side_jslib_deps(self, args, es6=False):
     # A main module provides what the JS of a side module depends on: here a
     # runtime function it has no use of itself, and the heap views, which
     # follow the growth of the memory.  One that is linked with the side module
     # keeps these, and one that includes the whole library has them with
-    # SIDE_MODULE_JS.
+    # SIDE_MODULE_JS.  The JS of the side module is a script that is evaluated,
+    # or with EXPORT_ES6 an ES module that is imported, without eval.
     create_file('lib.js', r'''
       addToLibrary({
         js_strlen__deps: ['malloc', 'free'],
@@ -13523,9 +13574,18 @@ exec "$@"
     create_file('main.c', r'''
       #include <assert.h>
       #include <dlfcn.h>
+      #include <emscripten.h>
       #include <stdio.h>
+      #include <string.h>
 
       int side_strlen(const char* str);
+
+      #ifdef DLOPEN
+      EMSCRIPTEN_KEEPALIVE void try_unregistered(void) {
+        assert(!dlopen("libside.so", RTLD_NOW));
+        assert(strstr(dlerror(), "registerSideModuleJS"));
+      }
+      #endif
 
       int main() {
       #ifdef DLOPEN
@@ -13538,8 +13598,32 @@ exec "$@"
         return 0;
       }
     ''')
-    self.emcc('libside.c', ['-sSIDE_MODULE', '-sSIDE_MODULE_JS', '--js-library', 'lib.js', '-o', 'libside.so'])
-    self.do_runf('main.c', 'done\n', cflags=['-O2', '-sALLOW_MEMORY_GROWTH', *args])
+    flags = ['-O2', '-sALLOW_MEMORY_GROWTH', *args]
+    side_flags = ['-sSIDE_MODULE', '-sSIDE_MODULE_JS', '--js-library', 'lib.js', '-o', 'libside.so']
+    if es6:
+      side_flags += ['-sEXPORT_ES6']
+      flags += ['-sEXPORT_ES6', '-sDYNAMIC_EXECUTION=0', '--extern-post-js', test_file('modularize_post_js.js')]
+      factory = "(await import('./libside.so.mjs')).default"
+    else:
+      factory = "(0, eval)(require('fs').readFileSync('libside.so.js', 'utf8'))"
+    self.emcc('libside.c', side_flags)
+    if '-DDLOPEN' in args:
+      # A synchronous dlopen needs the JS of the side module to be registered.
+      create_file('pre.js', '''
+        Module['noInitialRun'] = true;
+        Module['onRuntimeInitialized'] = async () => {
+          Module['_try_unregistered']();
+          Module['registerSideModuleJS']('libside.so', %s);
+          Module['callMain']();
+        };
+      ''' % factory)
+      flags += ['--pre-js', 'pre.js', '-sEXPORTED_RUNTIME_METHODS=callMain']
+    self.do_runf('main.c', 'done\n', cflags=flags)
+
+    if args == ['-sMAIN_MODULE=2', 'libside.so']:
+      mismatched = [] if es6 else ['-sEXPORT_ES6']
+      err = self.expect_fail([EMCC, 'main.c', *args, *mismatched])
+      self.assertContained('libside.so: the JS of a side module must be built with the same EXPORT_ES6 setting as the main module', err)
 
   def test_em_js_main_module(self):
     self.set_setting('MAIN_MODULE', 2)

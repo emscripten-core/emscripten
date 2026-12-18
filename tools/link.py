@@ -944,8 +944,10 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
       options.oformat = OFormat.JS
 
   if options.oformat in {OFormat.WASM, OFormat.OBJECT}:
+    # The JS of a side module is an ES module with EXPORT_ES6.
+    side_module_js = settings.SIDE_MODULE and (settings.SIDE_MODULE_JS or settings.WASM_BINDGEN)
     for s in JS_ONLY_SETTINGS:
-      if s in user_settings:
+      if s in user_settings and not (s == 'EXPORT_ES6' and side_module_js):
         diagnostics.warning('unused-command-line-argument', f'{s} is only valid when generating JavaScript output')
 
   # When there is no final suffix or the suffix is `.out` (as in `a.out`) then default to
@@ -2865,6 +2867,8 @@ def process_dynamic_libs(dylibs, lib_dirs):
     # on JS library symbols and exports of the main module in turn.
     js_info = emscripten.get_side_module_js_info(dylib)
     if js_info:
+      if js_info['es6'] != bool(settings.EXPORT_ES6):
+        exit_with_error(f'{dylib}: the JS of a side module must be built with the same EXPORT_ES6 setting as the main module')
       settings.SIDE_MODULE_JS = 1
       imports.difference_update(js_info['imports'])
       for dep in js_info['deps']:
@@ -3031,6 +3035,8 @@ def phase_calculate_linker_inputs(linker_args):
 
   if settings.MAIN_MODULE:
     process_dynamic_libs(options.dylibs, options.lib_dirs)
+    if settings.SIDE_MODULE_JS:
+      settings.EXPORTED_RUNTIME_METHODS.append('registerSideModuleJS')
 
   return linker_args
 

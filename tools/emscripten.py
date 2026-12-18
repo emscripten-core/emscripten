@@ -50,8 +50,7 @@ logger = logging.getLogger('emscripten')
 # it has been instrumented.
 ASAN_C_HELPERS = ['__asan_loadN', '__asan_storeN']
 
-# The custom section holding the JS of a side module.  See `loadSideModuleJs`
-# in libdylink.js.
+# Link metadata for the side module's JS companion.
 SIDE_MODULE_JS_SECTION = 'emscripten.js'
 
 
@@ -411,23 +410,23 @@ def compile_javascript_cached():
   return get_cached_file('js_output', f'{content_hash}.js', compile_javascript, cache_limit=500, has_warnings=has_warnings)
 
 
-def embed_side_module_js(wasm_file, metadata):
-  # A side module has no JS file of its own, so the symbols it uses from the JS
-  # libraries it is linked with are kept in the module itself, for the dynamic
-  # linker to evaluate when it loads the module.
+def emit_side_module_js(wasm_file, metadata):
   settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE = metadata.imports
   out = compile_javascript()
   glue, forwarded_data = out.split('//FORWARDED_DATA:', 1)
-  if json.loads(forwarded_data)['warnings']:
+  info = json.loads(forwarded_data)
+  if info.pop('warnings'):
     diagnostics.warning('js-compiler', 'warnings in JS library compilation')
-  glue = glue.strip()
-  if glue:
-    building.add_custom_section(wasm_file, SIDE_MODULE_JS_SECTION, glue)
+  if glue.strip():
+    info['es6'] = bool(settings.EXPORT_ES6)
+    utils.write_file(wasm_file + ('.mjs' if settings.EXPORT_ES6 else '.js'), glue)
+    building.add_custom_section(wasm_file, SIDE_MODULE_JS_SECTION, json.dumps(info))
 
 
 def get_side_module_js_info(wasm_file):
-  # The `imports` that the JS of a side module provides and its `deps` on the
-  # main module, or None for a side module without JS.
+  # The `imports` that the JS of a side module provides, its `deps` on the
+  # main module and whether it is an ES module (`es6`), or None for a side
+  # module without JS.
   with webassembly.Module(wasm_file) as module:
     section = module.get_custom_section(SIDE_MODULE_JS_SECTION)
     if not section:
@@ -435,7 +434,7 @@ def get_side_module_js_info(wasm_file):
     module.seek(section.offset)
     module.read_string()
     contents = module.read_at(module.tell(), section.offset + section.size - module.tell())
-  return json.loads(contents.split(b'\n', 1)[0].removeprefix(b'//'))
+  return json.loads(contents)
 
 
 def emscript(in_wasm, out_wasm, outfile_js, js_syms, finalize=True, base_metadata=None):
@@ -497,7 +496,7 @@ def emscript(in_wasm, out_wasm, outfile_js, js_syms, finalize=True, base_metadat
 
   if not outfile_js:
     if settings.SIDE_MODULE and settings.SIDE_MODULE_JS and has_user_js_libraries():
-      embed_side_module_js(out_wasm, metadata)
+      emit_side_module_js(out_wasm, metadata)
     report_missing_exports_wasm_only(metadata)
     logger.debug('emscript: skipping js glue generation')
     return

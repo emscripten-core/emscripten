@@ -1349,16 +1349,9 @@ var proxiedFunctionTable = [
     );
   }
 
-  // The JS of a side module is a function of the JS of the main module, kept
-  // in a custom section of the side module and called by the dynamic linker
-  // before it instantiates the module (see `loadSideModuleJs` in libdylink.js).
-  // It takes what it uses of the main module from its one parameter, as it does
-  // not share a scope with it.  It returns the module's JS imports, and the
-  // hooks that take the place of the main module's `assignWasmExports`,
-  // `updateMemoryViews`, ATINITS and ATPOSTCTORS.  The first line is read when
-  // linking a main module with the side module (see `get_side_module_js_info`
-  // in emscripten.py): the imports provided here, and the symbols that the main
-  // module is to provide in turn.
+  // Each instantiation gets private state, even when the ES module is cached.
+  // The factory must be self-contained so pthreads can reconstruct it from
+  // Function.prototype.toString(), so it also carries its own strictness.
   function sideModuleCombiner() {
     for (const [name, hooks] of Object.entries({
       addAtPreRun: ATPRERUNS,
@@ -1385,6 +1378,7 @@ var proxiedFunctionTable = [
       throw Error('Aborting compilation due to previous errors');
     }
 
+    const deps = Array.from(sideModuleDeps).sort();
     if (items.length || hooks.length) {
       const source = [...items, ...hooks].join('\n');
       const wasmExports = Array.from(
@@ -1395,7 +1389,6 @@ var proxiedFunctionTable = [
         const assignments = wasmExports.map((e) => `${e} = exports['${e.slice(1)}'];`);
         hooks.unshift(`assignExports: (exports) => {\n${indentify(assignments.join('\n'), 2)}\n},`);
       }
-      const deps = Array.from(sideModuleDeps).sort();
       const core = [
         ...findNames(source, (name) => sideModuleCoreNames.has(name)),
         ...deps.map(mangleCSymbolName),
@@ -1410,11 +1403,15 @@ var proxiedFunctionTable = [
       const imports = sideModuleImports.map((sym) => `'${sym}': ${mangleCSymbolName(sym)},`);
       hooks.unshift(`imports: {\n  __proto__: null,\n${indentify(imports.join('\n'), 2)}\n},`);
       items.push(`return {\n${indentify(hooks.join('\n'), 2)}\n};`);
-      writeOutput(`// ${JSON.stringify({imports: sideModuleImports, deps})}`);
-      writeOutput(`(Core) => {\n${indentify(items.join('\n'), 2)}\n}`);
+      items.unshift("'use strict';");
+      const factory = `(Core) => {\n${indentify(items.join('\n'), 2)}\n}`;
+      writeOutput(EXPORT_ES6 ? `export default ${factory};` : factory);
     }
 
-    writeOutput('//FORWARDED_DATA:' + JSON.stringify({warnings: warningOccured()}));
+    writeOutput(
+      '//FORWARDED_DATA:' +
+        JSON.stringify({warnings: warningOccured(), imports: sideModuleImports, deps}),
+    );
   }
 
   timer.start('symbolHandler');

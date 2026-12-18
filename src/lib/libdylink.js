@@ -793,27 +793,53 @@ var LibraryDylink = {
   $sideModuleCore__internal: true,
   $sideModuleCore: undefined,
 
-  // The symbols a side module uses from the JS libraries it was linked with
-  // are kept in its 'emscripten.js' custom section, as a function of the JS of
-  // the main module.  It returns the module's JS imports, which are private to
-  // it, and hooks for the module's lifecycle (see `sideModuleCombiner` in
-  // jsifier.mjs).
-  $loadSideModuleJs__internal: true,
-  $loadSideModuleJs__docs: '/** @suppress {checkTypes} */',
-  $loadSideModuleJs: (module) => {
-    var sections = WebAssembly.Module.customSections(module, 'emscripten.js');
-    if (sections.length) {
-      var source = UTF8ArrayToString(new Uint8Array(sections[0]));
-      sideModuleCore ||= new Proxy(getSideModuleCoreSymbols(), sideModuleCoreHandler);
-      var moduleJs;
-      {{{ makeEval('moduleJs = (0, eval)(source)(sideModuleCore);') }}}
-#if ALLOW_MEMORY_GROWTH && GROWABLE_ARRAYBUFFERS != 2
-      if (moduleJs['updateMemoryViews']) {
-        sideModuleMemoryViews.push(moduleJs['updateMemoryViews']);
+  $sideModuleFactories__internal: true,
+  $sideModuleFactories: 'new Map()',
+
+  $registerSideModuleJS: (name, factory) => {
+    if (typeof factory != 'function') {
+      throw new TypeError(`expected a JS factory for '${name}'`);
+    }
+    sideModuleFactories.set(PATH.normalize(name), factory);
+    return factory;
+  },
+
+  $getSideModuleFactory__internal: true,
+  $getSideModuleFactory: (module, libName, flags) => {
+    if (!WebAssembly.Module.customSections(module, 'emscripten.js').length) {
+      return;
+    }
+    var factory = sideModuleFactories.get(PATH.normalize(libName));
+    if (factory) {
+      return factory;
+    }
+#if PTHREADS
+    var source = !flags.loadAsync && flags.jsSources?.get(libName);
+    if (source) {
+      {{{ makeEval('return (0, eval)(`(${source})`);') }}}
+    }
+#endif
+    // The companion follows the output format of the main module, as the
+    // pthread worker script does.
+#if EXPORT_ES6
+    if (flags.loadAsync) {
+      var url = locateFile(libName + '.mjs');
+#if ENVIRONMENT_MAY_BE_NODE
+      if (ENVIRONMENT_IS_NODE && require('node:path').isAbsolute(url)) {
+        url = require('node:url')['pathToFileURL'](url).href;
       }
 #endif
-      return moduleJs;
+      return import(url).then((js) => registerSideModuleJS(libName, js['default']));
     }
+#elif DYNAMIC_EXECUTION
+    if (flags.loadAsync) {
+      return asyncLoad(locateFile(libName + '.js')).then((data) => {
+        var source = UTF8ArrayToString(data);
+        {{{ makeEval('return registerSideModuleJS(libName, (0, eval)(source));') }}}
+      });
+    }
+#endif
+    throw new Error(`call Module.registerSideModuleJS('${libName}', factory) before loading it`);
   },
 #endif
 
@@ -844,6 +870,12 @@ var LibraryDylink = {
 #endif
           return loadDynamicLibrary(needed, flags, localScope);
         }), Promise.resolve())
+#if SIDE_MODULE_JS
+        .then(async () => {
+          if (!(binary instanceof WebAssembly.Module)) binary = await WebAssembly.compile(binary);
+          flags.jsFactory = await getSideModuleFactory(binary, libName, flags);
+        })
+#endif
         .then(() => instantiateModule(binary, metadata, flags, libName, localScope, handle));
     }
 
@@ -853,6 +885,10 @@ var LibraryDylink = {
 #endif
       loadDynamicLibrary(needed, flags, localScope);
     }
+#if SIDE_MODULE_JS
+    if (!(binary instanceof WebAssembly.Module)) binary = new WebAssembly.Module(binary);
+    flags.jsFactory = getSideModuleFactory(binary, libName, flags);
+#endif
     return instantiateModule(binary, metadata, flags, libName, localScope, handle);
   },
 
@@ -920,6 +956,18 @@ var LibraryDylink = {
     var moduleExports;
 #if SIDE_MODULE_JS
     var moduleJs;
+    if (flags.jsFactory) {
+#if PTHREADS
+      flags.jsSources?.set(libName, flags.jsFactory.toString());
+#endif
+      sideModuleCore ||= new Proxy(getSideModuleCoreSymbols(), sideModuleCoreHandler);
+      moduleJs = flags.jsFactory(sideModuleCore);
+#if ALLOW_MEMORY_GROWTH && GROWABLE_ARRAYBUFFERS != 2
+      if (moduleJs['updateMemoryViews']) {
+        sideModuleMemoryViews.push(moduleJs['updateMemoryViews']);
+      }
+#endif
+    }
 #endif
 
     function resolveSymbol(sym) {
@@ -1002,6 +1050,13 @@ var LibraryDylink = {
       assert(wasmTable === originalTable);
 #endif
 #if PTHREADS
+#if SIDE_MODULE_JS
+      if (handle && firstLoad && flags.jsSources?.size) {
+        var sources = stringToNewUTF8(JSON.stringify([...flags.jsSources]));
+        if (!sources) throw new Error('out of memory storing side module JS');
+        {{{ makeSetValue('handle', C_STRUCTS.dso.js_factories, 'sources', '*') }}};
+      }
+#endif
       if (!ENVIRONMENT_IS_PTHREAD && libName) {
 #if DYLINK_DEBUG
         dbg('registering sharedModules:', libName)
@@ -1129,32 +1184,16 @@ var LibraryDylink = {
       return moduleExports;
     }
 
+    if (flags.loadAsync) {
+      if (binary instanceof WebAssembly.Module) {
 #if SIDE_MODULE_JS
-    // The module's JS is needed before the module is instantiated, as it
-    // provides imports that cannot be stubbed, such as tags.
-    function instantiate(module) {
-      moduleJs = loadSideModuleJs(module);
-      return postInstantiation(module, new WebAssembly.Instance(module, info));
-    }
-
-    if (flags.loadAsync) {
-      if (binary instanceof WebAssembly.Module) {
-        return Promise.resolve(instantiate(binary));
-      }
-      return WebAssembly.compile(binary).then((module) => {
-        moduleJs = loadSideModuleJs(module);
-        return WebAssembly.instantiate(module, info).then(
-          (instance) => postInstantiation(module, instance),
+        return WebAssembly.instantiate(binary, info).then(
+          (instance) => postInstantiation(binary, instance),
         );
-      });
-    }
-
-    return instantiate(binary instanceof WebAssembly.Module ? binary : new WebAssembly.Module(binary));
 #else
-    if (flags.loadAsync) {
-      if (binary instanceof WebAssembly.Module) {
         var instance = new WebAssembly.Instance(binary, info);
         return Promise.resolve(postInstantiation(binary, instance));
+#endif
       }
       return WebAssembly.instantiate(binary, info).then(
         ({ module, instance }) => postInstantiation(module, instance),
@@ -1164,7 +1203,6 @@ var LibraryDylink = {
     var module = binary instanceof WebAssembly.Module ? binary : new WebAssembly.Module(binary);
     var instance = new WebAssembly.Instance(module, info);
     return postInstantiation(module, instance);
-#endif
   },
 
 #if STACK_OVERFLOW_CHECK >= 2
@@ -1385,17 +1423,37 @@ var LibraryDylink = {
       dso.exports = exports;
     }
 
+#if SIDE_MODULE_JS
+    // A missing companion can be registered and the load retried.
+    function loadFailed(e) {
+      delete LDSO.loadedLibsByName[libName];
+      if (handle) delete LDSO.loadedLibsByHandle[handle];
+      throw e;
+    }
+#endif
     if (flags.loadAsync) {
 #if DYLINK_DEBUG
       dbg('loadDynamicLibrary: done (async)');
 #endif
-      return getExports().then((exports) => {
-        moduleLoaded(exports);
-        return true;
-      });
+      return getExports()
+#if SIDE_MODULE_JS
+        .catch(loadFailed)
+#endif
+        .then((exports) => {
+          moduleLoaded(exports);
+          return true;
+        });
     }
 
+#if SIDE_MODULE_JS
+    try {
+      moduleLoaded(getExports());
+    } catch (e) {
+      loadFailed(e);
+    }
+#else
     moduleLoaded(getExports());
+#endif
 #if DYLINK_DEBUG
     dbg('loadDynamicLibrary: done');
 #endif
@@ -1449,6 +1507,11 @@ var LibraryDylink = {
       nodelete:  Boolean(flags & RTLD_NODELETE),
       loadAsync: jsflags.loadAsync,
     }
+#if PTHREADS && SIDE_MODULE_JS
+    // Other threads replay this dlopen synchronously, including its dependencies.
+    var sources = {{{ makeGetValue('handle', C_STRUCTS.dso.js_factories, '*') }}};
+    combinedFlags.jsSources = sources ? new Map(JSON.parse(UTF8ToString(sources))) : new Map();
+#endif
 
     if (jsflags.loadAsync) {
       return loadDynamicLibrary(filename, combinedFlags, localScope, handle);

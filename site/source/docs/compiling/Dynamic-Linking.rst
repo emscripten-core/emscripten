@@ -219,16 +219,48 @@ libs).
 JS Libraries
 ============
 
-A side module has no JavaScript file of its own, so the symbols it uses from the
-JS libraries it is linked with (``--js-library``) are those of the main module,
-which is to be linked with the same libraries.
+By default a side module gets its JS library symbols from the main module.
+With :ref:`SIDE_MODULE_JS`, it can supply its own:
 
-With :ref:`SIDE_MODULE_JS`, these symbols are instead kept in the side module
-itself, and loaded with it.  They are private to the side module: it gets its
-own instance of each, which neither the main module nor other side modules see,
-even where they define symbols of the same name.  A main module loads such a
-side module where it is linked with it, or is itself built with
-``-sSIDE_MODULE_JS``.
+.. code-block:: bash
+
+  emcc plugin.c -sSIDE_MODULE -sSIDE_MODULE_JS --js-library lib.js -o plugin.so
+
+If the side module uses symbols from ``lib.js``, this produces ``plugin.so``
+and a JS companion holding a factory. The dynamic linker calls it once per
+instance, so two side modules using the same library have private state even
+if their symbols have the same names.
+
+The companion follows the output format of the main module, so the two are to
+be linked with the same :ref:`EXPORT_ES6` setting:
+
+- By default it is the script ``plugin.so.js``, whose source is the factory.
+  The dynamic linker fetches it and evaluates it with ``eval``.
+- With ``-sEXPORT_ES6`` it is the ES module ``plugin.so.mjs``, whose default
+  export is the factory. The dynamic linker imports it, without ``eval``.
+
+Linking the main module with ``plugin.so`` enables ``-sSIDE_MODULE_JS``
+automatically. Otherwise, set it explicitly on the main module. At startup
+and during asynchronous loading, the dynamic linker loads the companion using
+``locateFile``, as it does the side module.
+
+Synchronous ``dlopen`` cannot wait for the companion to load. Before calling
+code that opens ``plugin.so``, load it yourself and register the factory on
+the main module instance using the same path as ``dlopen``:
+
+.. code-block:: js
+
+  // With -sEXPORT_ES6
+  const { default: factory } = await import('./plugin.so.mjs');
+  Module.registerSideModuleJS('plugin.so', factory);
+
+  // Otherwise
+  const source = await (await fetch('plugin.so.js')).text();
+  Module.registerSideModuleJS('plugin.so', (0, eval)(source));
+
+Registration does not run the factory or load the Wasm. A registered factory
+also takes precedence over the automatic loading, so the dynamic linker does
+not evaluate a companion that is registered first.
 
 The library code of a side module does not share a scope with the JavaScript of
 the main module, which it is given by name instead.  In it:
@@ -272,9 +304,12 @@ Limitations
   the main thread.  You could run into this limit when using the synchronous
   ``dlopen`` API to load large side modules.   Emscripten has async versions of
   ``dlopen`` that can work around this issue (See :c:func:`emscripten_dlopen`).
-- ``EM_ASM`` and ``EM_JS`` code defined within side modules, and the JS library
-  code of side modules, depends on ``eval`` support and is therefore
-  incompatible with ``-sDYNAMIC_EXECUTION=0`` (See :ref:`DYNAMIC_EXECUTION`).
+- ``EM_ASM`` and ``EM_JS`` in side modules require ``eval`` and are
+  incompatible with ``-sDYNAMIC_EXECUTION=0`` (see :ref:`DYNAMIC_EXECUTION`).
+  The JS library factories of side modules do not need ``eval`` with
+  ``-sEXPORT_ES6``, or where they are registered first, except when another
+  thread replays a runtime ``dlopen`` synchronously. That thread reconstructs
+  the factory from its source, so the factory must be self-contained.
 - With pthreads and memory growth, the heap views that the JS library code of a
   side module uses follow growth on another thread only with
   :ref:`GROWABLE_ARRAYBUFFERS`.
