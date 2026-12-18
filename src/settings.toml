@@ -2714,6 +2714,16 @@ to :ref:`SIDE_MODULE`, but matching native linker behaviour for archives and
 exports).
 '''
 
+[SIDE_MODULE_JS]
+default = false
+doc = '''
+Keeps the symbols that a side module uses from the JS libraries it is linked
+with (``--js-library``) in the side module itself, where they are private to
+it.  A main module is built with this setting to load such side modules,
+which is the default for one that is linked with them.
+See :ref:`Dynamic-Linking`.
+'''
+
 [EXECUTABLE]
 default = false
 doc = '''

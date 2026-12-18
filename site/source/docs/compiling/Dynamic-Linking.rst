@@ -216,6 +216,40 @@ system libraries that you want to explicitly include.  For example, with
 something like ``EMCC_FORCE_STDLIBS=libcxx,libcxxabi`` (if you need those two
 libs).
 
+JS Libraries
+============
+
+A side module has no JavaScript file of its own, so the symbols it uses from the
+JS libraries it is linked with (``--js-library``) are those of the main module,
+which is to be linked with the same libraries.
+
+With :ref:`SIDE_MODULE_JS`, these symbols are instead kept in the side module
+itself, and loaded with it.  They are private to the side module: it gets its
+own instance of each, which neither the main module nor other side modules see,
+even where they define symbols of the same name.  A main module loads such a
+side module where it is linked with it, or is itself built with
+``-sSIDE_MODULE_JS``.
+
+The library code of a side module does not share a scope with the JavaScript of
+the main module, which it is given by name instead.  In it:
+
+- A name such as ``_foo`` refers to the Wasm export ``foo`` of the side module,
+  where it has one.
+- The other symbols it depends on are those of the main module: its JS library
+  symbols (``UTF8ToString``, ``HEAPU8``) and, where they are listed in
+  ``__deps``, its Wasm exports (``_malloc``).  So are ``Module``, ``out``,
+  ``err`` and ``abort``.
+- A main module built with ``-sMAIN_MODULE=1`` and ``-sSIDE_MODULE_JS`` has
+  all of its JS library symbols to give, where it otherwise keeps those that
+  are used.  One built with ``-sMAIN_MODULE=2`` keeps what the library
+  code of the side modules it is linked with depends on, as it does for their
+  imports.  For a side module that it is not linked with, it has to export
+  these itself, with :ref:`EXPORTED_RUNTIME_METHODS` and
+  :ref:`EXPORTED_FUNCTIONS` (see `Code Size`_).
+- ``__postset`` code runs as the side module is loaded, before it is
+  instantiated.  ``addAtInit`` and ``addAtPostCtor`` code runs before and after
+  the static constructors of the side module.
+
 Miscellaneous Notes
 ===================
 
@@ -238,9 +272,16 @@ Limitations
   the main thread.  You could run into this limit when using the synchronous
   ``dlopen`` API to load large side modules.   Emscripten has async versions of
   ``dlopen`` that can work around this issue (See :c:func:`emscripten_dlopen`).
-- ``EM_ASM`` and ``EM_JS`` code defined within side modules depends on ``eval``
-  support and are therefore incompatible with ``-sDYNAMIC_EXECUTION=0`` (See
-  :ref:`DYNAMIC_EXECUTION`).
+- ``EM_ASM`` and ``EM_JS`` code defined within side modules, and the JS library
+  code of side modules, depends on ``eval`` support and is therefore
+  incompatible with ``-sDYNAMIC_EXECUTION=0`` (See :ref:`DYNAMIC_EXECUTION`).
+- With pthreads and memory growth, the heap views that the JS library code of a
+  side module uses follow growth on another thread only with
+  :ref:`GROWABLE_ARRAYBUFFERS`.
+- JS library symbols with the ``__proxy`` or ``__async`` decorator are not kept
+  in the side module, and are those of the main module as before.
+- The JS library code of a side module cannot alias a Wasm export, and the side
+  module cannot take the address of a function defined there.
 
 
 Pthreads support

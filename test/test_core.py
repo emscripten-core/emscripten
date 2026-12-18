@@ -4803,6 +4803,73 @@ res64 - external 64\n''', header='''\
       }
     ''', expected='other says 45.2', main_cflags=['--js-library', 'lib.js'], force_c=True)
 
+  @needs_dylink
+  def test_dylink_side_jslib(self):
+    # With SIDE_MODULE_JS, the symbols a side module uses from the JS libraries
+    # it is linked with are private to it, whether it is loaded on startup or
+    # by dlopen.
+    create_file('lib.js', r'''
+      addToLibrary({
+        $state: {count: 0, stages: 0},
+        $state__postset: () => {
+          addAtInit('state.stages = 1;');
+          addAtPostCtor('js_stage(3);');
+        },
+        $js_stage: (stage) => { state.stages = state.stages * 10 + stage; },
+        js_ctor__deps: ['malloc', 'free'],
+        js_ctor: () => {
+          _free(_malloc(8));
+          js_stage(2);
+        },
+        js_stages: () => state.stages,
+        js_count: () => ++state.count + _side_base(),
+      });
+    ''')
+    create_file('main_lib.js', 'addToLibrary({ js_count: () => 1 });')
+    create_file('libside.c', r'''
+      #include <assert.h>
+      #include <emscripten.h>
+
+      void js_ctor(void);
+      int js_stages(void);
+      int js_count(void);
+
+      // Exported by both side modules, each being called by its own JS.
+      EMSCRIPTEN_KEEPALIVE int side_base(void) { return BASE; }
+
+      __attribute__((constructor)) void ctor(void) { js_ctor(); }
+
+      EMSCRIPTEN_KEEPALIVE int SIDE(void) {
+        assert(js_stages() == 123);
+        return js_count();
+      }
+    ''')
+    self.build_dlfcn_lib('libside.c', 'liba.so', ['-sSIDE_MODULE_JS', '--js-library', 'lib.js', '-DSIDE=side_a', '-DBASE=100'])
+    self.build_dlfcn_lib('libside.c', 'libb.so', ['-sSIDE_MODULE_JS', '--js-library', 'lib.js', '-DSIDE=side_b', '-DBASE=200'])
+    self.clear_setting('SIDE_MODULE')
+    self.set_setting('MAIN_MODULE', 2)
+    self.cflags += ['liba.so', '--js-library', 'main_lib.js', '--embed-file', 'libb.so']
+    self.do_run(r'''
+      #include <assert.h>
+      #include <dlfcn.h>
+      #include <stdio.h>
+
+      int js_count(void);
+      int side_a(void);
+
+      int main() {
+        assert(js_count() == 1);
+        assert(side_a() == 101);
+        void* lib = dlopen("libb.so", RTLD_NOW);
+        assert(lib);
+        int (*side_b)(void) = dlsym(lib, "side_b");
+        assert(side_b() == 201);
+        assert(side_a() == 102);
+        printf("done\n");
+        return 0;
+      }
+    ''', 'done\n', force_c=True)
+
   @with_dylink_reversed
   def test_dylink_many_postsets(self):
     NUM = 1234

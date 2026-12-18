@@ -1896,6 +1896,8 @@ def phase_post_link(in_wasm, wasm_target, target, js_syms, base_metadata=None):
   if settings.WASM_BINDGEN:
     bindgen_jslib, removed_exports, added_exports, extern_pre_js, snippets_dir = building.run_wasm_bindgen(in_wasm)
     settings.JS_LIBRARIES.append(bindgen_jslib)
+    if settings.SIDE_MODULE:
+      settings.SIDE_MODULE_JS = 1
     # The exports wasm-bindgen reaches by name (the supplied EXPORTED_FUNCTIONS
     # plus anything its expansion added) are internal glue only on the Wasm module,
     # while wasm-bindgen's JS library registers the final user-facing API itself.
@@ -2859,6 +2861,18 @@ def process_dynamic_libs(dylibs, lib_dirs):
     # main module to avoid creating new invoke functions at runtime.
     imports = set(imports)
     imports = {i for i in imports if not i.startswith('invoke_')}
+    # The JS of a side module provides some of its imports itself, and depends
+    # on JS library symbols and exports of the main module in turn.
+    js_info = emscripten.get_side_module_js_info(dylib)
+    if js_info:
+      settings.SIDE_MODULE_JS = 1
+      imports.difference_update(js_info['imports'])
+      for dep in js_info['deps']:
+        if dep.startswith('$'):
+          settings.SIDE_MODULE_JS_DEPS.append(dep)
+          settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE.append(dep)
+        else:
+          imports.add(dep)
     weak_imports = webassembly.get_weak_imports(dylib)
     strong_imports = sorted(imports.difference(weak_imports))
     logger.debug('Adding symbols requirements from `%s`: %s', dylib, imports)

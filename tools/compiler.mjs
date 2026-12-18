@@ -71,10 +71,11 @@ if (symbolsOnly) {
   disableWarnings();
 }
 
-// Side modules are pure wasm and have no JS
+// Side modules are pure wasm and have no JS, other than what SIDE_MODULE_JS
+// keeps in them.
 assert(
-  !SIDE_MODULE || (ASYNCIFY && symbolsOnly),
-  'JS compiler should only run on side modules if asyncify is used.',
+  !SIDE_MODULE || SIDE_MODULE_JS || (ASYNCIFY && symbolsOnly),
+  'JS compiler should only run on side modules if asyncify or SIDE_MODULE_JS is used.',
 );
 
 timer.stop('startup');

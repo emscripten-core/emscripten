@@ -20,6 +20,10 @@ See docs/process.md for more on how version tagging works.
 
 7.0.6 (in development)
 ----------------------
+- Added the `SIDE_MODULE_JS` setting, with which the symbols a side module
+  uses from the JS libraries it is linked with (`--js-library`) are kept in
+  the side module itself, and are private to it.  See the Dynamic Linking
+  docs. (#XXXXX)
 - Removed support for `-sWASM=2` (dual Wasm + wasm2js fallback output).
   `-sWASM=2` was marked as deprecated in 6.0.10 (#27655). (See #27608)
 - mimalloc was updated to 3.7.2. (#28469)

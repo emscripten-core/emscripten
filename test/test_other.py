@@ -13494,6 +13494,53 @@ exec "$@"
     self.build('other/test_em_js_side.c', output_suffix='.wasm', cflags=['-sSIDE_MODULE'], output_basename='side')
     self.do_other_test('test_em_js_main.c', cflags=['-sMAIN_MODULE=2', 'side.wasm'])
 
+  @parameterized({
+    '': (['-sMAIN_MODULE=2', 'libside.so'],),
+    'closure': (['-sMAIN_MODULE=2', 'libside.so', '--closure=1'],),
+    'growable': (['-sMAIN_MODULE=2', 'libside.so', '-sGROWABLE_ARRAYBUFFERS'],),
+    'dlopen': (['-sMAIN_MODULE', '-sSIDE_MODULE_JS', '--embed-file', 'libside.so', '-DDLOPEN'],),
+  })
+  def test_dylink_side_jslib_deps(self, args):
+    # A main module provides what the JS of a side module depends on: here a
+    # runtime function it has no use of itself, and the heap views, which
+    # follow the growth of the memory.  One that is linked with the side module
+    # keeps these, and one that includes the whole library has them with
+    # SIDE_MODULE_JS.
+    create_file('lib.js', r'''
+      addToLibrary({
+        js_strlen__deps: ['malloc', 'free'],
+        js_strlen: (ptr) => {
+          _free(_malloc(64 * 1024 * 1024));
+          var len = AsciiToString(ptr).length;
+          return HEAPU8[ptr + len - 1] == 99 ? len : -1;
+        },
+      });
+    ''')
+    create_file('libside.c', r'''
+      int js_strlen(const char* str);
+      int side_strlen(const char* str) { return js_strlen(str); }
+    ''')
+    create_file('main.c', r'''
+      #include <assert.h>
+      #include <dlfcn.h>
+      #include <stdio.h>
+
+      int side_strlen(const char* str);
+
+      int main() {
+      #ifdef DLOPEN
+        void* lib = dlopen("libside.so", RTLD_NOW);
+        assert(lib);
+        int (*side_strlen)(const char*) = dlsym(lib, "side_strlen");
+      #endif
+        assert(side_strlen("abc") == 3);
+        printf("done\n");
+        return 0;
+      }
+    ''')
+    self.emcc('libside.c', ['-sSIDE_MODULE', '-sSIDE_MODULE_JS', '--js-library', 'lib.js', '-o', 'libside.so'])
+    self.do_runf('main.c', 'done\n', cflags=['-O2', '-sALLOW_MEMORY_GROWTH', *args])
+
   def test_em_js_main_module(self):
     self.set_setting('MAIN_MODULE', 2)
     self.set_setting('EXPORTED_FUNCTIONS', '_main,_malloc')

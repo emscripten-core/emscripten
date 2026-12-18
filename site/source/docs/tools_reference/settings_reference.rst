@@ -3477,6 +3477,19 @@ exports).
 
 Default value: false
 
+.. _side_module_js:
+
+SIDE_MODULE_JS
+==============
+
+Keeps the symbols that a side module uses from the JS libraries it is linked
+with (``--js-library``) in the side module itself, where they are private to
+it.  A main module is built with this setting to load such side modules,
+which is the default for one that is linked with them.
+See :ref:`Dynamic-Linking`.
+
+Default value: false
+
 .. _executable:
 
 EXECUTABLE

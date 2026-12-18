@@ -349,6 +349,26 @@ function calcImplicitDeps(snippet, isUserSnippet = false) {
   return found;
 }
 
+// The names that a JS snippet refers to, of those that `has` holds for.
+function findNames(snippet, has) {
+  const found = new Set();
+  const tokens = Array.from(acorn.tokenizer(snippet, {ecmaVersion: 2022}));
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const prevLabel = tokens[i - 1]?.type.label;
+    if (tok.type.label === 'name' && prevLabel !== '.' && prevLabel !== '?.' && has(tok.value)) {
+      found.add(tok.value);
+    }
+  }
+  return found;
+}
+
+// The JS of the main module that is not in a JS library, as the JS of a side
+// module can refer to it (see `$sideModuleCore` in libdylink.js).
+const sideModuleCoreNames = new Set(['Module', 'out', 'err', 'abort']);
+
+const heapViewName = /^HEAP(U?(8|16|32|64)|F(32|64))$/;
+
 function checkShadowing(symbol, mangled, contentText) {
   function checkBoundName(name) {
     if (name === mangled) return;
@@ -658,6 +678,19 @@ export async function runJSify(outputFile, symbolsOnly) {
   const libraryAliases = [];
   const asyncFuncs = [];
   const postSets = [];
+  // A side module is linked with only the JS libraries of its own link, the
+  // symbols of which are private to it.  The system libraries, like the wasm
+  // exports of other modules, are those of the main module it is loaded into.
+  // So are proxied and async symbols, which are entered in its tables.
+  const sideModule = SIDE_MODULE && !symbolsOnly;
+  const sideModuleImports = [];
+  const sideModuleDeps = new Set();
+  // The JS library symbols of a main module that the JS of a side module can
+  // use: those the side modules it is linked with depend on, or all of them
+  // where the whole library is included.
+  const sideModuleCoreSymbols = [];
+  const isSideModuleSymbol = (sym) =>
+    sym?.user && !(SHARED_MEMORY && sym.proxy && sym.proxy != 'none') && !sym.isAsync();
 
   LibraryManager.load();
 
@@ -886,6 +919,9 @@ function(${args}) {
       addedLibraryItems[symbol] = true;
 
       const sym = LibraryManager.symbols.get(symbol);
+      if (sideModule && !isSideModuleSymbol(sym)) {
+        return;
+      }
       if (!sym) {
         if (symbolsOnly) {
           return;
@@ -953,6 +989,18 @@ function(${args}) {
 
       if (!sym.const) {
         librarySymbols.push(mangled);
+        if (
+          MAIN_MODULE &&
+          SIDE_MODULE_JS &&
+          sym.isJsOnly() &&
+          (INCLUDE_FULL_LIBRARY || SIDE_MODULE_JS_DEPS.has(symbol))
+        ) {
+          sideModuleCoreSymbols.push(mangled);
+        }
+      }
+
+      if (sideModule && !sym.isJsOnly()) {
+        sideModuleImports.push(symbol);
       }
 
       if (sym.export) {
@@ -982,6 +1030,11 @@ function(${args}) {
         aliasTarget = snippet;
         if (WASM_EXPORTS.has(aliasTarget)) {
           debugLog(`native alias: ${mangled} -> ${aliasTarget}`);
+          if (sideModule) {
+            error(
+              `JS library error: an alias of a wasm export is not supported in a side module: '${symbol}'`,
+            );
+          }
           nativeAliases[mangled] = aliasTarget;
           snippet = undefined;
           isNativeAlias = true;
@@ -1049,6 +1102,13 @@ function(${args}) {
           error(
             'noExitRuntime cannot be referenced via __deps mechanism.  Use DEFAULT_LIBRARY_FUNCS_TO_INCLUDE or EXPORTED_RUNTIME_METHODS',
           );
+        }
+        if (
+          sideModule &&
+          !isSideModuleSymbol(LibraryManager.symbols.get(dep)) &&
+          !WASM_EXPORTS.has(dep)
+        ) {
+          sideModuleDeps.add(dep);
         }
         return addFromLibrary(dep, `${symbol}, referenced by ${dependent}`);
       }
@@ -1216,6 +1276,22 @@ function(${args}) {
     }
     writeOutput('// End JS library code\n');
 
+    if (MAIN_MODULE && SIDE_MODULE_JS) {
+      // Built as the first side module with JS is loaded, since symbols such as
+      // `wasmMemory` are assigned on startup.  The heap views are replaced as
+      // the memory grows.
+      const entries = [...sideModuleCoreNames, ...sideModuleCoreSymbols].map((name) => {
+        if (heapViewName.test(name)) {
+          return `get '${name}'() { return ${name}; },`;
+        }
+        // Closure renames a key that is not quoted.
+        return USE_CLOSURE_COMPILER ? `'${name}': ${name},` : `${name},`;
+      });
+      writeOutput(
+        `var getSideModuleCoreSymbols = () => ({\n${indentify(entries.join('\n'), 2)}\n});\n`,
+      );
+    }
+
     if (!MINIMAL_RUNTIME) {
       includeSystemFile('postlibrary.js');
     }
@@ -1273,6 +1349,74 @@ var proxiedFunctionTable = [
     );
   }
 
+  // The JS of a side module is a function of the JS of the main module, kept
+  // in a custom section of the side module and called by the dynamic linker
+  // before it instantiates the module (see `loadSideModuleJs` in libdylink.js).
+  // It takes what it uses of the main module from its one parameter, as it does
+  // not share a scope with it.  It returns the module's JS imports, and the
+  // hooks that take the place of the main module's `assignWasmExports`,
+  // `updateMemoryViews`, ATINITS and ATPOSTCTORS.  The first line is read when
+  // linking a main module with the side module (see `get_side_module_js_info`
+  // in emscripten.py): the imports provided here, and the symbols that the main
+  // module is to provide in turn.
+  function sideModuleCombiner() {
+    for (const [name, hooks] of Object.entries({
+      addAtPreRun: ATPRERUNS,
+      addAtModule: ATMODULES,
+      addAtPreMain: ATMAINS,
+      addAtPostRun: ATPOSTRUNS,
+      addAtExit: ATEXITS,
+    })) {
+      if (hooks.length) {
+        error(`JS library error: ${name} is not supported in a side module`);
+      }
+    }
+
+    const items = [...libraryItems, ...libraryAliases, ...postSets].filter(Boolean);
+    const hooks = [];
+    if (ATINITS.length) {
+      hooks.push(`init: () => {\n${indentify(ATINITS.join('\n'), 2)}\n},`);
+    }
+    if (ATPOSTCTORS.length) {
+      hooks.push(`postCtor: () => {\n${indentify(ATPOSTCTORS.join('\n'), 2)}\n},`);
+    }
+
+    if (errorOccured()) {
+      throw Error('Aborting compilation due to previous errors');
+    }
+
+    if (items.length || hooks.length) {
+      const source = [...items, ...hooks].join('\n');
+      const wasmExports = Array.from(
+        findNames(source, (name) => name.startsWith('_') && WASM_EXPORTS.has(name.slice(1))),
+      ).sort();
+      if (wasmExports.length) {
+        items.unshift(`var ${wasmExports.join(', ')};`);
+        const assignments = wasmExports.map((e) => `${e} = exports['${e.slice(1)}'];`);
+        hooks.unshift(`assignExports: (exports) => {\n${indentify(assignments.join('\n'), 2)}\n},`);
+      }
+      const deps = Array.from(sideModuleDeps).sort();
+      const core = [
+        ...findNames(source, (name) => sideModuleCoreNames.has(name)),
+        ...deps.map(mangleCSymbolName),
+      ];
+      if (core.length) {
+        items.unshift(`var {${core.join(', ')}} = Core;`);
+      }
+      const heapViews = core.filter((name) => heapViewName.test(name));
+      if (heapViews.length) {
+        hooks.unshift(`updateMemoryViews: () => {\n  ({${heapViews.join(', ')}} = Core);\n},`);
+      }
+      const imports = sideModuleImports.map((sym) => `'${sym}': ${mangleCSymbolName(sym)},`);
+      hooks.unshift(`imports: {\n  __proto__: null,\n${indentify(imports.join('\n'), 2)}\n},`);
+      items.push(`return {\n${indentify(hooks.join('\n'), 2)}\n};`);
+      writeOutput(`// ${JSON.stringify({imports: sideModuleImports, deps})}`);
+      writeOutput(`(Core) => {\n${indentify(items.join('\n'), 2)}\n}`);
+    }
+
+    writeOutput('//FORWARDED_DATA:' + JSON.stringify({warnings: warningOccured()}));
+  }
+
   timer.start('symbolHandler');
   for (const sym of symbolsNeeded) {
     symbolHandler(sym);
@@ -1296,6 +1440,8 @@ var proxiedFunctionTable = [
         extraLibraryFuncs,
       }),
     );
+  } else if (sideModule) {
+    sideModuleCombiner();
   } else {
     timer.start('finalCombiner');
     finalCombiner();

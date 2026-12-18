@@ -765,6 +765,58 @@ var LibraryDylink = {
     {{{ makeEval('return eval(func)') }}};
   },
 
+#if SIDE_MODULE_JS
+  // The JS of the main module as the JS of a side module is given it: its JS
+  // library symbols (see `getSideModuleCoreSymbols` in jsifier.mjs), then what
+  // it exports on `Module`, and its symbols as `_name`.
+  $sideModuleCoreHandler__internal: true,
+  $sideModuleCoreHandler: {
+    get(obj, name) {
+      if (name in obj) {
+        return obj[name];
+      }
+      if (name in Module) {
+        return Module[name];
+      }
+      if (name[0] == '_') {
+        // The exports of the main module as its own JS calls them, ahead of
+        // the symbol table, which holds them as Wasm calls them.
+        var sym = wasmExports[name.slice(1)] || resolveGlobalSymbol(name.slice(1)).sym;
+        if (sym) {
+          return sym;
+        }
+      }
+      throw new Error(`'${name}', needed by the JS of a side module, is not provided by the main module`);
+    },
+  },
+
+  $sideModuleCore__internal: true,
+  $sideModuleCore: undefined,
+
+  // The symbols a side module uses from the JS libraries it was linked with
+  // are kept in its 'emscripten.js' custom section, as a function of the JS of
+  // the main module.  It returns the module's JS imports, which are private to
+  // it, and hooks for the module's lifecycle (see `sideModuleCombiner` in
+  // jsifier.mjs).
+  $loadSideModuleJs__internal: true,
+  $loadSideModuleJs__docs: '/** @suppress {checkTypes} */',
+  $loadSideModuleJs: (module) => {
+    var sections = WebAssembly.Module.customSections(module, 'emscripten.js');
+    if (sections.length) {
+      var source = UTF8ArrayToString(new Uint8Array(sections[0]));
+      sideModuleCore ||= new Proxy(getSideModuleCoreSymbols(), sideModuleCoreHandler);
+      var moduleJs;
+      {{{ makeEval('moduleJs = (0, eval)(source)(sideModuleCore);') }}}
+#if ALLOW_MEMORY_GROWTH && GROWABLE_ARRAYBUFFERS != 2
+      if (moduleJs['updateMemoryViews']) {
+        sideModuleMemoryViews.push(moduleJs['updateMemoryViews']);
+      }
+#endif
+      return moduleJs;
+    }
+  },
+#endif
+
   // Loads a side module from binary data or compiled Module. Returns the module's exports or a
   // promise that resolves to its exports if the loadAsync flag is set.
   $loadWebAssemblyModule__docs: `
@@ -866,6 +918,9 @@ var LibraryDylink = {
     // global Module object.  We need this fallback because Modules sometime
     // need to import their own symbols
     var moduleExports;
+#if SIDE_MODULE_JS
+    var moduleJs;
+#endif
 
     function resolveSymbol(sym) {
       var resolved = resolveGlobalSymbol(sym).sym;
@@ -909,6 +964,11 @@ var LibraryDylink = {
             return tableBase;
 #endif
         }
+#if SIDE_MODULE_JS
+        if (moduleJs && prop in moduleJs['imports']) {
+          return moduleJs['imports'][prop];
+        }
+#endif
         if (prop in wasmImports && !wasmImports[prop].stub) {
           // No stub needed, symbol already exists in symbol table
           var res = wasmImports[prop];
@@ -957,6 +1017,11 @@ var LibraryDylink = {
       updateGOT(moduleExports);
 #if ASYNCIFY
       moduleExports = Asyncify.instrumentWasmExports(moduleExports);
+#endif
+#if SIDE_MODULE_JS
+      moduleJs?.['assignExports']?.(moduleExports);
+#elif ASSERTIONS
+      assert(!WebAssembly.Module.customSections(module, 'emscripten.js').length, `side module '${libName}' has JS, which the main module is to be built with -sSIDE_MODULE_JS to load`);
 #endif
       if (!flags.allowUndefined) {
         reportUndefinedSymbols();
@@ -1021,6 +1086,18 @@ var LibraryDylink = {
             __RELOC_FUNCS__.push(applyRelocs);
           }
         }
+#if SIDE_MODULE_JS
+        // The init hooks of the module's JS run around its constructors, as
+        // ATINITS and ATPOSTCTORS do around those of the main module.
+        var jsInit = moduleJs?.['init'];
+        if (jsInit) {
+          if (runtimeInitialized) {
+            jsInit();
+          } else {
+            addOnInit(jsInit);
+          }
+        }
+#endif
         var init = moduleExports['__wasm_call_ctors'];
         if (init) {
           if (runtimeInitialized) {
@@ -1036,12 +1113,44 @@ var LibraryDylink = {
             addOnPostCtor(init);
           }
         }
+#if SIDE_MODULE_JS
+        var jsPostCtor = moduleJs?.['postCtor'];
+        if (jsPostCtor) {
+          if (runtimeInitialized) {
+            jsPostCtor();
+          } else {
+            addOnPostCtor(jsPostCtor);
+          }
+        }
+#endif
 #if PTHREADS
       }
 #endif
       return moduleExports;
     }
 
+#if SIDE_MODULE_JS
+    // The module's JS is needed before the module is instantiated, as it
+    // provides imports that cannot be stubbed, such as tags.
+    function instantiate(module) {
+      moduleJs = loadSideModuleJs(module);
+      return postInstantiation(module, new WebAssembly.Instance(module, info));
+    }
+
+    if (flags.loadAsync) {
+      if (binary instanceof WebAssembly.Module) {
+        return Promise.resolve(instantiate(binary));
+      }
+      return WebAssembly.compile(binary).then((module) => {
+        moduleJs = loadSideModuleJs(module);
+        return WebAssembly.instantiate(module, info).then(
+          (instance) => postInstantiation(module, instance),
+        );
+      });
+    }
+
+    return instantiate(binary instanceof WebAssembly.Module ? binary : new WebAssembly.Module(binary));
+#else
     if (flags.loadAsync) {
       if (binary instanceof WebAssembly.Module) {
         var instance = new WebAssembly.Instance(binary, info);
@@ -1055,6 +1164,7 @@ var LibraryDylink = {
     var module = binary instanceof WebAssembly.Module ? binary : new WebAssembly.Module(binary);
     var instance = new WebAssembly.Instance(module, info);
     return postInstantiation(module, instance);
+#endif
   },
 
 #if STACK_OVERFLOW_CHECK >= 2
