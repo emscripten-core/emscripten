@@ -1,10 +1,10 @@
 {
-  "a.out.js": 2615,
-  "a.out.js.gz": 1293,
+  "a.out.js": 2573,
+  "a.out.js.gz": 1283,
   "a.out.nodebug.wasm": 23,
   "a.out.nodebug.wasm.gz": 43,
-  "total": 2638,
-  "total_gz": 1336,
+  "total": 2596,
+  "total_gz": 1326,
   "sent": [],
   "imports": [],
   "exports": [
