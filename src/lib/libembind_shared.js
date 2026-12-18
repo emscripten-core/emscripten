@@ -61,7 +61,9 @@ var LibraryEmbindShared = {
     }
 
 #if ASSERTIONS
-    assert(!registeredInstance.usesDestructor, `Type '${name}' sets obsolete 'usesDestructor'; destroy wire temporaries in C++ BindingType::fromWireType instead`);
+    // Use bracket access so Closure Compiler doesn't reject usesDestructor
+    // as a nonexistent property (JSC_POSSIBLE_INEXISTENT_PROPERTY) or rename it.
+    assert(!registeredInstance['usesDestructor'], `Type '${name}' sets obsolete 'usesDestructor'; destroy wire temporaries in C++ BindingType::fromWireType instead`);
 #endif
 
     registeredTypes[typeID] = registeredInstance;
