@@ -109,7 +109,7 @@ def expand_response_file(arg, _seen=frozenset()):
   # Response file can be recursive so call substitute_response_files on the arguments
   args = substitute_response_files(args, _seen | {real_path})
   if is_wl:
-    args = [a if a.startswith('-Wl,') else f'-Wl,{a}' for a in args]
+    args = [f'-Wl,{a}' for a in args]
   return args
 
 
