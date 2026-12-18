@@ -93,6 +93,7 @@ export const defaultSettings = {
   ASYNCIFY_DEBUG: 0,
   ASYNCIFY_EXPORTS: [],
   JSPI: 0,
+  JSPI_STACK_SIZE: 16384,
   JSPI_EXPORTS: [],
   JSPI_IMPORTS: [],
   EXPORTED_RUNTIME_METHODS: [],

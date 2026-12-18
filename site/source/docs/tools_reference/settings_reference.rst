@@ -1372,6 +1372,17 @@ TODO: document which of the following flags are still relevant in this mode
 
 Default value: 0
 
+.. _jspi_stack_size:
+
+JSPI_STACK_SIZE
+===============
+
+Size in bytes of the C stack allocated for each nested or concurrent JSPI
+activation. Must be a positive multiple of 16. Activations running in place
+on the main stack use :ref:`STACK_SIZE` instead.
+
+Default value: 16kb
+
 .. _jspi_exports:
 
 JSPI_EXPORTS

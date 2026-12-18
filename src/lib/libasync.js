@@ -27,6 +27,15 @@ addToLibrary({
 #if ASYNCIFY == 1
   // Needed by allocateData and handleSleep respectively
   $Asyncify__deps: ['malloc', 'free'],
+#else
+  $Asyncify__deps: ['malloc', 'free', 'emscripten_stack_get_base', 'emscripten_stack_get_end',
+                    'emscripten_stack_set_limits'],
+  // Lets code that enters this module's wasm or suspends it without going
+  // through its exports, imports or table, such as another JSPI runtime,
+  // take part in the same tracking.
+  $Asyncify__postset: `
+    Module['jspiWrapEntry'] = (func, isAsync) => isAsync ? Asyncify.makeAsyncFunction(func) : Asyncify.trackEntry(func, false);
+    Module['jspiWrapImport'] = (func) => new WebAssembly.Suspending(Asyncify.trackResume(func));`,
 #endif
 
   $Asyncify: {
@@ -481,15 +490,127 @@ addToLibrary({
     // Only the value seen by running wasm matters: every JS->wasm entry sets
     // it for its duration, and every resume sets it before the activation
     // continues.
+    //
+    // A suspended activation's frames stay on the C stack, so anything that
+    // later frees them out of order corrupts it. An activation entered with
+    // no wasm on the JS stack runs in place on the main stack, as everything
+    // after it there nests within it, unless another one already does. Every
+    // other activation runs on a stack of its own. act is the innermost
+    // activation, null outside of one. Entries switch synchronously and
+    // restore on exit. A resume switches in a reaction before JSPI continues
+    // the activation, so only one resume is armed at a time, from that
+    // reaction until the activation next suspends or completes, and others
+    // queue behind it.
     canSuspend: false,
-    trackEntry(func, canSuspend) {
+    depth: 0,
+    act: null,
+    inPlace: null,
+    mainStack: null,
+    freeStacks: [],
+    armed: null,
+    waiting: [],
+    getStack: () => ({base: _emscripten_stack_get_base(), end: _emscripten_stack_get_end(), sp: stackSave()}),
+    setStack(stack) {
+      _emscripten_stack_set_limits(stack.base, stack.end);
+#if STACK_OVERFLOW_CHECK >= 2
+      setStackLimits();
+#endif
+      stackRestore(stack.sp);
+    },
+    newActivation() {
+      if (!Asyncify.act && !Asyncify.depth && !Asyncify.inPlace) {
+        return Asyncify.inPlace = {inPlace: true};
+      }
+      var stack = Asyncify.freeStacks.pop();
+      if (!stack) {
+        // malloc may only guarantee 8-byte alignment, but the stack needs 16.
+        var mem = _malloc({{{ JSPI_STACK_SIZE }}} + 15);
+        if (!mem) abort('out of memory allocating a JSPI stack');
+        var end = alignMemory(mem, 16);
+#if STACK_OVERFLOW_CHECK
+        {{{ makeSetValue('end', 0, 'stackCookie1', 'u32') }}};
+        {{{ makeSetValue('end', 4, 'stackCookie2', 'u32') }}};
+#endif
+        stack = {mem, end};
+      }
+      var act = {stack, end: stack.end, base: stack.end + {{{ JSPI_STACK_SIZE }}}, prev: Asyncify.getStack()};
+      act.sp = act.base;
+      Asyncify.setStack(act);
+      return act;
+    },
+#if STACK_OVERFLOW_CHECK
+    // On exit the previous stack may already be active.
+    checkStack(act) {
+      if (act.sp < act.end || {{{ makeGetValue('act.end', 0, 'u32') }}} != stackCookie1 ||
+          {{{ makeGetValue('act.end', 4, 'u32') }}} != stackCookie2) {
+        abort('JSPI stack overflow; increase -sJSPI_STACK_SIZE');
+      }
+    },
+#endif
+    release(act) {
+      if (Asyncify.armed === act) Asyncify.disarm();
+      if (act.inPlace) {
+        Asyncify.inPlace = null;
+      } else {
+#if STACK_OVERFLOW_CHECK
+        Asyncify.checkStack(act);
+#endif
+        // Keep a few stacks for reuse, enough for calls in sequence and small
+        // amounts of concurrency.
+        if (Asyncify.freeStacks.length < 4) Asyncify.freeStacks.push(act.stack);
+        else _free(act.stack.mem);
+      }
+    },
+    // The armed activation has suspended again or completed.
+    disarm() {
+      var act = Asyncify.armed;
+      if (Asyncify.act === act) {
+        if (!act.inPlace) Asyncify.setStack(Asyncify.mainStack);
+        Asyncify.act = null;
+      }
+      Asyncify.armed = null;
+      Asyncify.waiting.shift()?.();
+    },
+    resume(act) {
+      return new Promise((resolve) => {
+        var arm = () => {
+          Asyncify.armed = act;
+          if (!act.inPlace) {
+            Asyncify.mainStack = Asyncify.getStack();
+            Asyncify.setStack(act);
+          }
+          Asyncify.act = act;
+          Asyncify.canSuspend = true;
+          resolve();
+        };
+        if (Asyncify.armed) Asyncify.waiting.push(arm);
+        else arm();
+      });
+    },
+    trackEntry(func, isAsync) {
       var wrapper = (...args) => {
         var prev = Asyncify.canSuspend;
-        Asyncify.canSuspend = canSuspend;
+        var prevAct = Asyncify.act;
+        var act = isAsync && Asyncify.newActivation();
+        if (act) Asyncify.act = act;
+        Asyncify.canSuspend = isAsync;
+        Asyncify.depth++;
         try {
-          return func(...args);
+          var ret = func(...args);
+          if (act?.suspended) {
+            ret = ret.finally(() => Asyncify.release(act));
+          } else if (act) {
+            Asyncify.release(act);
+          }
+          return ret;
         } finally {
+          Asyncify.depth--;
           Asyncify.canSuspend = prev;
+          if (act) {
+            Asyncify.act = prevAct;
+            // In place, the stack pointer is left below the suspended frames.
+            if (act.prev) Asyncify.setStack(act.prev);
+          }
         }
       };
       // Allows dynamic linking and the table map to see the wasm function.
@@ -497,11 +618,26 @@ addToLibrary({
       return wrapper;
     },
     // JSPI resumes a suspended activation from a microtask without going
-    // through any entry wrapper, so set the flag in a reaction on the promise
-    // that JSPI waits on. JSPI suspends on any return value, resolving it as
-    // a promise, so the same applies here.
+    // through any entry wrapper, so switch to it in a reaction on the promise
+    // that JSPI waits on.
     trackResume(func) {
-      return (...args) => Promise.resolve(func(...args)).finally(() => Asyncify.canSuspend = true);
+      return (...args) => {
+        var ret = func(...args);
+        var act = Asyncify.act;
+        // JSPI suspends on any return value, resolving it as a promise.
+        if (Asyncify.canSuspend && act) {
+          act.sp = stackSave();
+#if STACK_OVERFLOW_CHECK
+          if (!act.inPlace) Asyncify.checkStack(act);
+#endif
+          act.suspended = true;
+          if (Asyncify.armed === act) Asyncify.disarm();
+          ret = Promise.resolve(ret).then(
+            (v) => Asyncify.resume(act).then(() => v),
+            (e) => Asyncify.resume(act).then(() => { throw e; }));
+        }
+        return ret;
+      };
     },
 #endif
   },

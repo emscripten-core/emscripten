@@ -1084,6 +1084,14 @@ TODO: document which of the following flags are still relevant in this mode
 (e.g. IGNORE_INDIRECT etc. are not needed)
 '''
 
+[JSPI_STACK_SIZE]
+default = '16kb'
+doc = '''
+Size in bytes of the C stack allocated for each nested or concurrent JSPI
+activation. Must be a positive multiple of 16. Activations running in place
+on the main stack use :ref:`STACK_SIZE` instead.
+'''
+
 [JSPI_EXPORTS]
 default = []
 doc = '''

@@ -1372,9 +1372,21 @@ Functions
   With ``-sJSPI`` this is the case when the nearest JS-to-wasm entry on the
   stack is a ``JSPI_EXPORTS`` function. Calling a suspending import otherwise
   throws a ``SuspendError``. Every JS-to-wasm entry tracks this state through a
-  small JS wrapper around each export and table entry called from JS. Code that
-  calls ``wasmTable.get()`` directly bypasses tracking, so use
-  ``getWasmTableEntry()`` instead.
+  small JS wrapper around each export and table entry called from JS. The same
+  wrappers give each concurrently suspended activation its own C stack, so code
+  that enters the wasm another way, such as calling ``wasmTable.get()``
+  directly, must go through them:
+  ``Module.jspiWrapEntry(func, isAsync)`` wraps a wasm function called from JS,
+  as a ``JSPI_EXPORTS`` function when ``isAsync`` is true, and
+  ``Module.jspiWrapImport(func)`` wraps a JS function returning a promise as a
+  suspending import.
+
+  An activation running in place on the main stack uses :ref:`STACK_SIZE`.
+  Nested or concurrent activations that need their own C stack use
+  :ref:`JSPI_STACK_SIZE`. With :ref:`STACK_OVERFLOW_CHECK` enabled, JSPI
+  checks each separately allocated stack's cookie when the activation suspends
+  or returns. Level 2 also checks stack pointer updates against the active
+  stack's limits.
 
   With ``-sASYNCIFY=1`` any export can be unwound, so this is the case unless
   another asynchronous operation is already in flight. JavaScript frames on the

@@ -1703,6 +1703,12 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
   if not settings.DISABLE_EXCEPTION_CATCHING or settings.SUPPORT_LONGJMP == 'emscripten':
     settings.REQUIRED_EXPORTS += ['setThrew']
 
+  if settings.ASYNCIFY == 2:
+    if not settings.JSPI_STACK_SIZE or settings.JSPI_STACK_SIZE % 16:
+      exit_with_error('JSPI_STACK_SIZE must be a positive multiple of 16')
+    if settings.JSPI_STACK_SIZE >= settings.MAXIMUM_MEMORY:
+      exit_with_error('JSPI_STACK_SIZE must be smaller than MAXIMUM_MEMORY')
+
   if settings.ASYNCIFY:
     if not settings.ASYNCIFY_IGNORE_INDIRECT:
       # if we are not ignoring indirect calls, then we must treat invoke_* as if
