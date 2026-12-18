@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <emscripten.h>
 #include <emscripten/eventloop.h>
+#include <emscripten/stack.h>
 
 // With ASYNCIFY=1 any export can suspend, so only an async operation already
 // in flight prevents it.
@@ -38,16 +39,24 @@ EMSCRIPTEN_KEEPALIVE void plain_throws(void) {
 // Checks that its stack frame survives other activations running meanwhile.
 EMSCRIPTEN_KEEPALIVE void promising_inner(int ms) {
 #ifdef OVERFLOW
-  // Overflows its stack into the guard region below it.
   volatile char buf[24 * 1024];
 #else
   volatile char buf[256];
 #endif
   for (int i = 0; i < sizeof(buf); i++) buf[i] = ms;
   assert(emscripten_can_suspend());
+#ifdef CORRUPT_COOKIE
+  // Hit the cookie without writing outside the stack allocation.
+  *(volatile uint32_t*)emscripten_stack_get_end() = 0;
+#endif
+#ifndef RETURN_WITHOUT_SUSPENDING
   sleep_ms(ms);
+#endif
   for (int i = 0; i < sizeof(buf); i++) assert(buf[i] == ms);
   assert(emscripten_can_suspend());
+#ifdef CORRUPT_COOKIE
+  printf("done\n");
+#endif
 }
 
 EMSCRIPTEN_KEEPALIVE void clobber(void) {
@@ -105,7 +114,7 @@ void after_complete(void* arg) {
 }
 
 int main() {
-#ifdef OVERFLOW
+#if defined(OVERFLOW) || defined(CORRUPT_COOKIE)
   start_inner(0);
   return 0;
 #endif

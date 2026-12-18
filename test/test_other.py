@@ -3858,17 +3858,24 @@ More info: https://emscripten.org
     'jspi': (True, []),
     'jspi_O2': (True, ['-O2']),
     'jspi_closure': (True, ['-O2', '--closure=1']),
-    'jspi_overflow': (True, ['-DOVERFLOW', '-sSTACK_SIZE=16KB']),
+    'jspi_unchecked': (True, ['-DCORRUPT_COOKIE'], 0),
+    'jspi_overflow': (True, ['-DCORRUPT_COOKIE'], 1),
+    'jspi_overflow_return': (True, ['-DCORRUPT_COOKIE', '-DRETURN_WITHOUT_SUSPENDING'], 1),
+    'jspi_overflow_2': (True, ['-DOVERFLOW'], 2),
   })
-  def test_can_suspend(self, jspi, args):
+  def test_can_suspend(self, jspi, args, overflow_check=None):
     if jspi:
       self.require_jspi()
       self.set_setting('JSPI_EXPORTS', 'promising_inner')
       self.set_setting('JSPI_IMPORTS', 'sync_value')
     else:
       self.set_setting('ASYNCIFY')
-    if '-DOVERFLOW' in args:
-      self.do_runf('other/test_can_suspend.c', 'JSPI stack overflow', cflags=args, assert_returncode=NON_ZERO)
+    if overflow_check is not None:
+      self.set_setting('STACK_SIZE', '16KB')
+      self.set_setting('STACK_OVERFLOW_CHECK', overflow_check)
+    if overflow_check:
+      error = 'JSPI stack overflow' if overflow_check == 1 else 'stack overflow (Attempt to set SP'
+      self.do_runf('other/test_can_suspend.c', error, cflags=args, assert_returncode=NON_ZERO)
     else:
       self.do_runf('other/test_can_suspend.c', 'done\n', cflags=args)
 

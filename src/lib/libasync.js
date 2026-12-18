@@ -29,11 +29,7 @@ addToLibrary({
   $Asyncify__deps: ['malloc', 'free'],
 #else
   $Asyncify__deps: ['malloc', 'free', 'emscripten_stack_get_base', 'emscripten_stack_get_end',
-                    'emscripten_stack_set_limits',
-#if STACK_OVERFLOW_CHECK >= 2
-                    '$setStackLimits',
-#endif
-  ],
+                    'emscripten_stack_set_limits'],
   // Lets code that enters this module's wasm or suspends it without going
   // through its exports, imports or table, such as another JSPI runtime,
   // take part in the same tracking.
@@ -527,15 +523,14 @@ addToLibrary({
       }
       var stack = Asyncify.freeStacks.pop();
       if (!stack) {
-        // Below each stack lies a guard region of the same size, so an
-        // overflow of up to that size corrupts nothing else, and is caught
-        // when the activation suspends or exits. The stack pointer must stay
-        // 16-byte aligned.
-        var mem = _malloc(2 * {{{ STACK_SIZE }}} + 15);
+        // malloc may only guarantee 8-byte alignment, but the stack needs 16.
+        var mem = _malloc({{{ STACK_SIZE }}} + 15);
         if (!mem) abort('out of memory allocating a JSPI stack');
-        var end = alignMemory(mem, 16) + {{{ STACK_SIZE }}};
-        {{{ makeSetValue('end', 0, '0x02135467', 'u32') }}};
-        {{{ makeSetValue('end', 4, '0x89BACDFE', 'u32') }}};
+        var end = alignMemory(mem, 16);
+#if STACK_OVERFLOW_CHECK
+        {{{ makeSetValue('end', 0, 'stackCookie1', 'u32') }}};
+        {{{ makeSetValue('end', 4, 'stackCookie2', 'u32') }}};
+#endif
         stack = {mem, end};
       }
       var act = {stack, end: stack.end, base: stack.end + {{{ STACK_SIZE }}}, prev: Asyncify.getStack()};
@@ -543,18 +538,23 @@ addToLibrary({
       Asyncify.setStack(act);
       return act;
     },
-    checkStack(act, sp) {
-      if (sp < act.end || {{{ makeGetValue('act.end', 0, 'u32') }}} != 0x02135467 ||
-          {{{ makeGetValue('act.end', 4, 'u32') }}} != 0x89BACDFE) {
+#if STACK_OVERFLOW_CHECK
+    // On exit the previous stack may already be active.
+    checkStack(act) {
+      if (act.sp < act.end || {{{ makeGetValue('act.end', 0, 'u32') }}} != stackCookie1 ||
+          {{{ makeGetValue('act.end', 4, 'u32') }}} != stackCookie2) {
         abort('JSPI stack overflow; increase -sSTACK_SIZE');
       }
     },
+#endif
     release(act) {
       if (Asyncify.armed === act) Asyncify.disarm();
       if (act.inPlace) {
         Asyncify.inPlace = null;
       } else {
-        Asyncify.checkStack(act, act.end);
+#if STACK_OVERFLOW_CHECK
+        Asyncify.checkStack(act);
+#endif
         // Keep a few stacks for reuse, enough for calls in sequence and small
         // amounts of concurrency.
         if (Asyncify.freeStacks.length < 4) Asyncify.freeStacks.push(act.stack);
@@ -627,7 +627,9 @@ addToLibrary({
         // JSPI suspends on any return value, resolving it as a promise.
         if (Asyncify.canSuspend && act) {
           act.sp = stackSave();
-          if (!act.inPlace) Asyncify.checkStack(act, act.sp);
+#if STACK_OVERFLOW_CHECK
+          if (!act.inPlace) Asyncify.checkStack(act);
+#endif
           act.suspended = true;
           if (Asyncify.armed === act) Asyncify.disarm();
           ret = Promise.resolve(ret).then(
