@@ -9,29 +9,22 @@ import shlex
 import tempfile
 
 from . import shared
-from .utils import WINDOWS, exit_with_error, get_env_int
+from .utils import exit_with_error, get_env_int
 
 DEBUG = get_env_int('EMCC_DEBUG')
 
 
 def create_response_file_contents(args):
   """Create response file contents based on list of arguments."""
-  escape_chars = ['\\', '\"']
-  # When calling llvm-ar on Linux and macOS, single quote characters ' should be escaped.
-  if not WINDOWS:
-    escape_chars += ['\'']
-
-  def escape(arg):
-    for char in escape_chars:
-      arg = arg.replace(char, '\\' + char)
-    return arg
-
-  args = [escape(a) for a in args]
   contents = ''
-
-  # Arguments containing spaces need to be quoted.
   for arg in args:
-    if ' ' in arg:
+    # Quote empty arguments and arguments containing whitespace, quotes, or
+    # backslashes. Inside double quotes, only backslashes and double quotes
+    # should be escaped (single quotes are literal under POSIX shlex rules and
+    # LLVM's GNU/Windows response-file tokenizers).
+    needs_quote = not arg or any(c in arg for c in ' \t\n\r"\'\\')
+    arg = arg.replace('\\', '\\\\').replace('"', '\\"')
+    if needs_quote:
       arg = f'"{arg}"'
     contents += arg + '\n'
 
@@ -68,10 +61,12 @@ def expand_response_file(arg, _seen=frozenset()):
 
   The parameter `arg` is the command line argument to be expanded.
   """
+  is_wl = False
   if arg.startswith('@'):
     response_filename = arg[1:]
   elif arg.startswith('-Wl,@'):
     response_filename = arg[5:]
+    is_wl = True
   else:
     response_filename = None
 
@@ -112,7 +107,10 @@ def expand_response_file(arg, _seen=frozenset()):
     logging.warning(f'read response file {response_filename}: {args}')
 
   # Response file can be recursive so call substitute_response_files on the arguments
-  return substitute_response_files(args, _seen | {real_path})
+  args = substitute_response_files(args, _seen | {real_path})
+  if is_wl:
+    args = [f'-Wl,{a}' for a in args]
+  return args
 
 
 def substitute_response_files(args, _seen=frozenset()):
