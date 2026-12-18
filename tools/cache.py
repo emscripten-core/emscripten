@@ -156,14 +156,18 @@ def get_lib(libname, *args, **kwargs):
   return get(name, *args, **kwargs)
 
 
-# Request a cached file. If it isn't in the cache, it will be created with
-# the given creator function
-def get(shortname, creator, what=None, force=False, quiet=False):
+# Request a cached file. If it isn't in the cache, or `is_stale` returns True
+# for it, it will be created with the given creator function
+def get(shortname, creator, what=None, force=False, quiet=False, is_stale=None):
   ensure_setup()
   cachename = Path(cachedir, shortname)
+
+  def up_to_date():
+    return cachename.exists() and not force and not (is_stale and is_stale(cachename))
+
   # Check for existence before taking the lock in case we can avoid the
   # lock completely.
-  if cachename.exists() and not force:
+  if up_to_date():
     return str(cachename)
 
   if config.FROZEN_CACHE:
@@ -172,7 +176,7 @@ def get(shortname, creator, what=None, force=False, quiet=False):
     raise Exception(f'FROZEN_CACHE is set, but cache file is missing: "{shortname}" (in cache root path "{cachedir}")')
 
   with lock(shortname):
-    if cachename.exists() and not force:
+    if up_to_date():
       return str(cachename)
     if what is None:
       if shortname.endswith(('.bc', '.so', '.a')):
