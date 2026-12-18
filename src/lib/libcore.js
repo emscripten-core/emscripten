@@ -979,7 +979,7 @@ addToLibrary({
     if (typeof desc === 'number') return desc;
     var {type, proto, port} = desc;
 
-    function allocaddrinfo(family, type, proto, addr, port) {
+    function allocOne(family, addr) {
       var sa, salen, ai;
       var errno;
 
@@ -1014,7 +1014,7 @@ addToLibrary({
 
     var head = 0, prev = 0;
     for (var {family, addr} of desc.entries) {
-      var ai = allocaddrinfo(family, type, proto, addr, port);
+      var ai = allocOne(family, addr);
       if (prev) {
         {{{ makeSetValue('prev', C_STRUCTS.addrinfo.ai_next, 'ai', '*') }}};
       } else {

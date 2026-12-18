@@ -4,29 +4,27 @@
  * University of Illinois/NCSA Open Source License.  Both these licenses can be
  * found in the LICENSE file.
  *
- * emscripten_dns_lookup_promise(): the promise variant of getaddrinfo(). Numeric addresses and errors complete at
- * once; a hostname completes after a real node:dns lookup under
- * -sNODERAWSOCKETS (or at once with a fake address without it). Either way
- * the result is delivered after the call returns, from any stack, including
- * the main thread of a plain build where getaddrinfo() itself returns
- * EAI_AGAIN.
+ * emscripten_dns_lookup_promise() delivers its result after the call returns,
+ * even for numeric addresses and errors that resolve immediately. Hostnames
+ * resolve to a fake address unless -sNODERAWSOCKETS enables a real node:dns
+ * lookup. The promise works even on the main thread where getaddrinfo()
+ * would return EAI_AGAIN.
  */
 
 #include <arpa/inet.h>
 #include <assert.h>
-#include <emscripten.h>
+#include <emscripten/emscripten.h>
 #include <emscripten/promise.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/socket.h>
-#include <unistd.h>
 
 int stage;
-int returned;
+bool returned = false;
 
 struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM };
 struct addrinfo h4 = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM };
@@ -66,14 +64,17 @@ void lookup(const char* name, const char* service, struct addrinfo* hints,
   emscripten_promise_destroy(next);
 }
 
+void finish(void* arg) {
+  printf("done\n");
+  exit(0);
+}
+
 em_promise_result_t on_host(void** result, void* data, void* value) {
   assert(stage++ == 2);
   assert((uintptr_t)value <= (uintptr_t)-4096 && value != NULL);
   check_localhost(value);
-  printf("done\n");
-#ifdef __EMSCRIPTEN_PTHREADS__
-  exit(0);
-#endif
+  // Exiting inside the callback would reject the chained promise.
+  emscripten_async_call(finish, NULL, 0);
   return EM_PROMISE_FULFILL;
 }
 
@@ -114,6 +115,6 @@ int main() {
   assert(getaddrinfo("10.9.8.7", "http", &hints, &res) == EAI_SERVICE);
 
   lookup("10.9.8.7", "80", &hints, on_numeric);
-  returned = 1;
+  returned = true;
   return 0;
 }

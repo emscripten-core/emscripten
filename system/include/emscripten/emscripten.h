@@ -20,6 +20,8 @@
  *    is up at https://emscripten.org/docs/api_reference/emscripten.h.html
  */
 
+#include <stdint.h>
+
 #include "em_asm.h"
 #include "em_js.h"
 #include "em_macros.h"

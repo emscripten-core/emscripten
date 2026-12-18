@@ -11377,15 +11377,6 @@ ok.
   def test_getaddrinfo(self):
     self.do_runf('sockets/test_getaddrinfo.c', 'done\n')
 
-  @parameterized({
-    '': ([],),
-    '2gb': (['-sINITIAL_MEMORY=2200mb', '-sGLOBAL_BASE=2gb'],),
-  })
-  def test_dns_lookup_async(self, args):
-    # emscripten_dns_lookup_promise without NODERAWSOCKETS: every
-    # lookup completes synchronously (fake addresses), delivered after return.
-    self.do_runf('sockets/test_dns_async.c', 'done\n', cflags=['-sEXIT_RUNTIME'] + args)
-
   def test_getnameinfo(self):
     self.do_runf('sockets/test_getnameinfo.c', 'done\n')
 
