@@ -3853,6 +3853,21 @@ More info: https://emscripten.org
   def test_jspi_wildcard(self, args):
     self.do_runf('other/test_jspi_wildcard.c', 'done\n', cflags=args)
 
+  @parameterized({
+    '': (False, []),
+    'jspi': (True, []),
+    'jspi_O2': (True, ['-O2']),
+    'jspi_closure': (True, ['-O2', '--closure=1']),
+  })
+  def test_can_suspend(self, jspi, args):
+    if jspi:
+      self.require_jspi()
+      self.set_setting('JSPI_EXPORTS', 'promising_inner')
+      self.set_setting('JSPI_IMPORTS', 'sync_value')
+    else:
+      self.set_setting('ASYNCIFY')
+    self.do_runf('other/test_can_suspend.c', 'done\n', cflags=args)
+
   @requires_jspi
   def test_jspi_add_function(self):
     # make sure synchronous functions in the wasmTable aren't processed with Asyncify.makeAsyncFunction
@@ -13327,8 +13342,8 @@ exec "$@"
       self.cflags += ['--pre-js', test_file('other/test_load_split_module.pre.js')]
     if jspi:
       self.require_jspi()
-      self.cflags += ['-g', '-sJSPI_EXPORTS=say_hello']
-    self.cflags += ['-sEXPORTED_FUNCTIONS=_malloc,_free']
+      self.cflags += ['-g', '-sJSPI_EXPORTS=say_hello,load_deferred']
+    self.cflags += ['-sEXPORTED_FUNCTIONS=_main,_malloc,_free']
     self.do_other_test('test_split_module.c')
     self.assertExists('test_split_module.wasm')
     self.assertExists('test_split_module.wasm.orig')
@@ -13350,6 +13365,8 @@ exec "$@"
     self.assertIn('Hello! answer: 42', result)
     if jspi:
       self.assertIn('result is promise', result)
+      # Again with a resume before the deferred module is loaded.
+      self.run_js('test_split_module.js', args=['resume'])
 
   def test_split_main_module(self):
     # Set and reasonably large initial table size to avoid test fragility.
