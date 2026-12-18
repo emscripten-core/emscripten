@@ -12594,6 +12594,12 @@ int main(void) {
   def test_pthread_waitasync_after_exit(self):
     self.do_runf('other/test_pthread_waitasync_after_exit.c', 'done\n', cflags=['-pthread'])
 
+  @requires_pthreads
+  def test_pthread_waitasync_reuse(self):
+    self.do_runf('other/test_pthread_waitasync_reuse.c', 'done\n',
+                 cflags=['-pthread', '-sPTHREAD_POOL_SIZE=1',
+                         '--pre-js', test_file('other/test_pthread_waitasync_reuse.pre.js')])
+
   def test_stdin_preprocess(self):
     create_file('temp.h', '#include <string>')
     outputStdin = self.run_process([EMCC, '-x', 'c++', '-dM', '-E', '-'], input="#include <string>", stdout=PIPE).stdout
