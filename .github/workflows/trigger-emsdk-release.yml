@@ -1,0 +1,183 @@
+name: Trigger emsdk release after verification
+
+on:
+  check_suite:
+    types: [completed]
+
+concurrency:
+  group: trigger-emsdk-release-${{ github.event.check_suite.head_branch }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  trigger-emsdk-release:
+    name: Trigger emsdk release on verified draft PR
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.check_suite.app.slug == 'circleci-checks' &&
+      startsWith(github.event.check_suite.head_branch, 'release-candidate/')
+    steps:
+      - name: Handle verification result
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ secrets.EMSCRIPTEN_BOT_TOKEN }}
+          script: |
+            const suite = context.payload.check_suite;
+            const headBranch = suite.head_branch;
+            const headSha = suite.head_sha;
+            const conclusion = suite.conclusion;
+            const { owner, repo } = context.repo;
+
+            const { data: prs } = await github.rest.pulls.list({
+              owner,
+              repo,
+              state: 'open',
+              head: `${owner}:${headBranch}`,
+            });
+
+            const pr = prs.find((p) =>
+              p.draft === true &&
+              p.user && p.user.login === 'emscripten-bot' &&
+              p.head && p.head.repo &&
+              p.head.repo.full_name === `${owner}/${repo}` &&
+              p.head.ref === headBranch &&
+              p.head.sha === headSha
+            );
+
+            if (!pr) {
+              core.info(`No open emscripten-bot draft PR matching ${headBranch}@${headSha}; ignoring.`);
+              return;
+            }
+
+            const { data: commit } = await github.rest.repos.getCommit({
+              owner,
+              repo,
+              ref: headSha,
+            });
+
+            const unexpectedFiles = (commit.files || [])
+              .map((f) => f.filename)
+              .filter((name) => name !== 'test/emsdk_version.txt');
+            if (unexpectedFiles.length > 0) {
+              core.setFailed(
+                `Refusing to trigger release: unexpected modified files on ${headBranch}: ${unexpectedFiles.join(', ')}`
+              );
+              return;
+            }
+
+            const msg = commit.commit.message;
+            const versionMatch = msg.match(/^Release-Version:\s*(\d+\.\d+\.\d+)$/m);
+            const ltoMatch = msg.match(/^Release-LTO-SHA:\s*([0-9a-f]{40})$/m);
+            const nonltoMatch = msg.match(/^Release-NonLTO-SHA:\s*([0-9a-f]{40})$/m);
+            const emscriptenMatch = msg.match(/^Release-Emscripten-SHA:\s*([0-9a-f]{40})$/m);
+
+            if (!versionMatch || !ltoMatch || !nonltoMatch || !emscriptenMatch) {
+              core.setFailed(`Missing release metadata trailers in commit ${headSha}`);
+              return;
+            }
+
+            const version = versionMatch[1];
+            const ltoSha = ltoMatch[1];
+            const nonltoSha = nonltoMatch[1];
+            const emscriptenSha = emscriptenMatch[1];
+            const dryRun = /^Release-Dry-Run:\s*true$/m.test(msg);
+
+            if (headBranch !== `release-candidate/${version}`) {
+              core.setFailed(`Branch ${headBranch} does not match Release-Version ${version}`);
+              return;
+            }
+
+            if (!commit.parents || commit.parents.length !== 1 || commit.parents[0].sha !== emscriptenSha) {
+              core.setFailed(
+                `Commit ${headSha} parent does not match Release-Emscripten-SHA ${emscriptenSha}`
+              );
+              return;
+            }
+
+            const { data: versionFile } = await github.rest.repos.getContent({
+              owner,
+              repo,
+              path: 'test/emsdk_version.txt',
+              ref: headSha,
+            });
+            const pinnedSha = Buffer.from(versionFile.content, 'base64').toString('utf8').trim();
+            if (pinnedSha !== ltoSha) {
+              core.setFailed(
+                `test/emsdk_version.txt (${pinnedSha}) does not match Release-LTO-SHA (${ltoSha})`
+              );
+              return;
+            }
+
+            if (conclusion !== 'success') {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pr.number,
+                body: [
+                  `CircleCI \`build-test\` finished with conclusion \`${conclusion}\` for \`${headSha.slice(0, 8)}\`.`,
+                  '',
+                  `The \`emsdk\` release workflow for **${version}** was **not** triggered.`,
+                  `Inspect the checks at ${pr.html_url}/checks — if this was a flake, rerun CircleCI from failed and this workflow will automatically trigger the release once \`build-test\` passes.`,
+                ].join('\n'),
+              });
+              return;
+            }
+
+            const { data: checkRunsData } = await github.rest.checks.listForSuite({
+              owner,
+              repo,
+              check_suite_id: suite.id,
+            });
+            const buildTestRun = checkRunsData.check_runs.find((r) => r.name === 'build-test');
+            if (!buildTestRun || buildTestRun.conclusion !== 'success') {
+              core.setFailed(
+                `Expected build-test check run to succeed in suite ${suite.id}, got: ${buildTestRun ? buildTestRun.conclusion : 'missing'}`
+              );
+              return;
+            }
+
+            if (dryRun) {
+              core.info(`Dry run: skipping dispatch of ${owner}/emsdk create-release.yml for ${version}.`);
+            } else {
+              await github.rest.actions.createWorkflowDispatch({
+                owner,
+                repo: 'emsdk',
+                workflow_id: 'create-release.yml',
+                ref: 'main',
+                inputs: {
+                  'lto-sha': ltoSha,
+                  'nonlto-sha': nonltoSha,
+                  version,
+                },
+              });
+            }
+
+            const actionSummary = dryRun
+              ? `Dry run enabled — skipped dispatching \`create-release.yml\` in \`${owner}/emsdk\`.`
+              : `Dispatched \`create-release.yml\` in \`${owner}/emsdk\`.`;
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr.number,
+              body: [
+                `CircleCI \`build-test\` passed on the exact **${version}** release combination (\`${ltoSha.slice(0, 8)}\` / \`${emscriptenSha.slice(0, 8)}\`).`,
+                '',
+                `${actionSummary} Closing this verification PR and deleting \`${headBranch}\`.`,
+              ].join('\n'),
+            });
+
+            await github.rest.pulls.update({
+              owner,
+              repo,
+              pull_number: pr.number,
+              state: 'closed',
+            });
+
+            await github.rest.git.deleteRef({
+              owner,
+              repo,
+              ref: `heads/${headBranch}`,
+            });
