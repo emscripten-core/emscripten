@@ -32,6 +32,10 @@ See docs/process.md for more on how version tagging works.
   the `val` constructor, and objects returned by value from bound functions and
   getters, are now moved instead of copied, so move-only types can be used.
   (#28636)
+- Added `emscripten_dns_lookup_promise`, an asynchronous variant of
+  `getaddrinfo` completing through an `em_promise_t`, so a real DNS lookup
+  under `-sNODERAWSOCKETS` can be awaited without blocking from any stack.
+  (#27881)
 
 7.0.5 - 12/11/26
 ----------------
