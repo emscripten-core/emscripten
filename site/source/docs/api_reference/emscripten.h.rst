@@ -1381,9 +1381,12 @@ Functions
   ``Module.jspiWrapImport(func)`` wraps a JS function returning a promise as a
   suspending import.
 
-  With :ref:`STACK_OVERFLOW_CHECK` enabled, JSPI checks each separately
-  allocated stack's cookie when the activation suspends or returns. Level 2
-  also checks stack pointer updates against the active stack's limits.
+  An activation running in place on the main stack uses :ref:`STACK_SIZE`.
+  Nested or concurrent activations that need their own C stack use
+  :ref:`JSPI_STACK_SIZE`. With :ref:`STACK_OVERFLOW_CHECK` enabled, JSPI
+  checks each separately allocated stack's cookie when the activation suspends
+  or returns. Level 2 also checks stack pointer updates against the active
+  stack's limits.
 
   With ``-sASYNCIFY=1`` any export can be unwound, so this is the case unless
   another asynchronous operation is already in flight. JavaScript frames on the

@@ -1763,9 +1763,13 @@ addToLibrary({
   __handle_stack_overflow: (requested) => {
     var base = _emscripten_stack_get_base();
     var end = _emscripten_stack_get_end();
+    var setting = 'STACK_SIZE';
+#if ASYNCIFY == 2
+    if (Asyncify.act?.stack) setting = 'JSPI_STACK_SIZE';
+#endif
     abort(`stack overflow (Attempt to set SP to ${ptrToString(requested)}` +
           `, with stack limits [${ptrToString(end)} - ${ptrToString(base)}` +
-          ']). If you require more stack space build with -sSTACK_SIZE=<bytes>');
+          `]). If you require more stack space build with -s${setting}=<bytes>`);
   },
 #endif
 

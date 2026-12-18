@@ -524,7 +524,7 @@ addToLibrary({
       var stack = Asyncify.freeStacks.pop();
       if (!stack) {
         // malloc may only guarantee 8-byte alignment, but the stack needs 16.
-        var mem = _malloc({{{ STACK_SIZE }}} + 15);
+        var mem = _malloc({{{ JSPI_STACK_SIZE }}} + 15);
         if (!mem) abort('out of memory allocating a JSPI stack');
         var end = alignMemory(mem, 16);
 #if STACK_OVERFLOW_CHECK
@@ -533,7 +533,7 @@ addToLibrary({
 #endif
         stack = {mem, end};
       }
-      var act = {stack, end: stack.end, base: stack.end + {{{ STACK_SIZE }}}, prev: Asyncify.getStack()};
+      var act = {stack, end: stack.end, base: stack.end + {{{ JSPI_STACK_SIZE }}}, prev: Asyncify.getStack()};
       act.sp = act.base;
       Asyncify.setStack(act);
       return act;
@@ -543,7 +543,7 @@ addToLibrary({
     checkStack(act) {
       if (act.sp < act.end || {{{ makeGetValue('act.end', 0, 'u32') }}} != stackCookie1 ||
           {{{ makeGetValue('act.end', 4, 'u32') }}} != stackCookie2) {
-        abort('JSPI stack overflow; increase -sSTACK_SIZE');
+        abort('JSPI stack overflow; increase -sJSPI_STACK_SIZE');
       }
     },
 #endif

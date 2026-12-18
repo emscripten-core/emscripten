@@ -38,11 +38,13 @@ EMSCRIPTEN_KEEPALIVE void plain_throws(void) {
 
 // Checks that its stack frame survives other activations running meanwhile.
 EMSCRIPTEN_KEEPALIVE void promising_inner(int ms) {
-#ifdef OVERFLOW
+#ifdef LARGE_STACK
   volatile char buf[24 * 1024];
 #else
-  volatile char buf[256];
+  assert(emscripten_stack_get_base() - emscripten_stack_get_end() == 16 * 1024);
+  volatile char buf[12 * 1024];
 #endif
+  assert(emscripten_stack_get_current() % 16 == 0);
   for (int i = 0; i < sizeof(buf); i++) buf[i] = ms;
   assert(emscripten_can_suspend());
 #ifdef CORRUPT_COOKIE
@@ -114,7 +116,8 @@ void after_complete(void* arg) {
 }
 
 int main() {
-#if defined(OVERFLOW) || defined(CORRUPT_COOKIE)
+  assert(emscripten_stack_get_base() - emscripten_stack_get_end() == 64 * 1024);
+#ifdef CORRUPT_COOKIE
   start_inner(0);
   return 0;
 #endif
