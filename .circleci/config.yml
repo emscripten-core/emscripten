@@ -832,6 +832,7 @@ jobs:
             wasm64.test_promise_await*
             wasm64.test_async_return_types*
             wasm64.test_getaddrinfo_reused_memory
+            wasm64.test_promise_negative_result
             wasm64.test_pthread_join_and_asyncify
             wasm64l.test_hello_world
             wasm64l.test_bigswitch
