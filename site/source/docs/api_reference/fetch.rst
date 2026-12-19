@@ -15,6 +15,12 @@ network requests can be run either synchronously or asynchronously as desired.
   In order to use the Fetch API, you would need to compile your code with
   ``-sFETCH``.
 
+.. note::
+
+  Environments that do not have ``XMLHttpRequest``, such as Node.js, also need
+  ``-sFETCH_STREAMING=2``, which makes all requests with the JavaScript
+  ``fetch()`` function. Synchronous fetches are not supported in this mode.
+
 Introduction
 ============
 

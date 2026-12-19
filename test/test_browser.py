@@ -4526,7 +4526,6 @@ Module["preRun"] = () => {
   def test_fetch_response_headers(self, args):
     if self.get_setting('FETCH_STREAMING') and '-DSYNC' in args:
       self.skipTest('Fetch backend does not support sync fetch.')
-    copy_asset('gears.png')
     self.btest_exit('fetch/test_fetch_response_headers.cpp', cflags=['-sFETCH_DEBUG', '-sFETCH', '-pthread', '-sPROXY_TO_PTHREAD'] + args)
 
   def make_largefile(self):
