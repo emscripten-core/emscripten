@@ -12,6 +12,28 @@
 WEBGL_APICALL void GL_APIENTRY glQueryCounterEXT(GLuint query, GLenum target);
 #endif /* EMSCRIPTEN_GL_EXT_disjoint_timer_query_webgl2 */
 
+// 45. https://registry.khronos.org/webgl/extensions/OES_draw_buffers_indexed/
+#ifndef EMSCRIPTEN_GL_OES_draw_buffers_indexed
+#define EMSCRIPTEN_GL_OES_draw_buffers_indexed 1
+
+WEBGL_APICALL void GL_APIENTRY emscripten_glEnableiOES(GLenum target, GLuint index);
+WEBGL_APICALL void GL_APIENTRY emscripten_glDisableiOES(GLenum target, GLuint index);
+WEBGL_APICALL void GL_APIENTRY emscripten_glBlendEquationiOES(GLuint buf, GLenum mode);
+WEBGL_APICALL void GL_APIENTRY emscripten_glBlendEquationSeparateiOES(GLuint buf, GLenum modeRGB, GLenum modeAlpha);
+WEBGL_APICALL void GL_APIENTRY emscripten_glBlendFunciOES(GLuint buf, GLenum src, GLenum dst);
+WEBGL_APICALL void GL_APIENTRY emscripten_glBlendFuncSeparateiOES(GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha);
+WEBGL_APICALL void GL_APIENTRY emscripten_glColorMaskiOES(GLuint buf, GLboolean r, GLboolean g, GLboolean b, GLboolean a);
+
+WEBGL_APICALL void GL_APIENTRY glEnableiOES(GLenum target, GLuint index);
+WEBGL_APICALL void GL_APIENTRY glDisableiOES(GLenum target, GLuint index);
+WEBGL_APICALL void GL_APIENTRY glBlendEquationiOES(GLuint buf, GLenum mode);
+WEBGL_APICALL void GL_APIENTRY glBlendEquationSeparateiOES(GLuint buf, GLenum modeRGB, GLenum modeAlpha);
+WEBGL_APICALL void GL_APIENTRY glBlendFunciOES(GLuint buf, GLenum src, GLenum dst);
+WEBGL_APICALL void GL_APIENTRY glBlendFuncSeparateiOES(GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha);
+WEBGL_APICALL void GL_APIENTRY glColorMaskiOES(GLuint buf, GLboolean r, GLboolean g, GLboolean b, GLboolean a);
+
+#endif /* EMSCRIPTEN_GL_OES_draw_buffers_indexed */
+
 // 46. https://registry.khronos.org/webgl/extensions/WEBGL_draw_instanced_base_vertex_base_instance/
 #ifndef EMSCRIPTEN_GL_WEBGL_draw_instanced_base_vertex_base_instance
 #define EMSCRIPTEN_GL_WEBGL_draw_instanced_base_vertex_base_instance 1

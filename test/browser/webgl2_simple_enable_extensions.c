@@ -9,7 +9,7 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
-#include <webgl/webgl1.h>
+#include <webgl/webgl2_ext.h>
 
 #ifndef WEBGL_CONTEXT_VERSION
 #error Build with -DWEBGL_CONTEXT_VERSION=1 or -DWEBGL_CONTEXT_VERSION=2!
@@ -49,6 +49,26 @@ int main()
   if (hasext(exts, "OES_vertex_array_object"))
     assert(emscripten_webgl_enable_OES_vertex_array_object(context));
 
+  if (hasext(exts, "OES_draw_buffers_indexed")) {
+#if !WEBGL_SIMPLE_ENABLE_EXTENSION
+    assert(emscripten_webgl_enable_OES_draw_buffers_indexed(context));
+#endif
+    glEnableiOES(GL_BLEND, 1);
+    glBlendEquationiOES(1, GL_FUNC_ADD);
+    glBlendEquationSeparateiOES(1, GL_FUNC_SUBTRACT, GL_FUNC_ADD);
+    glBlendFunciOES(1, GL_ONE, GL_ZERO);
+    glBlendFuncSeparateiOES(1, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+    glDisableiOES(GL_BLEND, 1);
+    glColorMaskiOES(1, GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
+    GLint64 mask0[4] = {0};
+    GLint mask1[4] = {0};
+    glGetInteger64i_v(GL_COLOR_WRITEMASK, 0, mask0);
+    glGetIntegeri_v(GL_COLOR_WRITEMASK, 1, mask1);
+    assert(mask0[0] == 1 && mask0[1] == 1 && mask0[2] == 1 && mask0[3] == 1);
+    assert(mask1[0] == 1 && mask1[1] == 0 && mask1[2] == 1 && mask1[3] == 0);
+    assert(glGetError() == GL_NO_ERROR);
+  }
+
   if (hasext(exts, "WEBGL_draw_buffers"))
     assert(emscripten_webgl_enable_WEBGL_draw_buffers(context));
 
@@ -73,6 +93,7 @@ int main()
 #if WEBGL_SIMPLE_ENABLE_EXTENSION
   assert(hasext(exts, "ANGLE_instanced_arrays") == emscripten_webgl_enable_extension(context, "ANGLE_instanced_arrays"));
   assert(hasext(exts, "OES_vertex_array_object") == emscripten_webgl_enable_extension(context, "OES_vertex_array_object"));
+  assert(hasext(exts, "OES_draw_buffers_indexed") == emscripten_webgl_enable_extension(context, "OES_draw_buffers_indexed"));
   assert(hasext(exts, "WEBGL_draw_buffers") == emscripten_webgl_enable_extension(context, "WEBGL_draw_buffers"));
   assert(hasext(exts, "WEBGL_draw_instanced_base_vertex_base_instance") == emscripten_webgl_enable_extension(context, "WEBGL_draw_instanced_base_vertex_base_instance"));
   assert(hasext(exts, "WEBGL_multi_draw") == emscripten_webgl_enable_extension(context, "WEBGL_multi_draw"));
