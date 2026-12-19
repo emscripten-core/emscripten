@@ -9,6 +9,11 @@
 #include <assert.h>
 #include <emscripten/fetch.h>
 
+// Tests on hosts without a page URL pass an absolute server URL.
+#ifndef SERVER
+#define SERVER ""
+#endif
+
 void readyStateChange(emscripten_fetch_t *fetch) {
   if (fetch->readyState != 2) return;
 
@@ -47,16 +52,17 @@ void onerror(emscripten_fetch_t *fetch) {
   abort();
 }
 
-int main() {
+// Optionally takes a request method.
+int main(int argc, char **argv) {
   emscripten_fetch_attr_t attr;
   emscripten_fetch_attr_init(&attr);
-  strcpy(attr.requestMethod, "GET");
+  strcpy(attr.requestMethod, argc > 1 ? argv[1] : "GET");
   attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY | EMSCRIPTEN_FETCH_REPLACE;
   attr.onsuccess = success;
   attr.onerror = onerror;
   attr.onreadystatechange = readyStateChange;
   attr.timeoutMSecs = 2*60*1000;
   printf("Calling emscripten_fetch\n");
-  emscripten_fetch(&attr, "myfile.dat");
+  emscripten_fetch(&attr, SERVER "/myfile.dat");
   return 0;
 }

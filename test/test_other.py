@@ -31,6 +31,7 @@ import clang_native
 import common
 import jsrun
 import line_endings
+from browser_common import run_test_server
 from common import (
   CLANG_CC,
   CLANG_CXX,
@@ -14552,6 +14553,39 @@ int main() {
 }
 ''')
     self.do_runf('src.c', 'ok', cflags=['-sFETCH', '-sEXPORTED_RUNTIME_METHODS=Fetch'])
+
+  # Node has no XMLHttpRequest, so the fetch backend is used for all requests.
+  @requires_node
+  @parameterized({
+    'to_memory': ('test_fetch_to_memory_async.c', 'Finished downloading 12000 bytes'),
+    'post': ('test_fetch_post.c', 'data: Hello, world!'),
+    'headers': ('test_fetch_headers_received.c', 'Got response header: content-length: 12000'),
+    'headers_head': ('test_fetch_headers_received.c', 'Got response header: content-length: 12000', [], ['HEAD']),
+    'request_headers': ('test_fetch_response_headers.cpp', 'Header value: 1, 2', ['-DSKIP_SYNC_FETCH_TESTS']),
+    'stream': ('test_fetch_stream_async.c', '100.00% complete'),
+    'abort': ('test_fetch_xhr_abort.cpp', 'aborted with emscripten_fetch_close()', ['-sEXIT_RUNTIME']),
+    # Synchronous fetches are not supported by this backend.
+    'sync': ('test_fetch_to_memory_sync.c', 'failed, HTTP failure status code: 0.', ['-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME']),
+  })
+  def test_fetch_node(self, filename, expected, cflags=None, args=None):
+    create_file('myfile.dat', 'hello world\n' * 1000)
+    copy_asset('gears.png')
+    with run_test_server() as url:
+      self.do_runf(f'fetch/{filename}', expected, cflags=['-sFETCH', '-sFETCH_STREAMING=2', f'-DSERVER="{url}"'] + (cflags or []), args=args)
+
+  # fetch() gives a null body for these responses under Node.
+  @requires_node
+  @parameterized({
+    'head': ('HEAD', '/myfile.dat', 'Finished downloading 0 bytes from URL {url} with status 200.'),
+    '204': ('GET', '/status/204', 'Finished downloading 0 bytes from URL {url} with status 204.'),
+    '205': ('GET', '/status/205', 'Finished downloading 0 bytes from URL {url} with status 205.'),
+    '304': ('GET', '/status/304', 'Downloading {url} failed, HTTP failure status code: 304.'),
+  })
+  def test_fetch_node_empty_body(self, method, path, expected):
+    create_file('myfile.dat', 'hello world\n' * 1000)
+    with run_test_server() as server:
+      url = server + path
+      self.do_runf('fetch/test_fetch_to_memory_async.c', expected.format(url=url), cflags=['-sFETCH', '-sFETCH_STREAMING=2'], args=[method, url])
 
   # Test that using llvm-nm works when response files are in use, and inputs are linked using relative paths.
   # llvm-nm has a quirk that it does not remove escape chars when printing out filenames.
