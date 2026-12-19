@@ -8629,6 +8629,13 @@ int main() {
 
     self.do_runf('main.c', 'HelloWorld!99')
 
+  @no_wasm2js('returning an i64 from JS depends on WASM_BIGINT, which is not compatible with wasm2js')
+  @with_asyncify_and_jspi
+  def test_async_return_types(self):
+    # Asynchronous JS library functions with different return types, each
+    # suspending in turn.
+    self.do_core_test('test_asyncify_return_types.c', cflags=['--js-library', test_file('core/test_asyncify_return_types.js')])
+
   @with_asyncify_and_jspi
   def test_async_loop(self):
     create_file('main.c', r'''
