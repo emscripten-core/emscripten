@@ -10102,6 +10102,11 @@ NODEFS is no longer included by default; build with -lnodefs.js
   def test_promise(self):
     self.do_core_test('test_promise.c')
 
+  def test_promise_negative_result(self):
+    # A promise callback can settle its promise with a negative intptr_t in
+    # `*result`, which the next callback must receive unchanged.
+    self.do_core_test('test_promise_negative_result.c')
+
   @with_asyncify_and_jspi
   def test_promise_await(self):
     self.do_core_test('test_promise_await.c')
