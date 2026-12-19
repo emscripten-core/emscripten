@@ -487,12 +487,17 @@ function makeGetValue(ptr, pos, type) {
     return `readI53From${unsigned ? 'U' : 'I'}64(${offset})`;
   }
 
-  const slab = getHeapForType(type);
-  let ret = `${slab}[${getHeapOffset(offset, type)}]`;
   if (MEMORY64 && isPointerType(type)) {
-    ret = `Number(${ret})`;
+    // Read pointers as signed, which is how pointer arguments arrive from wasm.
+    // A pointer-sized slot may hold a negative intptr_t rather than an
+    // address. Read as unsigned, -8 would become 2**64-8, which rounds to
+    // 2**64 as a JS Number and so wraps to 0 when passed back to wasm. Real
+    // addresses are below 2**53, so they read the same either way.
+    return `Number(HEAP64[${getHeapOffset(offset, type)}])`;
   }
-  return ret;
+
+  const slab = getHeapForType(type);
+  return `${slab}[${getHeapOffset(offset, type)}]`;
 }
 
 /**
