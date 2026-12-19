@@ -10095,6 +10095,11 @@ NODEFS is no longer included by default; build with -lnodefs.js
     self.run_process([EMCC, '-c', test_file('core/test_main_reads_args_real.c'), '-o', 'real.o'] + self.get_cflags(compile_only=True))
     self.do_core_test('test_main_reads_args.c', cflags=['real.o'], regex=True)
 
+  def test_getaddrinfo_reused_memory(self):
+    # getaddrinfo() must write the pointers in the list it allocates in full,
+    # also where malloc() returns memory that held other data.
+    self.do_core_test('test_getaddrinfo_reused_memory.c')
+
   def test_dns_lookup_async(self):
     self.do_runf('sockets/test_dns_async.c', 'done\n', cflags=['-sEXIT_RUNTIME'])
 
