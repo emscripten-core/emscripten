@@ -61,6 +61,11 @@ void test() {
 
   assert(mknod("", 0777, 0) == -1);
   assert(errno == ENOENT);
+
+  assert(open("folder-readonly/file", O_CREAT | O_WRONLY, 0600) == -1);
+  assert(errno == EACCES);
+  assert(symlink("mknod-file", "folder-readonly/link") == -1);
+  assert(errno == EACCES);
 #endif
 
   //
