@@ -8751,6 +8751,13 @@ Module.onRuntimeInitialized = () => {
     self.maybe_closure()
     self.do_runf('test_fibers.cpp', '*leaf-0-100-1-101-1-102-2-103-3-104-5-105-8-106-13-107-21-108-34-109-*')
 
+  @no_esm_integration('WASM_ESM_INTEGRATION is not compatible with ASYNCIFY=1')
+  def test_fibers_negative_user_data(self):
+    # The user data of a fiber can be a negative intptr_t, which the fiber
+    # entry function must receive unchanged.
+    self.set_setting('ASYNCIFY')
+    self.do_core_test('test_fibers_negative_user_data.c')
+
   @with_asyncify_and_jspi
   def test_asyncify_unused(self):
     # test a program not using asyncify, but the pref is set
@@ -10101,6 +10108,11 @@ NODEFS is no longer included by default; build with -lnodefs.js
   @requires_node
   def test_promise(self):
     self.do_core_test('test_promise.c')
+
+  def test_promise_negative_result(self):
+    # A promise callback can settle its promise with a negative intptr_t in
+    # `*result`, which the next callback must receive unchanged.
+    self.do_core_test('test_promise_negative_result.c')
 
   @with_asyncify_and_jspi
   def test_promise_await(self):
