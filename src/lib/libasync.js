@@ -415,6 +415,9 @@ addToLibrary({
             MainLoop.pause();
           }
           runAndAbortIfError(() => _asyncify_start_unwind(Asyncify.currData));
+          // The return value is ignored while unwinding, but it must still
+          // match the return type of this import.
+          return 0;
         }
       } else if (Asyncify.state === Asyncify.State.Rewinding) {
         // Stop a resume.
