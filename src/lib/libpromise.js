@@ -81,7 +81,15 @@ addToLibrary({
       try {
         var result =
             {{{ makeDynCall('ippp', 'callback') }}}(resultPtr, userData, value);
+#if MEMORY64
+        // Read the result as signed, like the pointer arguments of the
+        // functions above: C may store a negative intptr_t in it (e.g. an
+        // EAI_* code), and an unsigned 64-bit read does not survive the
+        // round trip through a JS Number (2**64-8 comes back as 0).
+        var resultVal = Number({{{ makeGetValue('resultPtr', 0, 'i64') }}});
+#else
         var resultVal = {{{ makeGetValue('resultPtr', 0, '*') }}};
+#endif
       } catch (e) {
         // If the thrown value is potentially a valid pointer, use it as the
         // rejection reason. Otherwise use a null pointer as the reason. If we

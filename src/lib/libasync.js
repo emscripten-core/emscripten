@@ -415,6 +415,11 @@ addToLibrary({
             MainLoop.pause();
           }
           runAndAbortIfError(() => _asyncify_start_unwind(Asyncify.currData));
+          // The value returned while unwinding is ignored, but it still
+          // crosses the import boundary, so it must not be the result of an
+          // earlier sleep, whose type may not suit this import (e.g. a BigInt
+          // pointer under MEMORY64 where this import returns an i32).
+          return 0;
         }
       } else if (Asyncify.state === Asyncify.State.Rewinding) {
         // Stop a resume.
