@@ -832,12 +832,21 @@ jobs:
             wasm64.test_promise_await*
             wasm64.test_async_return_types*
             wasm64.test_getaddrinfo_reused_memory
+            wasm64.test_promise_negative_result
             wasm64.test_pthread_join_and_asyncify
             wasm64l.test_hello_world
             wasm64l.test_bigswitch
             wasm64l.test_module_wasm_memory
             wasm64l.test_longjmp2_emscripten
             wasm64l.test_embind_val_basics_legacy"
+      - upload-test-results
+      # sockets_node64 is a non-parallel suite, so it cannot share the run
+      # above.
+      - run-tests:
+          title: "sockets_node64"
+          test_targets: "
+            sockets_node64.test_noderawsockets_dns_async_proxy_to_pthread
+            sockets_node64.test_noderawsockets_dns_blocking_asyncify"
       - upload-test-results
   test-bun:
     executor: ubuntu-lts
