@@ -256,12 +256,14 @@ PUBLIC_DEFAULTS: dict[str, Any] = {
   'CROSS_ORIGIN_STORAGE': False,
   'CROSS_ORIGIN_STORAGE_ORIGINS': ['*'],
   'FAKE_DYLIBS': False,
+  'SIDE_MODULE_JS': False,
   'EXECUTABLE': False,
 }
 
 INTERNAL_DEFAULTS: dict[str, Any] = {
   'WASM_EXPORTS': [],
   'SIDE_MODULE_EXPORTS': [],
+  'SIDE_MODULE_JS_DEPS': [],
   'SIDE_MODULE_IMPORTS': [],
   'EXPORT_IF_DEFINED': [
                          '__start_em_asm',

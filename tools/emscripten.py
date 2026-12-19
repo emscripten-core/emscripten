@@ -50,6 +50,9 @@ logger = logging.getLogger('emscripten')
 # it has been instrumented.
 ASAN_C_HELPERS = ['__asan_loadN', '__asan_storeN']
 
+# Link metadata for the side module's JS companion.
+SIDE_MODULE_JS_SECTION = 'emscripten.js'
+
 
 def maybe_disable_filesystem(imports):
   """Disables filesystem if only a limited subset of syscalls is used.
@@ -376,14 +379,17 @@ def get_cached_file(filetype, filename, generator, cache_limit, has_warnings=Non
   return file_content
 
 
+def has_user_js_libraries():
+  return any(not lib.startswith(utils.path_from_root('src/')) for lib in settings.JS_LIBRARIES)
+
+
 @ToolchainProfiler.profile()
 def compile_javascript_cached():
   # Avoiding using the cache when generating struct info since
   # this step is performed while the cache is locked.
   # Sadly we have to skip the caching whenever we have user JS libraries.  This is because
   # these libraries can import arbitrary other JS files (either vis node's `import` or via #include)
-  has_user_libs = any(not lib.startswith(utils.path_from_root('src/')) for lib in settings.JS_LIBRARIES)
-  if DEBUG or settings.BOOTSTRAPPING_STRUCT_INFO or config.FROZEN_CACHE or has_user_libs:
+  if DEBUG or settings.BOOTSTRAPPING_STRUCT_INFO or config.FROZEN_CACHE or has_user_js_libraries():
     return compile_javascript()
 
   content_hash = generate_js_compiler_input_hash()
@@ -402,6 +408,33 @@ def compile_javascript_cached():
   # This code will get test coverage since a full test run of `other` or `core`
   # generates ~1000 unique outputs.
   return get_cached_file('js_output', f'{content_hash}.js', compile_javascript, cache_limit=500, has_warnings=has_warnings)
+
+
+def emit_side_module_js(wasm_file, metadata):
+  settings.DEFAULT_LIBRARY_FUNCS_TO_INCLUDE = metadata.imports
+  out = compile_javascript()
+  glue, forwarded_data = out.split('//FORWARDED_DATA:', 1)
+  info = json.loads(forwarded_data)
+  if info.pop('warnings'):
+    diagnostics.warning('js-compiler', 'warnings in JS library compilation')
+  if glue.strip():
+    info['es6'] = bool(settings.EXPORT_ES6)
+    utils.write_file(wasm_file + ('.mjs' if settings.EXPORT_ES6 else '.js'), glue)
+    building.add_custom_section(wasm_file, SIDE_MODULE_JS_SECTION, json.dumps(info))
+
+
+def get_side_module_js_info(wasm_file):
+  # The `imports` that the JS of a side module provides, its `deps` on the
+  # main module and whether it is an ES module (`es6`), or None for a side
+  # module without JS.
+  with webassembly.Module(wasm_file) as module:
+    section = module.get_custom_section(SIDE_MODULE_JS_SECTION)
+    if not section:
+      return None
+    module.seek(section.offset)
+    module.read_string()
+    contents = module.read_at(module.tell(), section.offset + section.size - module.tell())
+  return json.loads(contents)
 
 
 def emscript(in_wasm, out_wasm, outfile_js, js_syms, finalize=True, base_metadata=None):
@@ -462,6 +495,8 @@ def emscript(in_wasm, out_wasm, outfile_js, js_syms, finalize=True, base_metadat
         exit_with_error(f'EM_JS function validation failed (node returned {proc.returncode})')
 
   if not outfile_js:
+    if settings.SIDE_MODULE and settings.SIDE_MODULE_JS and has_user_js_libraries():
+      emit_side_module_js(out_wasm, metadata)
     report_missing_exports_wasm_only(metadata)
     logger.debug('emscript: skipping js glue generation')
     return

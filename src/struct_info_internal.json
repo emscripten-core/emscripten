@@ -49,6 +49,7 @@
               "table_size",
               "file_data",
               "file_data_size",
+              "js_factories",
               "name"
             ]
         }

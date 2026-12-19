@@ -20,6 +20,8 @@ See docs/process.md for more on how version tagging works.
 
 7.0.6 (in development)
 ----------------------
+- Added `SIDE_MODULE_JS` to emit a side module's `--js-library` code as a
+  JS file alongside it, with private state per instance. (#28688)
 - Removed support for `-sWASM=2` (dual Wasm + wasm2js fallback output).
   `-sWASM=2` was marked as deprecated in 6.0.10 (#27655). (See #27608)
 - mimalloc was updated to 3.7.2. (#28469)
