@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <emscripten/emscripten.h>
 #include <GL/glut.h>
 
@@ -41,8 +42,14 @@ void print_size_test(int test_num, const char* name, rect_size_t rect_size) {
   printf("Test %d: %s = %d x %d\n", test_num, name, rect_size.width, rect_size.height);
 }
 
-int equal_size(rect_size_t rect_1, rect_size_t rect_2) {
-  return (rect_1.width == rect_2.width && rect_1.height == rect_2.height);
+/*
+ * Sizes may differ by one pixel: when the viewport is a fractional number of
+ * CSS pixels (e.g. 1059 device pixels at devicePixelRatio 2), Chrome rounds
+ * window.innerHeight down to 529 but the clientHeight of a 100% tall canvas
+ * up to 530.
+ */
+int approx_equal_size(rect_size_t rect_1, rect_size_t rect_2) {
+  return abs(rect_1.width - rect_2.width) <= 1 && abs(rect_1.height - rect_2.height) <= 1;
 }
 
 /**
@@ -85,13 +92,13 @@ void assert_canvas_and_target_sizes_equal() {
   /* verify target size match */
   rect_size_t canvas_size;
   get_canvas_size(&canvas_size.width, &canvas_size.height);
-  assert(equal_size(canvas_size, target_size));
-  assert(equal_size(glut_reshape_size, target_size));
+  assert(approx_equal_size(canvas_size, target_size));
+  assert(approx_equal_size(glut_reshape_size, target_size));
 
   /* verify canvas client size match */
   rect_size_t canvas_client_size;
   get_canvas_client_size(&canvas_client_size.width, &canvas_client_size.height);
-  assert(equal_size(canvas_size, canvas_client_size));
+  assert(approx_equal_size(canvas_size, canvas_client_size));
 }
 
 /**
