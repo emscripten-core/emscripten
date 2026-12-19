@@ -712,7 +712,12 @@ var SyscallsLibrary = {
   },
   __syscall_getcwd: (buf, size) => {
     if (!size) return -EINVAL;
+#if SYSCALLS_REQUIRE_FILESYSTEM
     var cwd = FS.cwd();
+#else
+    // Without the filesystem the working directory cannot leave the root.
+    var cwd = '/';
+#endif
     var cwdLengthInBytes = lengthBytesUTF8(cwd) + 1;
     if (size < cwdLengthInBytes) return -ERANGE;
     stringToUTF8(cwd, buf, size);

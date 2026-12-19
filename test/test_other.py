@@ -6217,6 +6217,34 @@ This locale is not the C locale.
     self.assertGreater(yes_size - no_size, 90000)
     self.assertLess(no_size, 360000)
 
+    # getcwd alone does not force full filesystem support, since without open
+    # or chdir the working directory can only be the root.
+    create_file('getcwd.c', r'''
+      #include <assert.h>
+      #include <errno.h>
+      #include <stdio.h>
+      #include <string.h>
+      #include <unistd.h>
+
+      int main() {
+        char buf[16];
+        assert(getcwd(buf, sizeof(buf)) == buf && strcmp(buf, "/") == 0);
+        assert(!getcwd(buf, 1) && errno == ERANGE);
+        assert(!getcwd(buf, 0) && errno == EINVAL);
+      #ifdef CHDIR
+        assert(chdir("/tmp") == 0);
+        assert(getcwd(buf, sizeof(buf)) == buf && strcmp(buf, "/tmp") == 0);
+      #endif
+        puts("done");
+        return 0;
+      }
+    ''')
+    self.do_runf('getcwd.c', 'done\n', cflags=['-sASSERTIONS=0'])
+    self.assertNotContained(FS_MARKER, read_file('getcwd.js'))
+    self.do_runf('getcwd.c', 'done\n', cflags=['-sFILESYSTEM=0'])
+    self.do_runf('getcwd.c', 'done\n', cflags=['-sASSERTIONS=0', '-DCHDIR'])
+    self.assertContained(FS_MARKER, read_file('getcwd.js'))
+
   def test_no_filesystem_libcxx(self):
     self.do_runf('hello_libcxx.cpp', 'Hello, world!', cflags=['-sFILESYSTEM=0'])
 
