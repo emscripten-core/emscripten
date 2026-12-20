@@ -4288,9 +4288,6 @@ Module["preRun"] = () => {
   # Tests for base_vertex/base_instance extension
   # If testing on Mac, you also need --use-cmd-decoder=passthrough to get this extension.
   @requires_webgl2
-  # On macOS, Chrome versions older than 117 default to ANGLE's OpenGL backend, which on Intel GPUs
-  # ignores baseInstance in glDrawArraysInstancedBaseInstanceWEBGL(). Chrome 117 switched the default
-  # to ANGLE's Metal backend.
   @requires_chrome_version(117, 'ANGLE GL backend on macOS Intel GPUs ignores baseInstance')
   @no_chrome_linux('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://issues.chromium.org/issues/427956856')
   @no_firefox('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://bugzil.la/1677238')
