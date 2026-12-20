@@ -1,7 +1,7 @@
 {
-  "a.out.js": 267497,
+  "a.out.js": 267781,
   "a.out.nodebug.wasm": 536447,
-  "total": 803944,
+  "total": 804228,
   "sent": [
     "IMG_Init",
     "IMG_Load",
@@ -685,6 +685,7 @@
     "emscripten_glInvalidateSubFramebuffer",
     "emscripten_glIsBuffer",
     "emscripten_glIsEnabled",
+    "emscripten_glIsEnablediOES",
     "emscripten_glIsFramebuffer",
     "emscripten_glIsProgram",
     "emscripten_glIsQuery",
@@ -1197,6 +1198,7 @@
     "glInvalidateSubFramebuffer",
     "glIsBuffer",
     "glIsEnabled",
+    "glIsEnablediOES",
     "glIsFramebuffer",
     "glIsProgram",
     "glIsQuery",

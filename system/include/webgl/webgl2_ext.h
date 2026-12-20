@@ -18,6 +18,7 @@ WEBGL_APICALL void GL_APIENTRY glQueryCounterEXT(GLuint query, GLenum target);
 
 WEBGL_APICALL void GL_APIENTRY emscripten_glEnableiOES(GLenum target, GLuint index);
 WEBGL_APICALL void GL_APIENTRY emscripten_glDisableiOES(GLenum target, GLuint index);
+WEBGL_APICALL GLboolean GL_APIENTRY emscripten_glIsEnablediOES(GLenum target, GLuint index);
 WEBGL_APICALL void GL_APIENTRY emscripten_glBlendEquationiOES(GLuint buf, GLenum mode);
 WEBGL_APICALL void GL_APIENTRY emscripten_glBlendEquationSeparateiOES(GLuint buf, GLenum modeRGB, GLenum modeAlpha);
 WEBGL_APICALL void GL_APIENTRY emscripten_glBlendFunciOES(GLuint buf, GLenum src, GLenum dst);
@@ -26,6 +27,7 @@ WEBGL_APICALL void GL_APIENTRY emscripten_glColorMaskiOES(GLuint buf, GLboolean 
 
 WEBGL_APICALL void GL_APIENTRY glEnableiOES(GLenum target, GLuint index);
 WEBGL_APICALL void GL_APIENTRY glDisableiOES(GLenum target, GLuint index);
+WEBGL_APICALL GLboolean GL_APIENTRY glIsEnablediOES(GLenum target, GLuint index);
 WEBGL_APICALL void GL_APIENTRY glBlendEquationiOES(GLuint buf, GLenum mode);
 WEBGL_APICALL void GL_APIENTRY glBlendEquationSeparateiOES(GLuint buf, GLenum modeRGB, GLenum modeAlpha);
 WEBGL_APICALL void GL_APIENTRY glBlendFunciOES(GLuint buf, GLenum src, GLenum dst);

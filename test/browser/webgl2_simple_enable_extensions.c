@@ -53,12 +53,15 @@ int main()
 #if !WEBGL_SIMPLE_ENABLE_EXTENSION
     assert(emscripten_webgl_enable_OES_draw_buffers_indexed(context));
 #endif
+    assert(!glIsEnablediOES(GL_BLEND, 1));
     glEnableiOES(GL_BLEND, 1);
+    assert(glIsEnablediOES(GL_BLEND, 1));
     glBlendEquationiOES(1, GL_FUNC_ADD);
     glBlendEquationSeparateiOES(1, GL_FUNC_SUBTRACT, GL_FUNC_ADD);
     glBlendFunciOES(1, GL_ONE, GL_ZERO);
     glBlendFuncSeparateiOES(1, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
     glDisableiOES(GL_BLEND, 1);
+    assert(!glIsEnablediOES(GL_BLEND, 1));
     glColorMaskiOES(1, GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
     GLint64 mask0[4] = {0};
     GLint mask1[4] = {0};

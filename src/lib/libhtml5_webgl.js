@@ -352,7 +352,7 @@ var LibraryHtml5WebGL = {
 #endif
 
 #if MAX_WEBGL_VERSION >= 2
-    if (extString == 'OES_draw_buffers_indexed') return webgl_enable_OES_draw_buffers_indexed(context.GLctx);
+    if (extString == 'OES_draw_buffers_indexed') webgl_enable_OES_draw_buffers_indexed(context.GLctx);
     if (extString == 'WEBGL_draw_instanced_base_vertex_base_instance') webgl_enable_WEBGL_draw_instanced_base_vertex_base_instance(GLctx);
     if (extString == 'WEBGL_multi_draw_instanced_base_vertex_base_instance') webgl_enable_WEBGL_multi_draw_instanced_base_vertex_base_instance(GLctx);
 #endif

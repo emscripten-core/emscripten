@@ -129,6 +129,7 @@ VOID_SYNC_GL_FUNCTION_5(EM_FUNC_SIG_VIIIII, void, glGetInternalformativ, GLenum,
 
 ASYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glEnableiOES, GLenum, GLuint);
 ASYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glDisableiOES, GLenum, GLuint);
+RET_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_III, GLboolean, glIsEnablediOES, GLenum, GLuint);
 ASYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glBlendEquationiOES, GLuint, GLenum);
 ASYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIII, void, glBlendEquationSeparateiOES, GLuint, GLenum, GLenum);
 ASYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIII, void, glBlendFunciOES, GLuint, GLenum, GLenum);
@@ -184,6 +185,7 @@ void *_webgl2_match_ext_proc_address_without_suffix(const char *name) {
   RETURN_FN_WITH_SUFFIX(glDrawBuffers, WEBGL);
   RETURN_FN_WITH_SUFFIX(glEnablei, OES);
   RETURN_FN_WITH_SUFFIX(glDisablei, OES);
+  RETURN_FN_WITH_SUFFIX(glIsEnabledi, OES);
   RETURN_FN_WITH_SUFFIX(glBlendEquationi, OES);
   RETURN_FN_WITH_SUFFIX(glBlendEquationSeparatei, OES);
   RETURN_FN_WITH_SUFFIX(glBlendFunci, OES);
@@ -324,6 +326,7 @@ void *emscripten_webgl2_get_proc_address(const char *name) {
   // WebGL 2 extensions:
   RETURN_FN(glEnableiOES);
   RETURN_FN(glDisableiOES);
+  RETURN_FN(glIsEnablediOES);
   RETURN_FN(glBlendEquationiOES);
   RETURN_FN(glBlendEquationSeparateiOES);
   RETURN_FN(glBlendFunciOES);

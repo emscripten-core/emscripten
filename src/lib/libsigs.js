@@ -1167,6 +1167,7 @@ sigs = {
   glInvalidateSubFramebuffer__sig: 'viipiiii',
   glIsBuffer__sig: 'ii',
   glIsEnabled__sig: 'ii',
+  glIsEnablediOES__sig: 'iii',
   glIsFramebuffer__sig: 'ii',
   glIsProgram__sig: 'ii',
   glIsQuery__sig: 'ii',
