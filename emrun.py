@@ -2034,6 +2034,7 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
       browser = [ADB, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-n', browser_app, '-d', url]
       processname_killed_atexit = browser_app[:browser_app.find('/')]
   else: # Launching a web page on local system.
+    browser_args_after_url = []
     if options.browser:
       options.browser = unwrap(options.browser)
 
@@ -2046,6 +2047,11 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
       browser_args = shlex.split(unwrap(options.browser_args))
 
       if MACOS and ('safari' in browser_exe.lower() or browser_exe == 'open'):
+        # Do not let Safari restore the windows of its previous session: if that session was killed
+        # (e.g. by --kill_exit or --timeout) while a page was open, Safari would reopen the page,
+        # which then runs alongside the new page, and serves it stale cached .js/.wasm files.
+        # ('open' --fresh alone does not prevent this.) '--args' must come after the URL.
+        browser_args_after_url = ['--args', '-ApplePersistenceIgnoreState', 'YES']
         # Safari has a bug that a command line 'Safari http://page.com' does
         # not launch that page, but instead launches 'file:///http://page.com'.
         # To remedy this, must use the open -a command to run Safari, but
@@ -2116,6 +2122,7 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
       browser += ['-url', url]
     else:
       browser += [url]
+    browser += browser_args_after_url
 
   if options.system_info:
     logi('Time of run: ' + time.strftime("%x %X"))
