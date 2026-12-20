@@ -2047,10 +2047,7 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
       browser_args = shlex.split(unwrap(options.browser_args))
 
       if MACOS and ('safari' in browser_exe.lower() or browser_exe == 'open'):
-        # Do not let Safari restore the windows of its previous session: if that session was killed
-        # (e.g. by --kill_exit or --timeout) while a page was open, Safari would reopen the page,
-        # which then runs alongside the new page, and serves it stale cached .js/.wasm files.
-        # ('open' --fresh alone does not prevent this.) '--args' must come after the URL.
+        # Do not let Safari restore the windows of its previous session
         browser_args_after_url = ['--args', '-ApplePersistenceIgnoreState', 'YES']
         # Safari has a bug that a command line 'Safari http://page.com' does
         # not launch that page, but instead launches 'file:///http://page.com'.
