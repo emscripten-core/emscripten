@@ -1968,6 +1968,9 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
   else:
     url = os.path.relpath(os.path.abspath(file_to_serve), serve_dir)
 
+  # Remember the directory emrun was launched from, so that the browser can be
+  # started there and not in the served directory (see below).
+  launch_dir = os.getcwd()
   os.chdir(serve_dir)
   if options.run_server:
     if options.run_browser:
@@ -2155,7 +2158,12 @@ def run(args):  # ruff: ignore[complex-structure, too-many-branches, too-many-st
       previous_browser_processes = list_processes_by_name(browser_exe)
       for p in previous_browser_processes:
         logv(f'Before spawning web browser, found a running {os.path.basename(browser_exe)} browser process id: {p["pid"]}')
-    browser_process = subprocess.Popen(browser, env=subprocess_env())
+    # Launch the browser in the directory emrun was started from, not in the
+    # served directory. On Windows, the working directory of a process cannot
+    # be deleted, so any browser process (or helper process spawned by the
+    # browser) that outlives emrun would otherwise keep the served directory
+    # locked.
+    browser_process = subprocess.Popen(browser, env=subprocess_env(), cwd=launch_dir)
     logv(f'Launched browser process with pid={browser_process.pid}')
     if options.kill_exit:
       atexit.register(kill_browser_process)
