@@ -2305,7 +2305,7 @@ Functions
 
 .. c:function:: EMSCRIPTEN_RESULT emscripten_webgl_destroy_context(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context)
 
-  Deletes the given WebGL context. If that context was active, then the no context is set to active.
+  Deletes the given WebGL context. If it was the current context, no context is current after this call.
 
   :param EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context: The WebGL context to delete.
   :returns: :c:data:`EMSCRIPTEN_RESULT_SUCCESS`, or one of the other result values.

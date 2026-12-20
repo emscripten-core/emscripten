@@ -1157,7 +1157,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 
     deleteContext: (contextHandle) => {
       if (GL.currentContext === GL.contexts[contextHandle]) {
-        GL.currentContext = null;
+        GL.makeContextCurrent(0);
       }
       if (typeof JSEvents === 'object') {
         // Release all JS event handlers on the DOM element that the GL context is
