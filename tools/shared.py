@@ -37,7 +37,12 @@ from .utils import (
 # Configure logging before importing any other local modules so even
 # log message during import are shown as expected.
 DEBUG = get_env_int('EMCC_DEBUG')
-EMCC_LOGGING = get_env_bool('EMCC_LOGGING', '1')
+# When running under emconfigure, informational messages are off by default
+# (unless EMCC_LOGGING is explicitly set), since configure scripts often treat
+# any compiler output as failure. For example, zlib's configure disables shared
+# library support if `emcc -shared` prints "generating system library" on a
+# cold cache.
+EMCC_LOGGING = get_env_bool('EMCC_LOGGING', '0' if os.environ.get('EMMAKEN_JUST_CONFIGURE') else '1')
 log_level = logging.ERROR
 if DEBUG:
   log_level = logging.DEBUG
