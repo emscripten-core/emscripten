@@ -193,7 +193,7 @@ var LibraryWebGL2 = {
       var query = GL.queries[id];
       if (!query) continue; // GL spec: "unused names in ids are ignored, as is the name zero."
       GLctx.deleteQuery(query);
-      GL.queries[id] = null;
+      GL.releaseId(GL.queries, id);
     }
   },
 
@@ -267,7 +267,7 @@ var LibraryWebGL2 = {
       if (!sampler) continue;
       GLctx.deleteSampler(sampler);
       sampler.name = 0;
-      GL.samplers[id] = null;
+      GL.releaseId(GL.samplers, id);
     }
   },
 
@@ -360,7 +360,7 @@ var LibraryWebGL2 = {
       if (!transformFeedback) continue; // GL spec: "unused names in ids are ignored, as is the name zero."
       GLctx.deleteTransformFeedback(transformFeedback);
       transformFeedback.name = 0;
-      GL.transformFeedbacks[id] = null;
+      GL.releaseId(GL.transformFeedbacks, id);
     }
   },
 
@@ -478,14 +478,14 @@ var LibraryWebGL2 = {
 #if GL_ASSERTIONS
     GL.validateGLObjectID(GL.buffers, buffer, 'glBindBufferBase', 'buffer');
 #endif
-    GLctx.bindBufferBase(target, index, GL.buffers[buffer]);
+    GLctx.bindBufferBase(target, index, GL.getBuffer(buffer));
   },
 
   glBindBufferRange: (target, index, buffer, offset, ptrsize) => {
 #if GL_ASSERTIONS
     GL.validateGLObjectID(GL.buffers, buffer, 'glBindBufferRange', 'buffer');
 #endif
-    GLctx.bindBufferRange(target, index, GL.buffers[buffer], offset, ptrsize);
+    GLctx.bindBufferRange(target, index, GL.getBuffer(buffer), offset, ptrsize);
   },
 
   glGetUniformIndices: (program, uniformCount, uniformNames, uniformIndices) => {
@@ -665,7 +665,7 @@ var LibraryWebGL2 = {
     }
     GLctx.deleteSync(sync);
     sync.name = 0;
-    GL.syncs[id] = null;
+    GL.releaseId(GL.syncs, id);
   },
 
   glClientWaitSync: (sync, flags, {{{ defineI64Param('timeout') }}}) => {

@@ -42,6 +42,23 @@ int main(void) {
   GLuint second = draw("void main() { gl_FragColor = vec4(0., 1., 0., 1.); }", 1);
   assert(first == second);
 
+  GLuint vao, old, replacement;
+  glGenVertexArrays(1, &vao);
+  glBindVertexArray(vao);
+  glGenBuffers(1, &old);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, old);
+  glBindVertexArray(0);
+  glDeleteBuffers(1, &old);
+  glGenBuffers(1, &replacement);
+  assert(old == replacement);
+  glBindVertexArray(vao);
+  GLint binding;
+  glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &binding);
+  assert(!binding);
+  glBindVertexArray(0);
+  glDeleteVertexArrays(1, &vao);
+  glDeleteBuffers(1, &replacement);
+  assert(glGetError() == GL_NO_ERROR);
   SDL_Quit();
   puts("Legacy GL PASS");
   return 0;

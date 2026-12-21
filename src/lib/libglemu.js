@@ -78,7 +78,7 @@ var LibraryGLEmulation = {
     pointSize: 1.0,
 
     // VAO support
-    vaos: [],
+    vaos: [null],
     currentVao: null,
     enabledVertexAttribArrays: {}, // helps with vao cleanups
 
@@ -587,12 +587,12 @@ var LibraryGLEmulation = {
         if (target == GLctx.ARRAY_BUFFER) {
           if (GLEmulation.currentVao) {
 #if ASSERTIONS
-            assert(GLEmulation.currentVao.arrayBuffer == buffer || GLEmulation.currentVao.arrayBuffer == 0 || buffer == 0, 'TODO: support for multiple array buffers in vao');
+            assert(!GLEmulation.currentVao.arrayBuffer?.name || GLEmulation.currentVao.arrayBuffer.name == buffer || !buffer, 'TODO: support for multiple array buffers in vao');
 #endif
-            GLEmulation.currentVao.arrayBuffer = buffer;
+            GLEmulation.currentVao.arrayBuffer = GL.getBuffer(buffer);
           }
         } else if (target == GLctx.ELEMENT_ARRAY_BUFFER) {
-          if (GLEmulation.currentVao) GLEmulation.currentVao.elementArrayBuffer = buffer;
+          if (GLEmulation.currentVao) GLEmulation.currentVao.elementArrayBuffer = GL.getBuffer(buffer);
         }
       };
       {{{ copySigs('glBindBuffer') }}}
@@ -2905,7 +2905,7 @@ var LibraryGLEmulation = {
       }
 
       if (emulatedElementArrayBuffer) {
-        GLctx.bindBuffer(GLctx.ELEMENT_ARRAY_BUFFER, GL.buffers[GLctx.currentElementArrayBufferBinding] || null);
+        GLctx.bindBuffer(GLctx.ELEMENT_ARRAY_BUFFER, GL.getBuffer(GLctx.currentElementArrayBufferBinding) || null);
       }
 
 #if !GL_UNSAFE_OPTS
@@ -3356,8 +3356,8 @@ var LibraryGLEmulation = {
       var id = GL.getNewId(GLEmulation.vaos);
       GLEmulation.vaos[id] = {
         id,
-        arrayBuffer: 0,
-        elementArrayBuffer: 0,
+        arrayBuffer: null,
+        elementArrayBuffer: null,
         enabledVertexAttribArrays: {},
         vertexAttribPointers: {},
         enabledClientStates: {},
@@ -3368,7 +3368,8 @@ var LibraryGLEmulation = {
   $emulGlDeleteVertexArrays: (n, vaos) => {
     for (var i = 0; i < n; i++) {
       var id = {{{ makeGetValue('vaos', 'i*4', 'i32') }}};
-      GLEmulation.vaos[id] = null;
+      if (!GLEmulation.vaos[id]) continue;
+      GL.releaseId(GLEmulation.vaos, id);
       if (GLEmulation.currentVao?.id == id) GLEmulation.currentVao = null;
     }
   },
@@ -3393,8 +3394,9 @@ var LibraryGLEmulation = {
     if (vao) {
       // replay vao
       var info = GLEmulation.vaos[vao];
-      _glBindBuffer(GLctx.ARRAY_BUFFER, info.arrayBuffer); // XXX overwrite current binding?
-      _glBindBuffer(GLctx.ELEMENT_ARRAY_BUFFER, info.elementArrayBuffer);
+      // A deleted buffer has name zero even if its old ID was reused.
+      _glBindBuffer(GLctx.ARRAY_BUFFER, info.arrayBuffer?.name || 0);
+      _glBindBuffer(GLctx.ELEMENT_ARRAY_BUFFER, info.elementArrayBuffer?.name || 0);
       for (var vaa in info.enabledVertexAttribArrays) {
         _glEnableVertexAttribArray(vaa);
       }
