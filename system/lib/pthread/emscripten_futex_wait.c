@@ -132,6 +132,39 @@ static int futex_wait_main_browser_thread(volatile void* addr,
   return 0;
 }
 
+// Busy-wait for a thread other than the main browser thread that cannot use
+// Atomics.wait (i.e. an audio worklet). Unlike the main browser thread, such a
+// thread cannot be registered in _emscripten_main_thread_futex (there is only
+// one of those, and it belongs to the main thread), so futex wakes do not reach
+// it directly. Instead, poll the value of the address: in practice every wake
+// is preceded by a change of the value. To also handle a wake that does not
+// change the value, return as a (permitted) spurious wakeup every so often,
+// which makes the caller re-check its condition.
+static int futex_wait_busy_spin(volatile void* addr,
+                                uint32_t val,
+                                double timeout,
+                                bool cancelable) {
+  const double spurious_wakeup_interval_ms = 1;
+  double now = emscripten_get_now();
+  double end = now + timeout;
+  double spurious_wakeup_time = now + spurious_wakeup_interval_ms;
+  while (atomic_load((_Atomic uint32_t*)addr) == val) {
+#ifdef __EMSCRIPTEN_PTHREADS__
+    if (cancelable && __pthread_self()->cancel) {
+      return __cancel();
+    }
+#endif
+    now = emscripten_get_now();
+    if (now > end) {
+      return -ETIMEDOUT;
+    }
+    if (now > spurious_wakeup_time) {
+      break;
+    }
+  }
+  return 0;
+}
+
 static double dummy() {
   return INFINITY;
 }
@@ -157,7 +190,10 @@ static int _do_futex_wait(volatile void *addr, uint32_t val, double max_wait_ms)
   // For the main browser thread and audio worklets we can't use
   // __builtin_wasm_memory_atomic_wait32 so we have busy wait instead.
   if (!_emscripten_thread_supports_atomics_wait()) {
-    return futex_wait_main_browser_thread(addr, val, max_wait_ms, cancelable);
+    if (emscripten_is_main_browser_thread()) {
+      return futex_wait_main_browser_thread(addr, val, max_wait_ms, cancelable);
+    }
+    return futex_wait_busy_spin(addr, val, max_wait_ms, cancelable);
   }
 
   bool timeout_adjusted = false;
