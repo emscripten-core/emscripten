@@ -225,10 +225,13 @@ bool em_task_queue_is_processing(em_task_queue* queue) {
 // thread while it waits, which is needed to avoid deadlocks when the work it
 // waits for depends on other queued tasks. Each task is dequeued before it
 // runs, so nested processing never runs a task twice.
-void em_task_queue_execute(em_task_queue* queue) {
-  DBG("em_task_queue_execute");
-  uintptr_t outer_sp = queue->processing_sp;
-  queue->processing_sp = emscripten_stack_get_current();
+// Runs the tasks of `queue`. This must have a stack frame of its own, so that
+// tasks always run at a stack pointer strictly below the `processing_sp` that
+// em_task_queue_execute() recorded, even if neither this function, the task,
+// nor the functions it calls need any stack space otherwise.
+__attribute__((noinline)) static void execute_tasks(em_task_queue* queue) {
+  volatile char frame[16];
+  frame[0] = 0;
   lock_queue(queue);
   while (!em_task_queue_is_empty(queue)) {
     task t = em_task_queue_dequeue(queue);
@@ -239,6 +242,13 @@ void em_task_queue_execute(em_task_queue* queue) {
     lock_queue(queue);
   }
   pthread_mutex_unlock(&queue->mutex);
+}
+
+void em_task_queue_execute(em_task_queue* queue) {
+  DBG("em_task_queue_execute");
+  uintptr_t outer_sp = queue->processing_sp;
+  queue->processing_sp = emscripten_stack_get_current();
+  execute_tasks(queue);
   queue->processing_sp = outer_sp;
   DBG("done em_task_queue_execute");
 }
