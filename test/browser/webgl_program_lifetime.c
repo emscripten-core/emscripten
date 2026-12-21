@@ -56,6 +56,9 @@ int main(void) {
   assert(ctx && emscripten_webgl_make_context_current(ctx) == EMSCRIPTEN_RESULT_SUCCESS);
 
   test_deferred_deletion();
+  int warm = EM_ASM_INT({ return GL.programs.length + GL.shaders.length; });
+  for (int i = 0; i < 10; ++i) test_deferred_deletion();
+  assert(EM_ASM_INT({ return GL.programs.length + GL.shaders.length; }) == warm);
   emscripten_webgl_destroy_context(ctx);
   puts("Program lifetime PASS");
   return 0;

@@ -2717,6 +2717,10 @@ Module["preRun"] = () => {
     self.btest_exit('webgl_program_lifetime.c', cflags=['-sMAX_WEBGL_VERSION=2', '-lGL'])
 
   @requires_graphics_hardware
+  def test_webgl_legacy_handle_reuse(self):
+    self.btest_exit('webgl_legacy_handle_reuse.c', cflags=['-sLEGACY_GL_EMULATION', '-lGL', '-lSDL'])
+
+  @requires_graphics_hardware
   def test_webgl2_objects(self):
     self.btest_exit('webgl2_objects.c', cflags=['-sMAX_WEBGL_VERSION=2', '-lGL'])
 
