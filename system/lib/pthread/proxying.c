@@ -196,10 +196,20 @@ void _emscripten_proxy_execute_system_queue(void) {
 // a time, before it checks again whether its wait is over.
 #define SYSTEM_QUEUE_TIME_SLICE_MS 1
 
+// How many waits of the current thread are running system queue tasks.
+static _Thread_local int blocked_depth = 0;
+
 bool _emscripten_proxy_execute_system_queue_slice(void) {
-  return execute_queue(&system_proxying_queue,
-                       true,
-                       emscripten_get_now() + SYSTEM_QUEUE_TIME_SLICE_MS);
+  blocked_depth++;
+  bool more = execute_queue(&system_proxying_queue,
+                            true,
+                            emscripten_get_now() + SYSTEM_QUEUE_TIME_SLICE_MS);
+  blocked_depth--;
+  return more;
+}
+
+bool _emscripten_thread_is_blocked(void) {
+  return blocked_depth > 0;
 }
 
 static bool do_proxy(em_proxying_queue* q, pthread_t target_thread, task t) {

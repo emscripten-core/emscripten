@@ -1323,18 +1323,26 @@ var LibraryPThread = {
   // synchronously block the main thread until all other threads are in sync.
   // When `dlopen` is called from a worker, the worker itself is blocked but
   // the operation its waiting on (on the main thread) can be async.
-  _emscripten_dlsync_threads__deps: ['_emscripten_proxy_dlsync'],
+  _emscripten_dlsync_threads__deps: ['_emscripten_proxy_dlsync', '_emscripten_thread_is_blocked', '_emscripten_dlsync_self'],
   _emscripten_dlsync_threads__async: 'auto',
   _emscripten_dlsync_threads__proxy: 'sync',
   _emscripten_dlsync_threads: () => {
     const callingThread = PThread.currentProxiedOperationCallerThread;
     if (callingThread) {
-      return dlsyncThreadsAsync();
+      if (!__emscripten_thread_is_blocked()) {
+        return dlsyncThreadsAsync();
+      }
+      // The main thread runs this from inside a wait, so it could not settle
+      // the Promises of the async version until the wait is over (which may
+      // itself wait for the calling thread, e.g. in pthread_join). Load the
+      // new modules on the main thread and synchronize the other threads
+      // synchronously instead.
+      __emscripten_dlsync_self();
     }
     withThreadCleanupsDeferred(() => {
       for (const ptr of Object.keys(PThread.pthreads)) {
         const pthread_ptr = Number(ptr);
-        if (!PThread.finishedThreads.has(pthread_ptr)) {
+        if (pthread_ptr !== callingThread && !PThread.finishedThreads.has(pthread_ptr)) {
           __emscripten_proxy_dlsync(pthread_ptr);
         }
       }

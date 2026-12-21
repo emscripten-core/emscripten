@@ -105,6 +105,10 @@ void _emscripten_proxy_execute_system_queue(void);
 // slice, so that a thread that keeps proxying work cannot hold up the wait
 // indefinitely. Returns whether tasks remain.
 bool _emscripten_proxy_execute_system_queue_slice(void);
+// Whether the calling thread is running system queue tasks from inside a wait
+// (via _emscripten_proxy_execute_system_queue_slice), i.e. it cannot return to
+// its event loop before the wait is over. Called from JS.
+bool _emscripten_thread_is_blocked(void);
 void _emscripten_process_dlopen_queue(void);
 
 // Delivers signals sent to the calling thread with pthread_kill. Defined in
