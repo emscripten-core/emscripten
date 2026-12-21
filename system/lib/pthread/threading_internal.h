@@ -84,6 +84,10 @@ void _emscripten_thread_set_strongref(pthread_t thread);
 // we can pass more of the posixtest suite than vanilla musl.
 int _emscripten_thread_is_valid(pthread_t thread);
 
+// Returns whether `thread` is a live thread whose unique thread ID (as returned
+// by gettid() on that thread) is `tid`.
+int _emscripten_thread_has_tid(pthread_t thread, int tid);
+
 void _emscripten_thread_exit_joinable(pthread_t thread);
 void _emscripten_thread_free_tls(void);
 void _emscripten_thread_exit(void* result);

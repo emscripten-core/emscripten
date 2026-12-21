@@ -105,6 +105,10 @@ int _emscripten_thread_is_valid(pthread_t thread) {
   return thread->self == thread;
 }
 
+int _emscripten_thread_has_tid(pthread_t thread, int tid) {
+  return _emscripten_thread_is_valid(thread) && thread->tid == tid;
+}
+
 static void *dummy_tsd[1] = { 0 };
 weak_alias(dummy_tsd, __pthread_tsd_main);
 
