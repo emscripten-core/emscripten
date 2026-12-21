@@ -254,12 +254,19 @@ if (ENVIRONMENT_IS_WASM_WORKER
     return true;
   },
 
+#if PTHREADS
+  emscripten_terminate_wasm_worker__deps: ['_emscripten_wasm_worker_release_pthread'],
+  emscripten_terminate_all_wasm_workers__deps: ['_emscripten_wasm_worker_release_pthread'],
+#endif
   emscripten_terminate_wasm_worker: (id) => {
 #if ASSERTIONS
     assert(id != 0, 'emscripten_terminate_wasm_worker() cannot be called with id=0');
 #endif
     if (_wasmWorkers[id]) {
       _wasmWorkers[id].terminate();
+#if PTHREADS
+      __emscripten_wasm_worker_release_pthread(_wasmWorkers[id].pthreadPtr);
+#endif
       delete _wasmWorkers[id];
     }
   },
@@ -268,7 +275,12 @@ if (ENVIRONMENT_IS_WASM_WORKER
 #if ASSERTIONS
     assert(!ENVIRONMENT_IS_WASM_WORKER, 'emscripten_terminate_all_wasm_workers() should only be called from the main thread');
 #endif
-    Object.values(_wasmWorkers).forEach((worker) => worker.terminate());
+    Object.values(_wasmWorkers).forEach((worker) => {
+      worker.terminate();
+#if PTHREADS
+      __emscripten_wasm_worker_release_pthread(worker.pthreadPtr);
+#endif
+    });
     _wasmWorkers = {};
   },
 

@@ -61,7 +61,10 @@ static em_task_queue* mailbox_pop(em_thread_mailbox* mailbox) {
 
 void _emscripten_thread_mailbox_shutdown(pthread_t thread) {
   assert(thread == pthread_self());
+  _emscripten_thread_mailbox_close(thread);
+}
 
+void _emscripten_thread_mailbox_close(pthread_t thread) {
   // Decrement the refcount and wait for it to reach zero.
   assert(thread->mailbox_refcount > 0);
   int count = atomic_fetch_sub(&thread->mailbox_refcount, 1) - 1;

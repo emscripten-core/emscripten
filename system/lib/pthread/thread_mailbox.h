@@ -49,6 +49,11 @@ void _emscripten_thread_mailbox_await(pthread_t thread);
 // Close the mailbox and cancel any pending messages.
 void _emscripten_thread_mailbox_shutdown(pthread_t thread);
 
+// As _emscripten_thread_mailbox_shutdown, but may be called by another thread
+// than the mailbox's own, once that thread can no longer run (for example a
+// terminated Wasm Worker).
+void _emscripten_thread_mailbox_close(pthread_t thread);
+
 // Send a postMessage notification telling the target thread to check its
 // mailbox when it returns to its event loop. Pass in the current thread id
 // minimize calls back into Wasm.
