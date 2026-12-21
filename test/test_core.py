@@ -9686,6 +9686,18 @@ NODEFS is no longer included by default; build with -lnodefs.js
 
   @needs_dylink
   @requires_pthreads
+  def test_pthread_dlopen_reused_thread(self):
+    self.cflags += ['-Wno-experimental', '-pthread']
+    self.build_dlfcn_lib(test_file('core/pthread/test_pthread_dlopen_exit_side.c'))
+    self.prep_dlfcn_main()
+    self.do_runf('core/pthread/test_pthread_dlopen_reused_thread.c', 'done\n')
+
+  @requires_pthreads
+  def test_pthread_join_cleanup_order(self):
+    self.do_runf('core/pthread/test_pthread_join_cleanup_order.c', 'done\n', cflags=['-pthread'])
+
+  @needs_dylink
+  @requires_pthreads
   @flaky('https://github.com/emscripten-core/emscripten/issues/18887')
   def test_pthread_dlopen_many(self):
     # In other suites, this test is flaky.. but in Wasm64 suite, it is failing
