@@ -133,7 +133,12 @@ int emscripten_semaphore_waitinf_acquire(emscripten_semaphore_t *sem, int num) {
 
 uint32_t emscripten_semaphore_release(emscripten_semaphore_t *sem, int num) {
   uint32_t ret = emscripten_atomic_add_u32((void*)sem, num);
-  emscripten_atomic_notify((void*)sem, num);
+  // Wake all waiters, not just `num` of them: waiters may each want a
+  // different number of resources, and a woken waiter that still cannot
+  // acquire goes back to sleep without passing the wakeup on. Notifying only
+  // `num` waiters could then leave a waiter whose request could be satisfied
+  // asleep forever.
+  emscripten_atomic_notify((void*)sem, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
   return ret;
 }
 
