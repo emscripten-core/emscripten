@@ -1,4 +1,4 @@
-var c = self.Module, d = !!globalThis.WorkerGlobalScope, e = globalThis.name == "em-ww", f, g, B, p, C, m, D, u;
+var c = self.Module, d = !!globalThis.WorkerGlobalScope, e = globalThis.name == "em-ww", f, g, C, p, D, m, E, u;
 
 e && (onmessage = a => {
     onmessage = null;
@@ -36,7 +36,7 @@ var k = [], l = a => {
     });
     r.onmessage = n;
     return !0;
-}, w = () => performance.now(), x = () => !1, z = (a, b) => {
+}, w = performance.timeOrigin, x = () => w + performance.now(), z = () => !1, A = (a, b) => {
     t[a].postMessage({
         _wsc: b,
         x: []
@@ -45,31 +45,31 @@ var k = [], l = a => {
 
 e && (t[0] = globalThis, addEventListener("message", l));
 
-function A() {
+function B() {
     console.log("Hello from wasm worker!");
 }
 
 function h() {
-    D = {
+    E = {
         d: q,
         c: v,
-        b: w,
-        e: x,
-        f: z,
-        g: A,
+        b: x,
+        e: z,
+        f: A,
+        g: B,
         a: g
     };
     WebAssembly.instantiate(c.wasm, {
-        a: D
+        a: E
     }).then(a => {
         var b = (a.instance || a).exports;
         u = a.module || c.wasm;
-        B = b.i;
+        C = b.i;
         p = b.k;
-        C = b.l;
+        D = b.l;
         m = b.j;
-        e ? (C(f.A, f.u, f.v), removeEventListener("message", l), k = k.forEach(n), addEventListener("message", n)) : b.h();
-        e || B();
+        e ? (D(f.A, f.u, f.v), removeEventListener("message", l), k = k.forEach(n), addEventListener("message", n)) : b.h();
+        e || C();
     });
 }
 

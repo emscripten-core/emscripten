@@ -258,6 +258,12 @@ var LibraryWebAudio = {
 #if PTHREADS
         pthreadPtr,
 #endif
+        // The offset of the main thread's clock from Date.now(), for audio
+        // worklets that can only read Date.now() (see emscripten_get_now).
+        // Date.now() is rounded down to whole milliseconds, so subtract one, to
+        // keep the audio worklet's clock from running ahead of the main
+        // thread's.
+        clockOffset: _emscripten_get_now() - Date.now() - 1,
       });
       audioWorklet.port.onmessage = _emAudioDispatchProcessorCallback;
       {{{ makeDynCall('viip', 'callback') }}}(contextHandle, EM_TRUE, userData);
