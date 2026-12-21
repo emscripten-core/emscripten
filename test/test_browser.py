@@ -3980,6 +3980,86 @@ Module["preRun"] = () => {
   def test_pthread_proxying_in_futex_wait(self):
     self.btest_exit('pthread/test_pthread_proxying_in_futex_wait.c', cflags=['-O3', '-pthread', '-sPTHREAD_POOL_SIZE'])
 
+  # Tests that output of a single pthread reaches an overridden Module.print in
+  # program order when it mixes printf() and emscripten_out().
+  @parameterized({
+    '': (['-DJOIN=0'],),
+    'join': (['-DJOIN=1'],),
+  })
+  def test_pthread_print_order_mixed(self, args):
+    create_file('pre.js', '''
+      if (!ENVIRONMENT_IS_PTHREAD) {
+        globalThis.printedLines = [];
+        var origPrint = Module['print'];
+        Module['print'] = (x) => { printedLines.push(x); origPrint?.(x); };
+      }
+    ''')
+    self.btest_exit('pthread/test_pthread_print_order_mixed.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE', '--pre-js=pre.js'] + args)
+
+  # Tests that work proxied from a pthread to a pthread it has just created is
+  # run, also when the main thread is blocked, and also in browsers that lack
+  # Atomics.waitAsync.
+  @parameterized({
+    '': (['-DBLOCK_MAIN=0'], False),
+    'block_main': (['-DBLOCK_MAIN=1'], False),
+    'block_main_started': (['-DBLOCK_MAIN=1', '-DWAIT_FOR_START=1'], False),
+    'block_main_started_no_wait_async': (['-DBLOCK_MAIN=1', '-DWAIT_FOR_START=1'], True),
+  })
+  def test_pthread_proxy_to_new_thread(self, args, no_wait_async):
+    if no_wait_async:
+      create_file('pre.js', 'delete Atomics.waitAsync;')
+      args += ['--pre-js=pre.js']
+    self.btest_exit('pthread/test_pthread_proxy_to_new_thread.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE=10'] + args)
+
+  # Tests that a pthread can create a thread and transfer an OffscreenCanvas
+  # to it while the main thread is blocked.
+  @requires_offscreen_canvas
+  def test_pthread_offscreencanvas_spawn_main_blocked(self):
+    self.btest_exit('pthread/test_pthread_offscreencanvas_spawn_main_blocked.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE=3', '-sOFFSCREENCANVAS_SUPPORT', '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$GL'])
+
+  # Tests that detached threads created by a pthread are cleaned up while the
+  # main thread is blocked.
+  def test_pthread_detached_cleanup_order(self):
+    self.btest_exit('pthread/test_pthread_detached_cleanup_order.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE=4'])
+
+  # Tests that exit() from a PROXY_TO_PTHREAD main does not deadlock on the
+  # stdio lock of another thread that is writing to a file.
+  def test_pthread_exit_while_writing(self):
+    self.btest_exit('pthread/test_pthread_exit_while_writing.c', cflags=['-pthread', '-sPROXY_TO_PTHREAD', '-sPTHREAD_POOL_SIZE=3'])
+
+  # Tests that a function proxied to the main thread can take a stdio lock that
+  # is held by a thread that waits on its own proxied fd_write.
+  @parameterized({
+    '': (['-DCONTENDED=0'],),
+    'contended': (['-DCONTENDED=1'],),
+  })
+  def test_pthread_proxied_task_stdio_lock(self, args):
+    self.btest_exit('pthread/test_pthread_proxied_task_stdio_lock.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE=3'] + args)
+
+  # Tests that the main thread keeps running proxied work while it is blocked,
+  # also after a proxied function has unwound its stack to start the main loop.
+  @parameterized({
+    '': (['-DUNWIND=0'],),
+    'unwind': (['-DUNWIND=1'],),
+  })
+  def test_pthread_proxied_task_unwind(self, args):
+    self.btest_exit('pthread/test_pthread_proxied_task_unwind.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE=3'] + args)
+
+  # Tests that HTML5 event callbacks proxied to a pthread do not run in the
+  # middle of the thread's code, from inside usleep().
+  def test_pthread_event_callback_reentrancy(self):
+    self.btest_exit('pthread/test_pthread_event_callback_reentrancy.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE'])
+
+  # Tests that an HTML5 event for a callback registered by a pthread that has
+  # since exited does not crash the program.
+  def test_pthread_event_callback_exited_thread(self):
+    self.btest_exit('pthread/test_pthread_event_callback_exited_thread.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE'])
+
+  # Tests that pthread_kill() delivers a signal to a thread that is blocked in
+  # sem_timedwait() and never returns to its event loop.
+  def test_pthread_kill_blocked_thread(self):
+    self.btest_exit('pthread/test_pthread_kill_blocked_thread.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE'])
+
   # Test that sbrk() operates properly in multithreaded conditions
   @no_highmem('uses INITIAL_MEMORY')
   @parameterized({
@@ -5274,6 +5354,21 @@ Module["preRun"] = () => {
   def test_wasm_worker_semaphore_async_and_sync_acquire(self):
     self.btest_exit('wasm_worker/semaphore_async_and_sync_acquire.c', cflags=['-sWASM_WORKERS'])
 
+  # Tests that releasing a semaphore wakes up a waiter that can proceed, when
+  # an earlier waiter needs more resources than were released.
+  def test_wasm_worker_semaphore_lost_wakeup(self):
+    self.btest_exit('wasm_worker/semaphore_lost_wakeup.c', cflags=['-sWASM_WORKERS'])
+
+  # Tests that releasing a lock does not leave a synchronous waiter asleep when
+  # the woken waiter is an asynchronous one on a busy main thread.
+  def test_wasm_worker_lock_release_busy_async_waiter(self):
+    self.btest_exit('wasm_worker/lock_release_busy_async_waiter.c', cflags=['-sWASM_WORKERS'])
+
+  # Tests that emscripten_atomic_cancel_wait_async() does not wake up other
+  # waiters on the same address.
+  def test_wasm_worker_cancel_wait_async_spurious_wakeup(self):
+    self.btest_exit('wasm_worker/cancel_wait_async_spurious_wakeup.c', cflags=['-sWASM_WORKERS'])
+
   @also_with_minimal_runtime
   def test_wasm_worker_condvar_waitinf(self):
     self.btest_exit('wasm_worker/condvar_waitinf.c', cflags=['-sWASM_WORKERS'])
@@ -5600,6 +5695,15 @@ Module["preRun"] = () => {
   @also_with_minimal_runtime
   def test_audio_worklet_emscripten_locks(self):
     self.btest_exit('webaudio/audioworklet_emscripten_locks.c', cflags=['-sAUDIO_WORKLET', '-sWASM_WORKERS', '-pthread'])
+
+  # Tests that the audio worklet thread can wait for a contended pthread mutex.
+  @requires_sound_hardware
+  @parameterized({
+    '': ([],),
+    'release': (['-O2', '-sASSERTIONS=0'],),
+  })
+  def test_audio_worklet_pthread_mutex(self, args):
+    self.btest_exit('webaudio/audioworklet_pthread_mutex.c', cflags=['-sAUDIO_WORKLET', '-sWASM_WORKERS', '-pthread', '-sPTHREAD_POOL_SIZE'] + args)
 
   def test_audio_worklet_direct(self):
     if es6_module_workers_disabled():
