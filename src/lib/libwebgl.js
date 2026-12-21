@@ -271,9 +271,6 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 
     counter: 1, // 0 is reserved as 'null' in gl
     buffers: [],
-#if FULL_ES3
-    mappedBuffers: {},
-#endif
     programs: [],
     framebuffers: [],
     renderbuffers: [],
@@ -1819,6 +1816,9 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       );
   },
 
+#if FULL_ES3
+  glDeleteBuffers__deps: ['free'],
+#endif
   glDeleteBuffers: (n, buffers) => {
     for (var i = 0; i < n; i++) {
       var id = {{{ makeGetValue('buffers', 'i*4', 'i32') }}};
@@ -1829,6 +1829,14 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       if (!buffer) continue;
 
       GLctx.deleteBuffer(buffer);
+#if FULL_ES3
+      // A mapped buffer can be deleted without an explicit unmap. Release
+      // its staging allocation before the name is handed out again.
+      if (buffer.mapping) {
+        _free(buffer.mapping.mem);
+        buffer.mapping = null;
+      }
+#endif
       buffer.name = 0;
       GL.buffers[id] = null;
 
@@ -4035,9 +4043,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       case GL_UNIFORM_BUFFER: target = GL_UNIFORM_BUFFER_BINDING; break;
       // In default case, fall through and assume passed one of the _BINDING enums directly.
     }
-    var buffer = GLctx.getParameter(target);
-    if (buffer) return buffer.name|0;
-    else return 0;
+    return GLctx.getParameter(target);
   },
 
   $emscriptenWebGLValidateMapBufferTarget: (target) => {
@@ -4080,21 +4086,21 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return 0;
     }
 
-    var mem = _malloc(length), binding = emscriptenWebGLGetBufferBinding(target);
+    var buffer = emscriptenWebGLGetBufferBinding(target);
+    if (!buffer || buffer.mapping) {
+      GL.recordError(GL_INVALID_OPERATION);
+      return 0;
+    }
+    var mem = _malloc(length);
     if (!mem) return 0;
-
-    binding = GL.mappedBuffers[binding] ??= {};
-    binding.offset = offset;
-    binding.length = length;
-    binding.mem = mem;
-    binding.access = access;
+    buffer.mapping = { offset, length, mem, access };
     return mem;
   },
 
   glGetBufferPointerv: (target, pname, params) => {
     if (pname == GL_BUFFER_MAP_POINTER) {
       var ptr = 0;
-      var mappedBuffer = GL.mappedBuffers[emscriptenWebGLGetBufferBinding(target)];
+      var mappedBuffer = emscriptenWebGLGetBufferBinding(target)?.mapping;
       if (mappedBuffer) {
         ptr = mappedBuffer.mem;
       }
@@ -4112,7 +4118,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return;
     }
 
-    var mapping = GL.mappedBuffers[emscriptenWebGLGetBufferBinding(target)];
+    var mapping = emscriptenWebGLGetBufferBinding(target)?.mapping;
     if (!mapping) {
       GL.recordError(GL_INVALID_OPERATION);
       err('buffer was never mapped in glFlushMappedBufferRange');
@@ -4142,7 +4148,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     }
 
     var buffer = emscriptenWebGLGetBufferBinding(target);
-    var mapping = GL.mappedBuffers[buffer];
+    var mapping = buffer?.mapping;
     if (!mapping || !mapping.mem) {
       GL.recordError(GL_INVALID_OPERATION);
       err('buffer was never mapped in glUnmapBuffer');
@@ -4154,7 +4160,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     }
 
     _free(mapping.mem);
-    mapping.mem = 0;
+    buffer.mapping = null;
     return 1;
   },
 #endif
