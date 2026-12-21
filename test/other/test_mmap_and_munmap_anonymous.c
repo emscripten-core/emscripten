@@ -65,12 +65,58 @@ int test_mmap_anon() {
     TEST_PASS();
 }
 
+#ifdef __EMSCRIPTEN__
+#define MAP_LEN 65536
+
+static void* target_map = NULL;
+static int free_count = 0;
+
+void __real_emscripten_builtin_free(void* ptr);
+
+void __wrap_emscripten_builtin_free(void* ptr) {
+    if (target_map && (ptr == target_map || ptr == (char*)target_map + MAP_LEN)) {
+        free_count++;
+        if (ptr == target_map) {
+            // Simulate another thread reusing and zeroing the freed region before
+            // __syscall_munmap finishes inspecting the trailing inline `struct map`.
+            // Zeroing 32 bytes covers `map->flags` on both wasm32 and wasm64 without
+            // running past `struct map`.
+            __real_emscripten_builtin_free(ptr);
+            memset((char*)ptr + MAP_LEN, 0, 32);
+            return;
+        }
+        // Reading the cleared `map->flags` makes __syscall_munmap mistakenly try
+        // to free the inline `struct map` at `target_map + MAP_LEN`.
+        assert(0 && "munmap attempted to free inline MAP_ANONYMOUS struct map");
+    }
+    __real_emscripten_builtin_free(ptr);
+}
+
+int test_munmap_anon_uaf() {
+    TEST_START();
+    errno = 0;
+
+    void *p = mmap(NULL, MAP_LEN, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    ASSERT(p != MAP_FAILED, "Failed to mmap anonymous pages");
+    target_map = p;
+    free_count = 0;
+    ASSERT(munmap(p, MAP_LEN) == 0, "Failed to unmap anonymous pages");
+    target_map = NULL;
+    ASSERT(free_count == 1, "Expected exactly one free for anonymous mapping");
+    TEST_PASS();
+}
+#endif
+
 typedef int (*test_fn)();
 
 int main() {
     int failures = 0;
     test_fn tests[] = {
         test_mmap_anon,
+#ifdef __EMSCRIPTEN__
+        test_munmap_anon_uaf,
+#endif
         NULL
     };
 

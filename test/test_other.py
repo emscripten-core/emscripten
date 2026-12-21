@@ -12017,7 +12017,8 @@ int main(void) {
 
   @also_with_asan
   def test_mmap_and_munmap_anonymous(self):
-    self.do_other_test('test_mmap_and_munmap_anonymous.c', cflags=['-sNO_FILESYSTEM'])
+    self.do_other_test('test_mmap_and_munmap_anonymous.c',
+                       cflags=['-sNO_FILESYSTEM', '-Wl,--wrap=emscripten_builtin_free'])
 
   def test_mmap_memorygrowth(self):
     self.do_other_test('test_mmap_memorygrowth.c', ['-sALLOW_MEMORY_GROWTH'])

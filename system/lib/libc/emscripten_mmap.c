@@ -72,16 +72,18 @@ int __syscall_munmap(void *addr, size_t length) {
   }
   UNLOCK(lock);
 
-  if (!(map->flags & MAP_ANONYMOUS)) {
-    _munmap_js(addr, length, map->prot, map->flags, map->fd, map->offset);
+  int flags = map->flags;
+  if (!(flags & MAP_ANONYMOUS)) {
+    _munmap_js(addr, length, map->prot, flags, map->fd, map->offset);
   }
 
-  // Release the memory.
+  // Release the memory. For anonymous mappings `map` is stored at the end of
+  // `map->addr`, so avoid dereferencing `map` after freeing `map->addr`.
   if (map->allocated) {
     emscripten_builtin_free(map->addr);
   }
 
-  if (!(map->flags & MAP_ANONYMOUS)) {
+  if (!(flags & MAP_ANONYMOUS)) {
     emscripten_builtin_free(map);
   }
 
