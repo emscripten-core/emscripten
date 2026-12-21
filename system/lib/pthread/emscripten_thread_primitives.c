@@ -80,7 +80,11 @@ bool emscripten_lock_try_acquire(emscripten_lock_t *lock) {
 void emscripten_lock_release(emscripten_lock_t *lock) {
   // Skip atomic.notify when the lock was uncontended.
   if (emscripten_atomic_exchange_u32((void*)lock, EM_LOCK_UNLOCKED) == EM_LOCK_CONTENDED) {
-    emscripten_atomic_notify((void*)lock, 1);
+    // Wake all waiters, not just one. A waiter may be an asynchronous
+    // emscripten_lock_async_acquire() on a thread that is busy and does not
+    // return to its event loop for a long time. If the single wakeup went to
+    // it, the lock would stay free while every other waiter keeps sleeping.
+    emscripten_atomic_notify((void*)lock, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
   }
 }
 
