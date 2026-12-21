@@ -11,5 +11,5 @@ int f(int *ptr) {
 }
 
 int main() {
-  return f((int*) alloca(STACK_SIZE+1));
+  return f((int*) alloca(STACK_SIZE + sizeof(int)));
 }
