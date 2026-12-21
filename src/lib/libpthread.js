@@ -599,6 +599,9 @@ var LibraryPThread = {
     };
   },
 
+#if MAIN_MODULE
+  _emscripten_thread_cleanup__deps: ['emscripten_current_thread_process_queued_calls'],
+#endif
   _emscripten_thread_cleanup: (thread) => {
     // Called when a thread needs to be cleaned up so it can be reused.
     // A thread is considered reusable when it either returns from its
@@ -608,9 +611,32 @@ var LibraryPThread = {
 #if PTHREADS_DEBUG
     dbg(`_emscripten_thread_cleanup: ${ptrToString(thread)}`)
 #endif
-    if (!ENVIRONMENT_IS_PTHREAD) cleanupThread(thread);
-    else postMessage({ cmd: CMD_CLEANUP_THREAD, thread });
+    if (!ENVIRONMENT_IS_PTHREAD) {
+#if MAIN_MODULE
+      // Run any calls already queued for the main thread first, so that a
+      // pending _emscripten_thread_exit_joinable notification for this thread
+      // is not processed after the thread has been cleaned up (at which point
+      // its address may already belong to a new thread).
+      _emscripten_current_thread_process_queued_calls();
+#endif
+      cleanupThread(thread);
+    } else if (_pthread_self()) {
+      // Proxy via the main thread's mailbox rather than postMessage, so that
+      // the cleanup is ordered with other calls from this thread, such as a
+      // subsequent pthread_create (which is also proxied via the mailbox).
+      // Otherwise, when the main thread is busy, thread creations can
+      // overtake cleanups and finished threads accumulate.
+      cleanupThreadProxied(thread);
+    } else {
+      // An exiting detached thread cleans itself up after it has stopped
+      // being a pthread, so it cannot use the mailbox.
+      postMessage({ cmd: CMD_CLEANUP_THREAD, thread });
+    }
   },
+
+  $cleanupThreadProxied__internal: true,
+  $cleanupThreadProxied__proxy: 'async',
+  $cleanupThreadProxied: (thread) => cleanupThread(thread),
 
   _emscripten_thread_set_strongref: (thread) => {
     // Called when a thread needs to be strongly referenced.
@@ -1196,9 +1222,16 @@ var LibraryPThread = {
     // as finished, which means they are in state where are no longer actually
     // running, but remain around waiting to be joined.  In this state they
     // cannot run any more proxied work.
+    // This is called by the exiting thread before it publishes that it has
+    // exited, so proxying via the main thread's mailbox guarantees that this
+    // is processed before the cleanup that the joining thread sends.
     if (!ENVIRONMENT_IS_PTHREAD) markAsFinished(thread);
-    else postMessage({ cmd: CMD_MARK_AS_FINISHED, thread });
+    else markAsFinishedProxied(thread);
   },
+
+  $markAsFinishedProxied__internal: true,
+  $markAsFinishedProxied__proxy: 'async',
+  $markAsFinishedProxied: (thread) => markAsFinished(thread),
 
   _emscripten_thread_free_tls: () => PThread.tlsFreeFunctions.forEach((f) => f()),
 
