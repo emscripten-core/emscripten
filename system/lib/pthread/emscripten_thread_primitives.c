@@ -60,6 +60,9 @@ bool emscripten_lock_busyspin_wait_acquire(emscripten_lock_t *lock, double maxWa
   while (t < waitEnd) {
     val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
     if (val == EM_LOCK_UNLOCKED) return true;
+    // Process work proxied to this thread while spinning (see
+    // emscripten_lock_busyspin_waitinf_acquire).
+    _emscripten_yield(t);
     t = emscripten_get_now();
   }
   return false;
@@ -67,9 +70,13 @@ bool emscripten_lock_busyspin_wait_acquire(emscripten_lock_t *lock, double maxWa
 
 void emscripten_lock_busyspin_waitinf_acquire(emscripten_lock_t *lock) {
   uint32_t val;
-  do {
-    val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
-  } while (val != EM_LOCK_UNLOCKED);
+  while ((val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED)) != EM_LOCK_UNLOCKED) {
+    // Like sched_yield, process work proxied to this thread while spinning
+    // (most importantly on the main thread). Otherwise, the main thread would
+    // deadlock spinning on a lock held by a pthread that waits for proxied work
+    // (e.g. a printf) to complete.
+    _emscripten_yield(0);
+  }
 }
 
 bool emscripten_lock_try_acquire(emscripten_lock_t *lock) {
