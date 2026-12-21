@@ -90,6 +90,10 @@ int _emscripten_thread_has_tid(pthread_t thread, int tid);
 
 void _emscripten_thread_exit_joinable(pthread_t thread);
 void _emscripten_thread_free_tls(void);
+
+// Cancels the JS-side work (such as timers) that the calling thread has left
+// pending on its Worker.
+void _emscripten_thread_exit_js(void);
 void _emscripten_thread_exit(void* result);
 void _emscripten_proxying_cancel_active_ctxs(void);
 

@@ -95,6 +95,10 @@ addToLibrary({
   $atomicWaitStates: ['ok', 'not-equal', 'timed-out'],
   $liveAtomicWaitAsyncs: new Map(),
   $liveAtomicWaitAsyncs__internal: true,
+#if PTHREADS
+  // A thread's pending async waits are cancelled when it exits.
+  $liveAtomicWaitAsyncs__postset: 'pthreadExitHooks.push(_emscripten_atomic_cancel_all_wait_asyncs);',
+#endif
   $liveAtomicWaitAsyncCounter: 0,
   $liveAtomicWaitAsyncCounter__internal: true,
 

@@ -2244,6 +2244,26 @@ var LibraryHTML5 = {
 
   emscripten_html5_remove_all_event_listeners: () => JSEvents.removeAllEventListeners(),
 
+#if PTHREADS
+  // Track the animation frame callbacks of a thread, so that they are
+  // cancelled when it exits.
+  emscripten_request_animation_frame: (cb, userData) =>
+    trackedRequestAnimationFrame((timeStamp) => {{{ makeDynCall('idp', 'cb') }}}(timeStamp, userData)),
+
+  emscripten_cancel_animation_frame: (id) => {
+    cancelAnimationFrame(id);
+    pendingAnimationFrames.delete(id);
+  },
+
+  emscripten_request_animation_frame_loop: (cb, userData) => {
+    function tick(timeStamp) {
+      if ({{{ makeDynCall('idp', 'cb') }}}(timeStamp, userData)) {
+        trackedRequestAnimationFrame(tick);
+      }
+    }
+    return trackedRequestAnimationFrame(tick);
+  },
+#else
   emscripten_request_animation_frame: (cb, userData) =>
     requestAnimationFrame((timeStamp) => {{{ makeDynCall('idp', 'cb') }}}(timeStamp, userData)),
 
@@ -2257,6 +2277,7 @@ var LibraryHTML5 = {
     }
     return requestAnimationFrame(tick);
   },
+#endif
 
   emscripten_get_device_pixel_ratio__proxy: 'sync',
   emscripten_get_device_pixel_ratio: () => {

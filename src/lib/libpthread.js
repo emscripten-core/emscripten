@@ -1159,6 +1159,14 @@ var LibraryPThread = {
 #endif
   },
 
+  // Functions that cancel JS-side work that the current thread has left
+  // pending on its Worker, such as timers. They run when the thread exits, so
+  // that this work does not run later: neither on the idle Worker, nor inside
+  // another thread that reuses the Worker.
+  $pthreadExitHooks: [],
+
+  _emscripten_thread_exit_js: () => pthreadExitHooks.forEach((f) => f()),
+
   $invokeEntryPoint__deps: ['_emscripten_thread_exit'],
   $invokeEntryPoint: {{{ asyncIf(ASYNCIFY == 2) }}}(ptr, arg) => {
 #if PTHREADS_DEBUG
@@ -1169,6 +1177,9 @@ var LibraryPThread = {
     // `runtimeKeepaliveCounter` to zero. Reset it now so the new thread won't
     // be affected.
     runtimeKeepaliveCounter = 0;
+    // Same for the exit status, which is used when a thread that unwound to
+    // the event loop ends after its last callback.
+    EXITSTATUS = 0;
 
 #if isSymbolNeeded('$noExitRuntime')
     // Same for noExitRuntime.  The default for pthreads should always be false

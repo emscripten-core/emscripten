@@ -343,6 +343,10 @@ void _emscripten_thread_exit(void* result) {
 
   /* At this point we are committed to thread termination. */
 
+  // Cancel the JS-side work that this thread left pending on its Worker, so
+  // that it does not run in a later thread that reuses the Worker.
+  _emscripten_thread_exit_js();
+
   /* The thread list lock must be AS-safe. */
   __tl_lock();
 

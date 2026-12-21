@@ -27,6 +27,17 @@ addToLibrary({
 #if ASYNCIFY == 1
   // Needed by allocateData and handleSleep respectively
   $Asyncify__deps: ['malloc', 'free'],
+#if PTHREADS
+  // When a thread exits while one of its calls is suspended, that call never
+  // resumes: discard it.
+  $Asyncify__postset: `pthreadExitHooks.push(() => {
+      if (Asyncify.currData && Asyncify.state == Asyncify.State.Normal) {
+        _free(Asyncify.currData);
+        Asyncify.currData = null;
+      }
+      Asyncify.asyncPromiseHandlers = null;
+    });`,
+#endif
 #endif
 
   $Asyncify: {
@@ -481,7 +492,13 @@ addToLibrary({
   },
 
   emscripten_sleep__async: 'auto',
+#if PTHREADS
+  // safeSetTimeout is cancelled if the thread exits while asleep, so that the
+  // thread is never resumed.
+  emscripten_sleep: (ms) => new Promise((resolve) => safeSetTimeout(resolve, ms)),
+#else
   emscripten_sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+#endif
 
   emscripten_wget_data__deps: ['malloc'],
   emscripten_wget_data__async: 'auto',

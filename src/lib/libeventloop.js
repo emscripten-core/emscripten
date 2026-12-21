@@ -16,7 +16,16 @@ LibraryJSEventLoop = {
   // Ids are sequential and, like setTimeout's, never zero; the native handle
   // is retained only while pending.
   $safeSetTimeout__docs: '/** @param {number=} timeout */',
+#if PTHREADS
+  // A thread's pending timeouts are cancelled when it exits.
+  $safeSetTimeout__postset: `safeSetTimeout.pending = new Map(); safeSetTimeout.nextId = 1;
+    pthreadExitHooks.push(() => {
+      safeSetTimeout.pending.forEach((handle) => clearTimeout(handle));
+      safeSetTimeout.pending.clear();
+    });`,
+#else
   $safeSetTimeout__postset: 'safeSetTimeout.pending = new Map(); safeSetTimeout.nextId = 1;',
+#endif
   $safeSetTimeout: (func, timeout) => {
     {{{ runtimeKeepalivePush() }}}
     var id = safeSetTimeout.nextId++;
@@ -49,6 +58,24 @@ LibraryJSEventLoop = {
     }));
     return id;
   },
+
+#if PTHREADS
+  // A thread's pending animation frame callbacks are cancelled when it exits.
+  $pendingAnimationFrames__postset: `pthreadExitHooks.push(() => {
+      pendingAnimationFrames.forEach((id) => cancelAnimationFrame(id));
+      pendingAnimationFrames.clear();
+    });`,
+  $pendingAnimationFrames: new Set(),
+
+  $trackedRequestAnimationFrame: (func) => {
+    var id = requestAnimationFrame((timeStamp) => {
+      pendingAnimationFrames.delete(id);
+      func(timeStamp);
+    });
+    pendingAnimationFrames.add(id);
+    return id;
+  },
+#endif
 
   $safeRequestAnimationFrame: (func) => {
     {{{ runtimeKeepalivePush() }}}
@@ -144,34 +171,44 @@ LibraryJSEventLoop = {
     function tick() {
       var t = _emscripten_get_now();
       var n = t + msecs;
-      {{{ runtimeKeepalivePop() }}}
-      callUserCallback(() => {
-        if ({{{ makeDynCall('idp', 'cb') }}}(t, userData)) {
-          {{{ runtimeKeepalivePush() }}}
-          // Save a little bit of code space: modern browsers should treat
-          // negative setTimeout as timeout of 0
-          // (https://stackoverflow.com/questions/8430966/is-calling-settimeout-with-a-negative-delay-ok)
-          var remaining = n - _emscripten_get_now();
+      if ({{{ makeDynCall('idp', 'cb') }}}(t, userData)) {
+        // Save a little bit of code space: modern browsers should treat
+        // negative setTimeout as timeout of 0
+        // (https://stackoverflow.com/questions/8430966/is-calling-settimeout-with-a-negative-delay-ok)
+        var remaining = n - _emscripten_get_now();
 #if ENVIRONMENT_MAY_BE_NODE
-          // Recent revisions of node, however, give TimeoutNegativeWarning
-          remaining = Math.max(0, remaining);
+        // Recent revisions of node, however, give TimeoutNegativeWarning
+        remaining = Math.max(0, remaining);
 #endif
-          setTimeout(tick, remaining);
-        }
-      });
+        safeSetTimeout(tick, remaining);
+      }
     }
-    {{{ runtimeKeepalivePush() }}}
-    return setTimeout(tick, 0);
+    return safeSetTimeout(tick, 0);
   },
 
+#if PTHREADS
+  // A thread's intervals are cleared when it exits.
+  $activeIntervals__postset: `pthreadExitHooks.push(() => {
+      activeIntervals.forEach((id) => clearInterval(id));
+      activeIntervals.clear();
+    });`,
+  $activeIntervals: new Set(),
+#endif
   emscripten_set_interval: (cb, msecs, userData) => {
     {{{ runtimeKeepalivePush() }}}
-    return setInterval(() => callUserCallback({{{ makeDynCall('vp', 'cb') }}}, userData), msecs);
+    var id = setInterval(() => callUserCallback({{{ makeDynCall('vp', 'cb') }}}, userData), msecs);
+#if PTHREADS
+    activeIntervals.add(id);
+#endif
+    return id;
   },
 
   emscripten_clear_interval: (id) => {
     {{{ runtimeKeepalivePop() }}}
     clearInterval(id);
+#if PTHREADS
+    activeIntervals.delete(id);
+#endif
   },
 
   emscripten_async_call: (func, arg, millis) => {
@@ -204,7 +241,16 @@ LibraryJSEventLoop = {
     Module['requestAnimationFrame'] = MainLoop.requestAnimationFrame;
     Module['pauseMainLoop'] = MainLoop.pause;
     Module['resumeMainLoop'] = MainLoop.resume;
-    MainLoop.init();`,
+    MainLoop.init();
+#if PTHREADS
+    // A thread's main loop is cancelled when it exits.
+    pthreadExitHooks.push(() => {
+      MainLoop.pause();
+      MainLoop.func = null;
+      MainLoop.queue = [];
+    });
+#endif
+    `,
   $MainLoop: {
     // The main loop tick function that will be called at each iteration.
     // This will be non-null whenever a loop function is registered.
@@ -308,7 +354,11 @@ LibraryJSEventLoop = {
 
     requestAnimationFrame(func) {
       if (globalThis.requestAnimationFrame) {
+#if PTHREADS
+        trackedRequestAnimationFrame(func);
+#else
         requestAnimationFrame(func);
+#endif
       } else {
         MainLoop.fakeRequestAnimationFrame(func);
       }
