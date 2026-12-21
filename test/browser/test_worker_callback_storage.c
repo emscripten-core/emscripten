@@ -27,7 +27,14 @@ static void receive(char *data, int size, void *arg) {
     }, worker);
     printf("Worker slots after %d final replies: %d\n", calls, retained);
     assert(retained == 0);
+    // Both calls are still pending when this task terminates the worker.
+    int before = EM_ASM_INT({ return runtimeKeepaliveCounter; });
+    send_call(&pending[0]);
+    send_call(&pending[1]);
+    assert(emscripten_get_worker_queue_size(worker) == 2);
     emscripten_destroy_worker(worker);
+    assert(EM_ASM_INT({ return runtimeKeepaliveCounter; }) == before);
+    assert(emscripten_get_worker_queue_size(worker) == -1);
     puts("Worker PASS");
 #ifdef REPORT_RESULT
     REPORT_RESULT(0);

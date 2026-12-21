@@ -680,8 +680,8 @@ var LibraryBrowser = {
     var id = workerHandles.allocate(info);
     worker.onmessage = (msg) => {
       if (ABORT) return;
-      if (!workerHandles.has(id)) return; // worker was destroyed meanwhile
-      var info = workerHandles.get(id);
+      // A new worker can already have reused this handle.
+      if (!workerHandles.has(id) || workerHandles.get(id) !== info) return;
       var callbackId = msg.data['callbackId'];
       var callbackInfo = info.callbacks.get(callbackId);
       if (!callbackInfo) return; // no callback or callback removed meanwhile
@@ -708,6 +708,12 @@ var LibraryBrowser = {
   emscripten_destroy_worker: (id) => {
     var info = workerHandles.get(id);
     info.worker.terminate();
+#if useRuntimeKeepaliveStack()
+    // Calls cancelled by termination will never receive a final response.
+    for (var i = 0; i < info.callbacks.size; ++i) {
+      {{{ runtimeKeepalivePop() }}}
+    }
+#endif
     _free(info.buffer);
     workerHandles.free(id);
   },
@@ -720,7 +726,7 @@ var LibraryBrowser = {
     if (callback) {
       // If we are waiting for a response from the worker we need to keep
       // the runtime alive at least long enough to receive it.
-      // The final response releases this reference.
+      // The final response or worker termination releases this reference.
       {{{ runtimeKeepalivePush() }}}
       // A late response must not be delivered to a newer call. Keep the
       // sequence number independent of the number of pending callbacks.

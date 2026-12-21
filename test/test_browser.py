@@ -2453,7 +2453,7 @@ void *getBindBuffer() {
 
   def test_worker_callback_storage(self):
     self.compile_btest('browser/test_worker_api_3_worker.c', ['-o', 'worker.js', '-sBUILD_AS_WORKER'])
-    self.btest('browser/test_worker_callback_storage.c', expected='0')
+    self.btest('browser/test_worker_callback_storage.c', cflags=['-sEXIT_RUNTIME'], expected='0')
 
   def test_worker_api_sleep(self):
     self.compile_btest('browser/test_worker_api_sleep_worker.c', ['-o', 'worker.js', '-sBUILD_AS_WORKER', '-sASYNCIFY'])
