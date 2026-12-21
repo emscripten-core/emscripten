@@ -81,7 +81,23 @@ addToLibrary({
   },
 
   // Executes a wasm function call received via a postMessage.
+#if PTHREADS
+  $_wasmWorkerRunPostMessage__deps: ['pthread_self'],
+#endif
   $_wasmWorkerRunPostMessage: ({data}) => {
+#if PTHREADS
+    // A mailbox notification, when Atomics.waitAsync is not available (see
+    // _emscripten_notify_mailbox_postmessage). One from a Wasm Worker to
+    // another thread than this one is forwarded.
+    if (data.cmd == CMD_CHECK_MAILBOX) {
+      if (data.targetThread && data.targetThread != _pthread_self()) {
+        __emscripten_notify_mailbox_postmessage(data.targetThread, _pthread_self());
+      } else {
+        checkMailbox();
+      }
+      return;
+    }
+#endif
     // '_wsc' is short for 'wasm call', trying to use an identifier name that
     // will never conflict with user code
     let wasmCall = data['_wsc'];
@@ -148,6 +164,12 @@ addToLibrary({
     __embind_initialize_bindings();
 #endif
 
+#if PTHREADS
+    // Start receiving work proxied to this Wasm Worker's pthread_t, including
+    // any sent before it started up.
+    if (wwParams.pthreadPtr) Promise.resolve().then(checkMailbox);
+#endif
+
 #if AUDIO_WORKLET
     // Audio Worklets do not have postMessage()ing capabilities.
     if (!ENVIRONMENT_IS_AUDIO_WORKLET) {
@@ -207,6 +229,9 @@ if (ENVIRONMENT_IS_WASM_WORKER
 #endif
     });
     worker.onmessage = _wasmWorkerRunPostMessage;
+#if PTHREADS
+    worker.pthreadPtr = pthreadPtr;
+#endif
 #if ENVIRONMENT_MAY_BE_NODE
     if (ENVIRONMENT_IS_NODE) {
       /** @suppress {checkTypes} */

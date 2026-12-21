@@ -27,6 +27,7 @@
 
 #ifdef __EMSCRIPTEN_PTHREADS__
 #include "pthread_impl.h"
+#include "thread_mailbox.h"
 #endif
 
 #ifndef __EMSCRIPTEN_WASM_WORKERS__
@@ -133,6 +134,8 @@ void* _emscripten_init_pthread(void *stackPlusTLSAddress, size_t* stackPlusTLSSi
   new->guard_size = __default_guardsize;
   new->detach_state = DT_DETACHED;
   new->robust_list.head = &new->robust_list.head;
+  // Let other threads proxy work to the Wasm Worker.
+  _emscripten_thread_mailbox_init(new);
 
   __tl_lock();
 

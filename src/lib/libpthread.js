@@ -284,6 +284,9 @@ var LibraryPThread = {
         // used by `CMD_CHECK_MAILBOX`.
         if (d.targetThread && d.targetThread != _pthread_self()) {
           var targetWorker = PThread.pthreads[d.targetThread];
+#if WASM_WORKERS
+          targetWorker ??= Object.values(_wasmWorkers).find((w) => w.pthreadPtr == d.targetThread);
+#endif
 #if ASSERTIONS
           if (!targetWorker) err(`worker sent message (${cmd}) to pthread (${d.targetThread}) that no longer exists`);
 #endif
@@ -1467,10 +1470,24 @@ var LibraryPThread = {
   _emscripten_notify_mailbox_postmessage: (targetThread, currThreadId) => {
     if (targetThread == currThreadId) {
       setTimeout(checkMailbox);
-    } else if (ENVIRONMENT_IS_PTHREAD) {
+    } else if ({{{ ENVIRONMENT_IS_WORKER_THREAD() }}}) {
+#if AUDIO_WORKLET
+      // Audio worklets can only message the main thread via their port, which
+      // is not set up for this. (They are only notified via waitAsync.)
+      if (ENVIRONMENT_IS_AUDIO_WORKLET) {
+#if ASSERTIONS
+        err(`Cannot notify thread ${targetThread} from an audio worklet without Atomics.waitAsync`);
+#endif
+        return;
+      }
+#endif
       postMessage({targetThread, cmd: CMD_CHECK_MAILBOX});
     } else {
       var worker = PThread.pthreads[targetThread];
+#if WASM_WORKERS
+      // A Wasm Worker in a -pthread build has a pthread_t too.
+      worker ??= Object.values(_wasmWorkers).find((w) => w.pthreadPtr == targetThread);
+#endif
       if (!worker) {
 #if ASSERTIONS
         err(`Cannot send message to thread with ID ${targetThread}, unknown thread ID!`);
