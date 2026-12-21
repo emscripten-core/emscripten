@@ -1713,6 +1713,9 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
     settings.ASYNCIFY_IMPORTS += DEFAULT_ASYNCIFY_IMPORTS
     # add the default exports (only used for JSPI)
     settings.ASYNCIFY_EXPORTS += DEFAULT_ASYNCIFY_EXPORTS
+    if settings.ASYNCIFY == 2 and settings.PTHREADS:
+      # Allow calls proxied to a thread to suspend.
+      settings.ASYNCIFY_EXPORTS += ['_emscripten_check_mailbox']
 
     # return the full import name, including module. The name may
     # already have a module prefix; if not, we assume it is "env".

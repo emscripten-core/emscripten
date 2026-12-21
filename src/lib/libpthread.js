@@ -1347,22 +1347,37 @@ var LibraryPThread = {
   $processMailbox: (abandoned) => {
     var pthread_ptr = _pthread_self();
     var done;
-    try {
-      __emscripten_check_mailbox(abandoned);
-      done = 1;
-    } finally {
-      if (!done) {
-        setTimeout(() => {
+    var processLater = () => setTimeout(() => {
 #if EXIT_RUNTIME
-          if (runtimeExited) return;
+      if (runtimeExited) return;
 #endif
 #if MINIMAL_RUNTIME
-          if (_pthread_self() == pthread_ptr) callUserCallback(processMailbox, 1);
+      if (_pthread_self() == pthread_ptr) callUserCallback(processMailbox, 1);
 #else
-          if (!ABORT && _pthread_self() == pthread_ptr) callUserCallback(processMailbox, 1);
+      if (!ABORT && _pthread_self() == pthread_ptr) callUserCallback(processMailbox, 1);
 #endif
-        });
-      }
+    });
+    try {
+#if ASYNCIFY == 2
+      // With JSPI, _emscripten_check_mailbox is a promising export, so that a
+      // proxied task can suspend. A task that throws then rejects the Promise
+      // instead.
+      var result = __emscripten_check_mailbox(abandoned);
+      result?.then?.(null, (e) => {
+        processLater();
+#if MINIMAL_RUNTIME
+        throw e;
+#else
+        handleException(e);
+        maybeExit();
+#endif
+      });
+#else
+      __emscripten_check_mailbox(abandoned);
+#endif
+      done = 1;
+    } finally {
+      if (!done) processLater();
     }
   },
 

@@ -1,10 +1,10 @@
 {
-  "a.out.js": 6904,
-  "a.out.js.gz": 3402,
+  "a.out.js": 6914,
+  "a.out.js.gz": 3408,
   "a.out.nodebug.wasm": 18605,
   "a.out.nodebug.wasm.gz": 8565,
-  "total": 25509,
-  "total_gz": 11967,
+  "total": 25519,
+  "total_gz": 11973,
   "sent": [
     "a (memory)",
     "b (emscripten_get_now)",
