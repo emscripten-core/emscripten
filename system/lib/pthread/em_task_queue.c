@@ -109,6 +109,7 @@ em_task_queue* em_task_queue_create(pthread_t thread) {
   *queue = (em_task_queue){.notification = NOTIFICATION_NONE,
                            .mutex = PTHREAD_MUTEX_INITIALIZER,
                            .processing_sp = 0,
+                           .receiving = false,
                            .thread = thread,
                            .tasks = tasks,
                            .capacity = EM_TASK_QUEUE_INITIAL_CAPACITY,
@@ -280,6 +281,19 @@ void em_task_queue_receive(em_task_queue* queue) {
   atomic_compare_exchange_strong(
     &queue->notification, &expected, NOTIFICATION_NONE);
   DBG("em_task_queue_receive done");
+}
+
+void em_task_queue_notify(em_task_queue* queue) {
+  if (!emscripten_thread_mailbox_ref(queue->thread)) {
+    // The mailbox is closed; the thread is shutting down.
+    return;
+  }
+  notification_state previous =
+    atomic_exchange(&queue->notification, NOTIFICATION_PENDING);
+  if (previous != NOTIFICATION_PENDING) {
+    emscripten_thread_mailbox_send(queue->thread, queue);
+  }
+  emscripten_thread_mailbox_unref(queue->thread);
 }
 
 bool em_task_queue_send(em_task_queue* queue, task t) {

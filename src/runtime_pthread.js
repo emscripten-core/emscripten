@@ -176,7 +176,7 @@ if (ENVIRONMENT_IS_PTHREAD) {
             // another thread by now), or if the mailbox has been checked in
             // the meantime.
             if (_pthread_self() == pthread_ptr && mailboxNotification()) {
-              callUserCallback(__emscripten_check_mailbox);
+              callUserCallback(processMailbox, 0);
             }
           });
         }

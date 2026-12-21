@@ -94,8 +94,15 @@ void _emscripten_thread_mailbox_init(pthread_t thread) {
   thread->waiting_async = 0;
 }
 
-// Internal function, called from runtime_pthread.js
-void _emscripten_check_mailbox() {
+// The task queue that _emscripten_check_mailbox is currently receiving, if any.
+static _Thread_local em_task_queue* receiving_queue;
+
+// Internal function, called from libpthread.js. `abandoned` is set if an
+// earlier call did not return, because a task it ran unwound the stack to the
+// event loop or exited. That call may have left a task queue half processed,
+// and other queues unprocessed in the mailbox, with no notification pending
+// for them.
+void _emscripten_check_mailbox(bool abandoned) {
   // Before we attempt to execute a request from another thread make sure we
   // are in sync with all the loaded code.
   // For example, in PROXY_TO_PTHREAD the atexit functions are called via
@@ -104,10 +111,35 @@ void _emscripten_check_mailbox() {
   DBG("_emscripten_check_mailbox");
   assert(pthread_self());
   em_thread_mailbox* mailbox = &pthread_self()->mailbox;
+  if (abandoned && receiving_queue) {
+    // Put the half processed queue back into the mailbox (unless a new
+    // notification has already done so), to process the rest of its tasks
+    // below.
+    receiving_queue->receiving = false;
+    em_task_queue_notify(receiving_queue);
+    receiving_queue = NULL;
+  }
   mailbox->notification = NOTIFICATION_RECEIVED;
   em_task_queue* queue;
   while ((queue = mailbox_pop(mailbox)) != NULL) {
+    if (queue->receiving) {
+      // A task of this queue has suspended (with Asyncify or JSPI) further up
+      // the stack, and new work has been sent to the queue since. Leave it to
+      // the suspended receive, which processes the queue until it is empty
+      // once it resumes, so that the tasks still run in order and not in the
+      // middle of the suspended one. Mark the notification as received, as if
+      // it had been delivered to that receive.
+      queue->notification = NOTIFICATION_RECEIVED;
+      continue;
+    }
+    // Save and restore the previous value, since a task that suspends lets the
+    // event loop check the mailbox again before this call completes.
+    em_task_queue* prev = receiving_queue;
+    receiving_queue = queue;
+    queue->receiving = true;
     em_task_queue_receive(queue);
+    queue->receiving = false;
+    receiving_queue = prev;
   }
   notification_state expected = NOTIFICATION_RECEIVED;
   atomic_compare_exchange_strong(

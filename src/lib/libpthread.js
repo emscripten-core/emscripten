@@ -1312,7 +1312,34 @@ var LibraryPThread = {
   },
 #endif // MAIN_MODULE
 
-  $checkMailbox__deps: ['pthread_self', '_emscripten_check_mailbox'],
+  // Processes the current thread's mailbox. If a proxied task does not return
+  // (because it unwinds the stack to the event loop, or exits), the remaining
+  // work is processed on a later turn of the event loop. (A task that suspends
+  // with Asyncify does return here, and is resumed later.)
+  $processMailbox__deps: ['pthread_self', '_emscripten_check_mailbox'],
+  $processMailbox: (abandoned) => {
+    var pthread_ptr = _pthread_self();
+    var done;
+    try {
+      __emscripten_check_mailbox(abandoned);
+      done = 1;
+    } finally {
+      if (!done) {
+        setTimeout(() => {
+#if EXIT_RUNTIME
+          if (runtimeExited) return;
+#endif
+#if MINIMAL_RUNTIME
+          if (_pthread_self() == pthread_ptr) callUserCallback(processMailbox, 1);
+#else
+          if (!ABORT && _pthread_self() == pthread_ptr) callUserCallback(processMailbox, 1);
+#endif
+        });
+      }
+    }
+  },
+
+  $checkMailbox__deps: ['pthread_self'],
   $checkMailbox: () => {
     // checkMailbox can be called after the pthread has shut down. See
     // Pthread.terminateRuntime().
@@ -1330,7 +1357,7 @@ var LibraryPThread = {
       // work that could otherwise arrive after we've finished processing the
       // mailbox and before we're ready for the next notification.
       __emscripten_thread_mailbox_await(pthread_ptr);
-      __emscripten_check_mailbox();
+      processMailbox(0);
     });
   },
 

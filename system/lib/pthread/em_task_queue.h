@@ -35,6 +35,11 @@ typedef struct em_task_queue {
   // task that never returns normally (e.g. one that unwinds the stack to the
   // event loop) cannot leave the queue marked as being processed forever.
   uintptr_t processing_sp;
+  // Whether _emscripten_check_mailbox is receiving this queue. Only accessed on
+  // the target thread. If this is set when the queue is found in the mailbox
+  // again, the earlier receive has been suspended by a task (with Asyncify or
+  // JSPI), and will process the remaining tasks in order when it resumes.
+  bool receiving;
   // The target thread for this em_task_queue. Immutable and accessible without
   // acquiring the mutex.
   pthread_t thread;
@@ -56,6 +61,10 @@ typedef struct em_task_queue {
 em_task_queue* em_task_queue_create(pthread_t thread);
 
 void em_task_queue_destroy(em_task_queue* queue);
+
+// Make sure that `queue` has a pending notification, i.e. that the thread that
+// owns it will process it when it next checks its mailbox.
+void em_task_queue_notify(em_task_queue* queue);
 
 // Execute tasks until an empty queue is observed. Internally locks the queue.
 void em_task_queue_execute(em_task_queue* queue);
