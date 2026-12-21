@@ -350,6 +350,24 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return ret;
     },
 
+    // An attached shader or a current program can outlive its delete call.
+    releaseShader: (shader) => {
+      var id = shader.name;
+      GL.shaders[id] = null;
+    },
+
+    detachShader: (shader) => {
+      --shader.attachments;
+      if (!shader.attachments && shader.deletePending) GL.releaseShader(shader);
+    },
+
+    releaseProgram: (program) => {
+      if (program['vs']) GL.detachShader(program['vs']);
+      if (program['fs']) GL.detachShader(program['fs']);
+      var id = program.name;
+      GL.programs[id] = null;
+    },
+
     // The code path for creating textures, buffers, framebuffers and other
     // objects is the same (and not in fast path), so we merge the functions
     // together.
@@ -1153,6 +1171,11 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     },
 
     deleteContext: (contextHandle) => {
+      var gl = GL.contexts[contextHandle]?.GLctx;
+      if (gl?.currentProgram?.deletePending) {
+        GL.releaseProgram(gl.currentProgram);
+        gl.currentProgram = null;
+      }
       if (GL.currentContext === GL.contexts[contextHandle]) {
         GL.currentContext = null;
       }
@@ -3017,14 +3040,14 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     __glGetActiveAttribOrUniform('getActiveUniform', program, index, bufSize, length, size, type, name),
 
   glCreateShader: (shaderType) => {
+    var shader = GLctx.createShader(shaderType);
+    if (!shader) return 0;
     var id = GL.getNewId(GL.shaders);
-    GL.shaders[id] = GLctx.createShader(shaderType);
-
-#if GL_EXPLICIT_UNIFORM_LOCATION || GL_EXPLICIT_UNIFORM_BINDING
+    shader.name = id;
+    shader.attachments = 0;
     // GL_VERTEX_SHADER = 0x8B31, GL_FRAGMENT_SHADER = 0x8B30
-    GL.shaders[id].shaderType = shaderType&1?'vs':'fs';
-#endif
-
+    shader.shaderType = shaderType == GL_VERTEX_SHADER ? 'vs' : 'fs';
+    GL.shaders[id] = shader;
     return id;
   },
 
@@ -3038,7 +3061,8 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return;
     }
     GLctx.deleteShader(shader);
-    GL.shaders[id] = null;
+    if (shader.attachments) shader.deletePending = true;
+    else GL.releaseShader(shader);
   },
 
   glGetAttachedShaders: (program, maxCount, count, shaders) => {
@@ -3052,10 +3076,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     }
     {{{ makeSetValue('count', '0', 'len', 'i32') }}};
     for (var i = 0; i < len; ++i) {
-      var id = GL.shaders.indexOf(result[i]);
-#if GL_ASSERTIONS
-      assert(id !== -1, 'shader not bound to local id');
-#endif
+      var id = result[i].name;
       {{{ makeSetValue('shaders', 'i*4', 'id', 'i32') }}};
     }
   },
@@ -3369,8 +3390,9 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
   },
 
   glCreateProgram: () => {
-    var id = GL.getNewId(GL.programs);
     var program = GLctx.createProgram();
+    if (!program) return 0;
+    var id = GL.getNewId(GL.programs);
     // Store additional information needed for each shader program:
     program.name = id;
     // Lazy cache results of
@@ -3391,8 +3413,8 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return;
     }
     GLctx.deleteProgram(program);
-    program.name = 0;
-    GL.programs[id] = null;
+    if (program === GLctx.currentProgram) program.deletePending = true;
+    else GL.releaseProgram(program);
   },
 
   glAttachShader: (program, shader) => {
@@ -3400,14 +3422,13 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     GL.validateGLObjectID(GL.programs, program, 'glAttachShader', 'program');
     GL.validateGLObjectID(GL.shaders, shader, 'glAttachShader', 'shader');
 #endif
-#if GL_EXPLICIT_UNIFORM_LOCATION || GL_EXPLICIT_UNIFORM_BINDING
     program = GL.programs[program];
     shader = GL.shaders[shader];
-    program[shader.shaderType] = shader;
     GLctx.attachShader(program, shader);
-#else
-    GLctx.attachShader(GL.programs[program], GL.shaders[shader]);
-#endif
+    if (program && shader && !program[shader.shaderType]) {
+      program[shader.shaderType] = shader;
+      ++shader.attachments;
+    }
   },
 
   glDetachShader: (program, shader) => {
@@ -3415,7 +3436,13 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     GL.validateGLObjectID(GL.programs, program, 'glDetachShader', 'program');
     GL.validateGLObjectID(GL.shaders, shader, 'glDetachShader', 'shader');
 #endif
-    GLctx.detachShader(GL.programs[program], GL.shaders[shader]);
+    program = GL.programs[program];
+    shader = GL.shaders[shader];
+    GLctx.detachShader(program, shader);
+    if (program && shader && program[shader.shaderType] === shader) {
+      program[shader.shaderType] = null;
+      GL.detachShader(shader);
+    }
   },
 
   glGetShaderPrecisionFormat: (shaderType, precisionType, range, precision) => {
@@ -3530,6 +3557,13 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #endif
     program = GL.programs[program];
     GLctx.useProgram(program);
+    var previous = GLctx.currentProgram;
+    if (previous?.deletePending && previous !== program) {
+      // A failed switch (for example to an unlinked program) keeps the
+      // previous program current. Only query GL on this deferred path.
+      if (GLctx.getParameter(GL_CURRENT_PROGRAM) === previous) return;
+      GL.releaseProgram(previous);
+    }
     // Record the currently active program so that we can access the uniform
     // mapping table of that program.
 #if GL_EXPLICIT_UNIFORM_BINDING

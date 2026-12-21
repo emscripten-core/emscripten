@@ -2712,6 +2712,10 @@ Module["preRun"] = () => {
   def test_webgl_buffer_mapping_lifetime(self):
     self.btest_exit('webgl_buffer_mapping_lifetime.c', cflags=['-sMAX_WEBGL_VERSION=2', '-sFULL_ES3', '-lGL'])
 
+  @requires_webgl2
+  def test_webgl_program_lifetime(self):
+    self.btest_exit('webgl_program_lifetime.c', cflags=['-sMAX_WEBGL_VERSION=2', '-lGL'])
+
   @requires_graphics_hardware
   def test_webgl2_objects(self):
     self.btest_exit('webgl2_objects.c', cflags=['-sMAX_WEBGL_VERSION=2', '-lGL'])
