@@ -158,6 +158,29 @@ if (ENVIRONMENT_IS_PTHREAD) {
         // using the fast `Atomics.notify` notification path.
         __emscripten_thread_mailbox_await(msgData.pthread_ptr);
 
+        // Work may have been sent to this thread before it started waiting
+        // for notifications above. The notification for that work was then
+        // sent with postMessage, which goes via the main thread and is delayed
+        // for as long as the main thread is blocked. Later senders see that
+        // notification as still pending and do not notify again. So if a
+        // notification is pending, check the mailbox once this thread first
+        // returns to its event loop. (A sender either sees `waiting_async`
+        // set above and notifies the waitAsync, or its notification is seen
+        // as pending here.)
+        var pthread_ptr = msgData.pthread_ptr;
+        var mailbox = pthread_ptr + {{{ C_STRUCTS.pthread.mailbox }}};
+        var mailboxNotification = () => Atomics.load(HEAP32, {{{ getHeapOffset('mailbox', 'i32') }}});
+        if (mailboxNotification()) {
+          setTimeout(() => {
+            // Skip if this thread has exited (this Worker may be hosting
+            // another thread by now), or if the mailbox has been checked in
+            // the meantime.
+            if (_pthread_self() == pthread_ptr && mailboxNotification()) {
+              callUserCallback(__emscripten_check_mailbox);
+            }
+          });
+        }
+
         if (!initializedJS) {
 #if EMBIND
 #if PTHREADS_DEBUG

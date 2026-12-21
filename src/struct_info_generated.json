@@ -2021,6 +2021,7 @@
         },
         "pthread": {
             "__size__": 152,
+            "mailbox": 104,
             "profilerBlock": 96,
             "stack": 48,
             "stack_size": 52,
