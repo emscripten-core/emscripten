@@ -608,7 +608,7 @@ var LibraryPThread = {
 #if PTHREADS_DEBUG
     dbg(`_emscripten_thread_cleanup: ${ptrToString(thread)}`)
 #endif
-    if (!ENVIRONMENT_IS_PTHREAD) {
+    if ({{{ ENVIRONMENT_IS_MAIN_THREAD() }}}) {
 #if MAIN_MODULE
       // Run any calls already queued for the main thread first, so that a
       // pending _emscripten_thread_exit_joinable notification for this thread
@@ -810,6 +810,13 @@ var LibraryPThread = {
     }
 #if PTHREADS_DEBUG
     dbg('createThread: ' + ptrToString(pthread_ptr));
+#endif
+#if WASM_WORKERS
+    // Wasm Workers have no pool of workers and no DOM, so they let the main
+    // thread create the thread (and look up any canvases to transfer).
+    if (ENVIRONMENT_IS_WASM_WORKER) {
+      return pthreadCreateProxied(pthread_ptr, attr, startRoutine, arg);
+    }
 #endif
 
     // List of JS objects that will transfer ownership to the Worker hosting the thread
@@ -1251,7 +1258,7 @@ var LibraryPThread = {
     // This is called by the exiting thread before it publishes that it has
     // exited, so proxying via the main thread's mailbox guarantees that this
     // is processed before the cleanup that the joining thread sends.
-    if (!ENVIRONMENT_IS_PTHREAD) markAsFinished(thread);
+    if ({{{ ENVIRONMENT_IS_MAIN_THREAD() }}}) markAsFinished(thread);
     else markAsFinishedProxied(thread);
   },
 

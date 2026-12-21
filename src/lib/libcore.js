@@ -1701,7 +1701,7 @@ addToLibrary({
   $runMainThreadEmAsm: (emAsmAddr, sigPtr, argbuf, sync) => {
     var args = readEmAsmArgs(sigPtr, argbuf);
 #if PTHREADS
-    if (ENVIRONMENT_IS_PTHREAD) {
+    if ({{{ ENVIRONMENT_IS_WORKER_THREAD() }}}) {
       // EM_ASM functions are variadic, receiving the actual arguments as a buffer
       // in memory. the last parameter (argBuf) points to that data. We need to
       // always un-variadify that, *before proxying*, as in the async case this
