@@ -673,8 +673,8 @@ var LibraryBrowser = {
     var worker = new Worker(url);
     var info = {
       worker,
-      callbacks: [],
-      awaited: 0,
+      callbacks: new Map(),
+      nextCallbackId: 0,
       buffer: 0,
     };
     var id = workerHandles.allocate(info);
@@ -683,12 +683,11 @@ var LibraryBrowser = {
       if (!workerHandles.has(id)) return; // worker was destroyed meanwhile
       var info = workerHandles.get(id);
       var callbackId = msg.data['callbackId'];
-      var callbackInfo = info.callbacks[callbackId];
+      var callbackInfo = info.callbacks.get(callbackId);
       if (!callbackInfo) return; // no callback or callback removed meanwhile
       // Don't trash our callback state if we expect additional calls.
       if (msg.data['finalResponse']) {
-        info.awaited--;
-        info.callbacks[callbackId] = null; // TODO: reuse callbackIds, compress this
+        info.callbacks.delete(callbackId);
         {{{ runtimeKeepalivePop() }}}
       }
       var data = msg.data['data'];
@@ -721,15 +720,15 @@ var LibraryBrowser = {
     if (callback) {
       // If we are waiting for a response from the worker we need to keep
       // the runtime alive at least long enough to receive it.
-      // The corresponding runtimeKeepalivePop is in the `finalResponse`
-      // handler above.
+      // The final response releases this reference.
       {{{ runtimeKeepalivePush() }}}
-      callbackId = info.callbacks.length;
-      info.callbacks.push({
+      // A late response must not be delivered to a newer call. Keep the
+      // sequence number independent of the number of pending callbacks.
+      callbackId = info.nextCallbackId++;
+      info.callbacks.set(callbackId, {
         func: {{{ makeDynCall('vpip', 'callback') }}},
         arg
       });
-      info.awaited++;
     }
     var transferObject = {
       'funcName': funcName,
@@ -780,7 +779,7 @@ var LibraryBrowser = {
   emscripten_get_worker_queue_size: (id) => {
     if (!workerHandles.has(id)) return -1;
     var info = workerHandles.get(id);
-    return info.awaited;
+    return info.callbacks.size;
   },
 
   emscripten_get_preloaded_image_data__proxy: 'sync',
