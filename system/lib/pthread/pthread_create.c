@@ -396,12 +396,21 @@ void _emscripten_thread_exit(void* result) {
   }
 #endif
 
+  if (state == DT_DETACHED) {
+    // A detached thread frees itself. Do this while we are still the current
+    // thread, so that the cleanup is proxied to the main thread via its
+    // mailbox. (Without a current thread, it would have to be sent with
+    // postMessage, which the main thread does not process while it is
+    // blocked, so finished threads would accumulate and the pool would run
+    // dry.) Once the cleanup is sent, the main thread may free this thread's
+    // memory at any time, so nothing below may access it.
+    _emscripten_thread_cleanup(self);
+  }
+
   // Not hosting a pthread anymore in this worker set __pthread_self to NULL
   __set_thread_state(NULL, 0, 0, 1);
 
-  if (state == DT_DETACHED) {
-    _emscripten_thread_cleanup(self);
-  } else {
+  if (state != DT_DETACHED) {
     // Mark the thread as no longer running, so it can be joined.
     // Once we publish this, any threads that are waiting to join with us can
     // proceed and this worker can be recycled and used on another thread.

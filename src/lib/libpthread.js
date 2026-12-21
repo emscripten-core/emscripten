@@ -69,7 +69,6 @@ var LibraryPThread = {
     $CMD_LOADED: 3,
     $CMD_CHECK_MAILBOX: 4,
     $CMD_SPAWN_THREAD: 5,
-    $CMD_CLEANUP_THREAD: 6,
     $CMD_MARK_AS_FINISHED: 7,
     $CMD_UNCAUGHT_EXN: 8,
     $CMD_CALL_HANDLER: 9,
@@ -301,12 +300,6 @@ var LibraryPThread = {
             break;
           case CMD_SPAWN_THREAD:
             spawnThread(d);
-            break;
-          case CMD_CLEANUP_THREAD:
-            // cleanupThread needs to be run via callUserCallback since it calls
-            // back into user code to free thread data. Without this it's possible
-            // the unwind or ExitStatus exception could escape here.
-            callUserCallback(() => cleanupThread(d.thread));
             break;
 #if MAIN_MODULE
           case CMD_MARK_AS_FINISHED:
@@ -620,17 +613,18 @@ var LibraryPThread = {
       _emscripten_current_thread_process_queued_calls();
 #endif
       cleanupThread(thread);
-    } else if (_pthread_self()) {
+    } else {
       // Proxy via the main thread's mailbox rather than postMessage, so that
       // the cleanup is ordered with other calls from this thread, such as a
-      // subsequent pthread_create (which is also proxied via the mailbox).
-      // Otherwise, when the main thread is busy, thread creations can
-      // overtake cleanups and finished threads accumulate.
+      // subsequent pthread_create (which is also proxied via the mailbox), and
+      // so that it is processed even while the main thread is blocked.
+      // Otherwise, thread creations can overtake cleanups and finished threads
+      // accumulate. (An exiting detached thread cleans itself up while it is
+      // still the current thread, so that it can use the mailbox too.)
+#if ASSERTIONS
+      assert(_pthread_self(), '_emscripten_thread_cleanup called without a current thread');
+#endif
       cleanupThreadProxied(thread);
-    } else {
-      // An exiting detached thread cleans itself up after it has stopped
-      // being a pthread, so it cannot use the mailbox.
-      postMessage({ cmd: CMD_CLEANUP_THREAD, thread });
     }
   },
 
