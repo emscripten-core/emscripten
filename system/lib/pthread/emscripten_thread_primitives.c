@@ -160,14 +160,28 @@ void emscripten_condvar_waitinf(emscripten_condvar_t *condvar, emscripten_lock_t
 bool emscripten_condvar_wait(emscripten_condvar_t* condvar,
                              emscripten_lock_t* lock,
                              int64_t maxWaitNanoseconds) {
+  if (maxWaitNanoseconds < 0) {
+    // An infinite wait (ATOMICS_WAIT_DURATION_INFINITE).
+    emscripten_condvar_waitinf(condvar, lock);
+    return true;
+  }
   int val = emscripten_atomic_load_u32((void*)condvar);
+  int64_t waitEnd = (int64_t)(emscripten_performance_now() * 1e6) + maxWaitNanoseconds;
   emscripten_lock_release(lock);
   int waitValue = emscripten_atomic_wait_u32((void*)condvar, val, maxWaitNanoseconds);
   if (waitValue == ATOMICS_WAIT_TIMED_OUT) {
     return false;
   }
 
-  return emscripten_lock_wait_acquire(lock, maxWaitNanoseconds);
+  // Reacquire the lock within what is left of the timeout, so that the total
+  // time spent here does not exceed maxWaitNanoseconds. Use a try-acquire at
+  // minimum, so that a signal that arrives just before the deadline is not
+  // lost when the lock is free.
+  int64_t remaining = waitEnd - (int64_t)(emscripten_performance_now() * 1e6);
+  if (remaining <= 0) {
+    return emscripten_lock_try_acquire(lock);
+  }
+  return emscripten_lock_wait_acquire(lock, remaining);
 }
 
 ATOMICS_WAIT_TOKEN_T emscripten_condvar_wait_async(emscripten_condvar_t *condvar,
