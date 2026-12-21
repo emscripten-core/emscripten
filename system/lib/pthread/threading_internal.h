@@ -88,6 +88,10 @@ void _emscripten_thread_exit_joinable(pthread_t thread);
 void _emscripten_thread_free_tls(void);
 void _emscripten_thread_exit(void* result);
 void _emscripten_proxying_cancel_active_ctxs(void);
+
+// Runs the system proxying queue of the calling thread, also when called from
+// inside one of its own tasks (see em_task_queue_execute).
+void _emscripten_proxy_execute_system_queue(void);
 void _emscripten_process_dlopen_queue(void);
 extern em_proxying_queue* _Atomic _dlopen_proxying_queue;
 

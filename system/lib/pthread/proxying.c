@@ -151,36 +151,42 @@ out:
   return tasks;
 }
 
-static _Thread_local bool executing_system_queue = false;
+static _Thread_local bool locking_system_queue = false;
 
-void emscripten_proxy_execute_queue(em_proxying_queue* q) {
+static void execute_queue(em_proxying_queue* q, bool allow_nested) {
   assert(q != NULL);
   assert(pthread_self());
 
-  // Recursion guard to avoid infinite recursion when we arrive here from the
-  // pthread_lock call below that executes the system queue. The per-task_queue
-  // recursion lock can't catch these recursions because it can only be checked
-  // after the lock has been acquired.
-  bool is_system_queue = q == &system_proxying_queue;
-  if (is_system_queue) {
-    if (executing_system_queue) {
-      return;
-    }
-    executing_system_queue = true;
+  // Recursion guard to avoid infinite recursion when we arrive here while
+  // waiting for a contended queue mutex on the main thread, which itself runs
+  // the system queue.
+  if (locking_system_queue || em_task_queue_lock_in_progress()) {
+    return;
   }
 
+  locking_system_queue = true;
   pthread_mutex_lock(&q->mutex);
   em_task_queue* tasks = get_tasks_for_thread(q, pthread_self());
   pthread_mutex_unlock(&q->mutex);
+  locking_system_queue = false;
 
-  if (tasks != NULL && !tasks->processing) {
-    // Found the task queue and it is not already being processed; process it.
+  if (tasks != NULL && (allow_nested || !em_task_queue_is_processing(tasks))) {
     em_task_queue_execute(tasks);
   }
+}
 
-  if (is_system_queue) {
-    executing_system_queue = false;
-  }
+void emscripten_proxy_execute_queue(em_proxying_queue* q) {
+  // An explicit request to run a queue from inside one of its own tasks does
+  // nothing.
+  execute_queue(q, false);
+}
+
+void _emscripten_proxy_execute_system_queue(void) {
+  // The system queue is run implicitly while a thread blocks or sleeps. That
+  // may happen inside a system queue task that is itself blocked, waiting for
+  // work queued after it (e.g. a proxied write to a FILE whose lock it needs),
+  // so here the system queue may be run nested.
+  execute_queue(&system_proxying_queue, true);
 }
 
 static bool do_proxy(em_proxying_queue* q, pthread_t target_thread, task t) {

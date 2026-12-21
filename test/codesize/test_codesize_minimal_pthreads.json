@@ -1,10 +1,10 @@
 {
   "a.out.js": 6710,
   "a.out.js.gz": 3314,
-  "a.out.nodebug.wasm": 18237,
-  "a.out.nodebug.wasm.gz": 8370,
-  "total": 24947,
-  "total_gz": 11684,
+  "a.out.nodebug.wasm": 18272,
+  "a.out.nodebug.wasm.gz": 8407,
+  "total": 24982,
+  "total_gz": 11721,
   "sent": [
     "a (memory)",
     "b (exit)",
@@ -38,14 +38,14 @@
     "n (__pthread_create_js)"
   ],
   "exports": [
-    "A (_emscripten_run_js_on_main_thread)",
-    "B (_emscripten_thread_free_data)",
-    "C (_emscripten_thread_exit)",
-    "D (_emscripten_check_mailbox)",
-    "E (emscripten_stack_set_limits)",
-    "F (_emscripten_stack_restore)",
-    "G (_emscripten_stack_alloc)",
-    "H (emscripten_stack_get_current)",
+    "A (_emscripten_run_js_on_main_thread_done)",
+    "B (_emscripten_run_js_on_main_thread)",
+    "C (_emscripten_thread_free_data)",
+    "D (_emscripten_thread_exit)",
+    "E (_emscripten_check_mailbox)",
+    "F (emscripten_stack_set_limits)",
+    "G (_emscripten_stack_restore)",
+    "H (_emscripten_stack_alloc)",
     "o (__wasm_call_ctors)",
     "p (add)",
     "q (main)",
@@ -57,7 +57,7 @@
     "w (_emscripten_thread_init)",
     "x (__set_thread_state)",
     "y (_emscripten_thread_crashed)",
-    "z (_emscripten_run_js_on_main_thread_done)"
+    "z (emscripten_stack_get_current)"
   ],
   "funcs": [
     "$__errno_location",
@@ -127,6 +127,7 @@
     "$init_file_lock",
     "$init_mparams",
     "$lock",
+    "$lock_queue",
     "$mailbox_pop",
     "$main",
     "$pthread_cond_signal",

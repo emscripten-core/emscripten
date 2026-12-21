@@ -24,7 +24,14 @@ _Atomic int done;
 
 void* writer_thread(void* arg) {
 #if CONTENDED
-  while (!stop) fputc('w', f);
+  while (!stop) {
+    fputc('w', f);
+    // FILE locks are not fair: without a short pause this thread re-takes the
+    // lock right after its write completes, and the main thread may starve
+    // (which is a different problem than the deadlock tested here).
+    double t = emscripten_get_now();
+    while (emscripten_get_now() - t < 0.05) {}
+  }
 #endif
   return NULL;
 }

@@ -28,11 +28,13 @@ typedef struct em_task_queue {
   _Atomic notification_state notification;
   // Protects all modifications to mutable `em_task_queue` state.
   pthread_mutex_t mutex;
-  // Recursion guard. Only accessed on the target thread, so there's no need to
-  // hold the lock when accessing it. TODO: We disallow recursive processing
-  // because that's what the old proxying API does, so it is safer to start with
-  // the same behavior. Experiment with relaxing this restriction.
-  bool processing;
+  // Stack pointer of the innermost em_task_queue_execute() currently running
+  // this queue, or 0. Only accessed on the target thread. Used to tell whether
+  // an explicit emscripten_proxy_execute_queue() call is nested inside a task
+  // of the same queue. A stack pointer is used rather than a flag so that a
+  // task that never returns normally (e.g. one that unwinds the stack to the
+  // event loop) cannot leave the queue marked as being processed forever.
+  uintptr_t processing_sp;
   // The target thread for this em_task_queue. Immutable and accessible without
   // acquiring the mutex.
   pthread_t thread;
@@ -57,6 +59,14 @@ void em_task_queue_destroy(em_task_queue* queue);
 
 // Execute tasks until an empty queue is observed. Internally locks the queue.
 void em_task_queue_execute(em_task_queue* queue);
+
+// Whether the calling thread is currently waiting to acquire the mutex of some
+// em_task_queue. Waiting for a mutex on the main thread runs queued work, so
+// this is used to avoid recursing back into queue processing from there.
+bool em_task_queue_lock_in_progress(void);
+
+// Whether the calling thread is currently running a task of this queue.
+bool em_task_queue_is_processing(em_task_queue* queue);
 
 // Receive a mailbox notification for `queue`, executing its tasks and clearing
 // `notification` if no new work arrives in the meantime.

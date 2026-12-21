@@ -93,7 +93,7 @@ pthread_t emscripten_main_runtime_thread_id() {
 }
 
 void emscripten_current_thread_process_queued_calls() {
-  emscripten_proxy_execute_queue(emscripten_proxy_get_system_queue());
+  _emscripten_proxy_execute_system_queue();
 }
 
 void emscripten_main_thread_process_queued_calls() {
