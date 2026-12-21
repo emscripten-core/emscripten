@@ -308,7 +308,7 @@ var EpollLibrary = {
     // registration's persistent listener wakes ep.node on a leaf edge - and
     // re-derive on wake, resolving the count or 0 after `timeout`.
     if (!sync) {
-      return new Promise((resolve) => {
+      return syncSettlingPromise((resolve) => {
         var count = doEpollWait(ep, ev, maxevents);
         if (count || !timeout) {
           resolve(count);

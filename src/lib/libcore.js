@@ -1505,6 +1505,27 @@ addToLibrary({
   _emscripten_get_now_is_monotonic__internal: true,
   _emscripten_get_now_is_monotonic: () => nowIsMonotonic,
 
+  // Like `new Promise(executor)` (for a Promise that is only ever resolved), but
+  // the Promise also has a whenSettledSync(f) method, which calls f with the
+  // result as soon as it is known: synchronously, in the code that resolves the
+  // Promise, rather than in a later microtask. This lets the main thread
+  // complete a call proxied to it while it is blocked, when it runs no
+  // microtasks (see _emscripten_receive_on_main_thread_js).
+  $syncSettlingPromise__internal: true,
+  $syncSettlingPromise: (executor) => {
+    var callbacks = [];
+    var settled, value;
+    var promise = new Promise((resolve) => executor((v) => {
+      if (settled) return;
+      settled = true;
+      value = v;
+      resolve(v);
+      callbacks.forEach((f) => f(v));
+    }));
+    promise.whenSettledSync = (f) => settled ? f(value) : callbacks.push(f);
+    return promise;
+  },
+
   $warnOnce: (text) => {
     warnOnce.shown ||= {};
     if (!warnOnce.shown[text]) {

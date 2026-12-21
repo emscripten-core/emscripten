@@ -1111,8 +1111,19 @@ var LibraryPThread = {
 #endif
     if (ctx) {
       // A PROXY_SYNC_ASYNC / PROXY_PROMISE function may complete synchronously
-      // with a plain value, so we cannot just do `rtn.then(..)` here.
-      Promise.resolve(rtn).then(
+      // with a plain value. Complete it right away then, rather than in a
+      // microtask, which a blocked main thread would not run until its wait is
+      // over.
+      if (typeof rtn?.then != 'function') {
+        __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, coerceRtn(rtn), true);
+        return;
+      }
+      // Likewise, complete as soon as a syncSettlingPromise is resolved.
+      if (rtn.whenSettledSync) {
+        rtn.whenSettledSync((resolvedRtn) => __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, coerceRtn(resolvedRtn), true));
+        return;
+      }
+      rtn.then(
         (resolvedRtn) => __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, coerceRtn(resolvedRtn), true),
         () => __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, 0, false));
       return;
