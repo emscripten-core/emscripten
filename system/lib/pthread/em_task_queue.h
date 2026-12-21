@@ -66,8 +66,11 @@ void em_task_queue_destroy(em_task_queue* queue);
 // owns it will process it when it next checks its mailbox.
 void em_task_queue_notify(em_task_queue* queue);
 
-// Execute tasks until an empty queue is observed. Internally locks the queue.
-void em_task_queue_execute(em_task_queue* queue);
+// Execute tasks until an empty queue is observed, or until `deadline` (in
+// emscripten_get_now() time; INFINITY for no deadline) has passed. Returns
+// whether tasks remain because the deadline passed. Internally locks the
+// queue.
+bool em_task_queue_execute(em_task_queue* queue, double deadline);
 
 // Whether the calling thread is currently waiting to acquire the mutex of some
 // em_task_queue. Waiting for a mutex on the main thread runs queued work, so

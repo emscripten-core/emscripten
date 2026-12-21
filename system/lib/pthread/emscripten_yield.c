@@ -50,8 +50,10 @@ void _emscripten_yield(double now) {
     _emscripten_check_timers(now);
 
     // Assist other threads by executing proxied operations that are effectively
-    // singlethreaded.
-    emscripten_main_thread_process_queued_calls();
+    // singlethreaded. Only do this for a short time slice, so that we get back
+    // to checking whether the wait that we are called from is over, even if
+    // other threads keep proxying work to us.
+    _emscripten_proxy_execute_system_queue_slice();
   }
 #ifdef EMSCRIPTEN_DYNAMIC_LINKING
   else {

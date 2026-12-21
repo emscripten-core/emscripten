@@ -6,6 +6,7 @@
  */
 
 #include <assert.h>
+#include <math.h>
 #include <emscripten/stack.h>
 #include <emscripten/threading.h>
 #include <stdatomic.h>
@@ -230,7 +231,8 @@ bool em_task_queue_is_processing(em_task_queue* queue) {
 // tasks always run at a stack pointer strictly below the `processing_sp` that
 // em_task_queue_execute() recorded, even if neither this function, the task,
 // nor the functions it calls need any stack space otherwise.
-__attribute__((noinline)) static void execute_tasks(em_task_queue* queue) {
+__attribute__((noinline)) static bool execute_tasks(em_task_queue* queue,
+                                                    double deadline) {
   volatile char frame[16];
   frame[0] = 0;
   lock_queue(queue);
@@ -240,18 +242,27 @@ __attribute__((noinline)) static void execute_tasks(em_task_queue* queue) {
     // parallel.
     pthread_mutex_unlock(&queue->mutex);
     t.func(t.arg);
+    // Check the deadline only after running a task, so that we always make
+    // progress, even if the deadline had already passed when we got here.
+    bool timed_out = deadline != INFINITY && emscripten_get_now() >= deadline;
     lock_queue(queue);
+    if (timed_out && !em_task_queue_is_empty(queue)) {
+      pthread_mutex_unlock(&queue->mutex);
+      return true;
+    }
   }
   pthread_mutex_unlock(&queue->mutex);
+  return false;
 }
 
-void em_task_queue_execute(em_task_queue* queue) {
+bool em_task_queue_execute(em_task_queue* queue, double deadline) {
   DBG("em_task_queue_execute");
   uintptr_t outer_sp = queue->processing_sp;
   queue->processing_sp = emscripten_stack_get_current();
-  execute_tasks(queue);
+  bool more = execute_tasks(queue, deadline);
   queue->processing_sp = outer_sp;
   DBG("done em_task_queue_execute");
+  return more;
 }
 
 void em_task_queue_cancel(em_task_queue* queue) {
@@ -276,7 +287,9 @@ void em_task_queue_cancel(em_task_queue* queue) {
 
 void em_task_queue_receive(em_task_queue* queue) {
   queue->notification = NOTIFICATION_RECEIVED;
-  em_task_queue_execute(queue);
+  // Process all tasks: those that were sent before the notification was
+  // received do not get another notification.
+  em_task_queue_execute(queue, INFINITY);
   notification_state expected = NOTIFICATION_RECEIVED;
   atomic_compare_exchange_strong(
     &queue->notification, &expected, NOTIFICATION_NONE);

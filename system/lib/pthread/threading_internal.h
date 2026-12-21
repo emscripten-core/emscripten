@@ -96,6 +96,11 @@ void _emscripten_proxying_cancel_active_ctxs(void);
 // Runs the system proxying queue of the calling thread, also when called from
 // inside one of its own tasks (see em_task_queue_execute).
 void _emscripten_proxy_execute_system_queue(void);
+// Like _emscripten_proxy_execute_system_queue, but for use while waiting for
+// something else (e.g. in a timed wait): runs tasks for at most a short time
+// slice, so that a thread that keeps proxying work cannot hold up the wait
+// indefinitely. Returns whether tasks remain.
+bool _emscripten_proxy_execute_system_queue_slice(void);
 void _emscripten_process_dlopen_queue(void);
 
 // Delivers signals sent to the calling thread with pthread_kill. Defined in

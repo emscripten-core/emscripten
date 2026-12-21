@@ -6,6 +6,7 @@
  */
 
 #include <assert.h>
+#include <math.h>
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 #include <pthread.h>
@@ -153,7 +154,8 @@ out:
 
 static _Thread_local bool locking_system_queue = false;
 
-static void execute_queue(em_proxying_queue* q, bool allow_nested) {
+// Returns whether tasks remain because `deadline` passed.
+static bool execute_queue(em_proxying_queue* q, bool allow_nested, double deadline) {
   assert(q != NULL);
   assert(pthread_self());
 
@@ -161,7 +163,7 @@ static void execute_queue(em_proxying_queue* q, bool allow_nested) {
   // waiting for a contended queue mutex on the main thread, which itself runs
   // the system queue.
   if (locking_system_queue || em_task_queue_lock_in_progress()) {
-    return;
+    return false;
   }
 
   locking_system_queue = true;
@@ -171,14 +173,15 @@ static void execute_queue(em_proxying_queue* q, bool allow_nested) {
   locking_system_queue = false;
 
   if (tasks != NULL && (allow_nested || !em_task_queue_is_processing(tasks))) {
-    em_task_queue_execute(tasks);
+    return em_task_queue_execute(tasks, deadline);
   }
+  return false;
 }
 
 void emscripten_proxy_execute_queue(em_proxying_queue* q) {
   // An explicit request to run a queue from inside one of its own tasks does
   // nothing.
-  execute_queue(q, false);
+  execute_queue(q, false, INFINITY);
 }
 
 void _emscripten_proxy_execute_system_queue(void) {
@@ -186,7 +189,17 @@ void _emscripten_proxy_execute_system_queue(void) {
   // may happen inside a system queue task that is itself blocked, waiting for
   // work queued after it (e.g. a proxied write to a FILE whose lock it needs),
   // so here the system queue may be run nested.
-  execute_queue(&system_proxying_queue, true);
+  execute_queue(&system_proxying_queue, true, INFINITY);
+}
+
+// How long a thread that waits for something else runs system queue tasks at
+// a time, before it checks again whether its wait is over.
+#define SYSTEM_QUEUE_TIME_SLICE_MS 1
+
+bool _emscripten_proxy_execute_system_queue_slice(void) {
+  return execute_queue(&system_proxying_queue,
+                       true,
+                       emscripten_get_now() + SYSTEM_QUEUE_TIME_SLICE_MS);
 }
 
 static bool do_proxy(em_proxying_queue* q, pthread_t target_thread, task t) {

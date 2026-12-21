@@ -64,25 +64,28 @@ int pthread_mutexattr_setprioceiling(pthread_mutexattr_t *attr, int prioceiling)
 }
 
 void emscripten_thread_sleep(double msecs) {
-  // We include emscripten_current_thread_process_queued_calls before and
-  // after sleeping since that is how we recieve "async" signals.
+  // We process the system queue while sleeping, since that is how we recieve
+  // "async" signals. We process it in short time slices, so that a thread that
+  // keeps proxying work to us cannot extend the sleep indefinitely.
   // We include __pthread_testcancel here because clock_nanosleep is
   // a pthread cancelation point.
-  emscripten_current_thread_process_queued_calls();
-  __pthread_testcancel();
-  if (msecs > 0) {
-    uint32_t dummyZeroAddress = 0;
-    double target = emscripten_get_now() + msecs;
-    do {
+  uint32_t dummyZeroAddress = 0;
+  double target = emscripten_get_now() + msecs;
+  for (;;) {
+    bool more = _emscripten_proxy_execute_system_queue_slice();
+    __pthread_testcancel();
+    msecs = target - emscripten_get_now();
+    if (msecs <= 0) {
+      break;
+    }
+    if (!more) {
+      // Wait until the sleep is over, or until we are notified of more work.
       emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_RUNNING,
                                                        EM_THREAD_STATUS_SLEEPING);
       emscripten_futex_wait(&dummyZeroAddress, 0, msecs);
       emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_SLEEPING,
                                                        EM_THREAD_STATUS_RUNNING);
-      emscripten_current_thread_process_queued_calls();
-      __pthread_testcancel();
-      msecs = target - emscripten_get_now();
-    } while (msecs > 0);
+    }
   }
 }
 
