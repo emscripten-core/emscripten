@@ -23,6 +23,12 @@ static void dummy(double now) {
 
 weak_alias(dummy, _emscripten_check_timers);
 
+static void dummy_void(void) {
+}
+
+// This is a no-op in programs that don't use pthread_kill.
+weak_alias(dummy_void, _emscripten_process_signal_queue);
+
 void _emscripten_yield(double now) {
   // When a secondary thread crashes, we need to be able to interrupt the main
   // thread even if it's in a blocking/looping on a mutex.  We want to avoid
@@ -52,4 +58,7 @@ void _emscripten_yield(double now) {
     _emscripten_process_dlopen_queue();
   }
 #endif
+
+  // Deliver signals sent with pthread_kill.
+  _emscripten_process_signal_queue();
 }

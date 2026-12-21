@@ -97,6 +97,10 @@ void _emscripten_proxying_cancel_active_ctxs(void);
 // inside one of its own tasks (see em_task_queue_execute).
 void _emscripten_proxy_execute_system_queue(void);
 void _emscripten_process_dlopen_queue(void);
+
+// Delivers signals sent to the calling thread with pthread_kill. Defined in
+// pthread_kill.c.
+void _emscripten_process_signal_queue(void);
 extern em_proxying_queue* _Atomic _dlopen_proxying_queue;
 
 #if !defined(__EMSCRIPTEN_PTHREADS__) || defined(NDEBUG)
