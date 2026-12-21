@@ -105,6 +105,10 @@ var LibraryPThread = {
     // Finished threads are threads that have finished running but we are not yet
     // joined.
     finishedThreads: new Set(),
+    // While non-zero, cleanupThread() defers cleaning up threads until
+    // withThreadCleanupsDeferred() completes.
+    cleanupsDeferred: 0,
+    deferredCleanups: [],
 #endif
 #if ASSERTIONS
     nextWorkerID: 1,
@@ -653,6 +657,12 @@ var LibraryPThread = {
   $cleanupThread: (pthread_ptr) => {
 #if PTHREADS_DEBUG
     dbg(`cleanupThread: ${ptrToString(pthread_ptr)}`)
+#endif
+#if MAIN_MODULE
+    if (PThread.cleanupsDeferred) {
+      PThread.deferredCleanups.push(pthread_ptr);
+      return;
+    }
 #endif
 #if ASSERTIONS
     assert(!ENVIRONMENT_IS_PTHREAD, 'cleanupThread() should only be called from the main thread');
@@ -1263,15 +1273,17 @@ var LibraryPThread = {
     // Any new threads that are created after this call will automatically be
     // in sync because we call `__emscripten_dlsync_self` in
     // invokeEntryPoint before the threads entry point is called.
-    for (const ptr of Object.keys(PThread.pthreads)) {
-      const pthread_ptr = Number(ptr);
-      if (pthread_ptr !== caller && !PThread.finishedThreads.has(pthread_ptr)) {
-        info = makePromise();
-        __emscripten_proxy_dlsync_async(pthread_ptr, info.id);
-        PThread.outstandingPromises.set(pthread_ptr, info);
-        promises.push(info.promise);
+    withThreadCleanupsDeferred(() => {
+      for (const ptr of Object.keys(PThread.pthreads)) {
+        const pthread_ptr = Number(ptr);
+        if (pthread_ptr !== caller && !PThread.finishedThreads.has(pthread_ptr)) {
+          info = makePromise();
+          __emscripten_proxy_dlsync_async(pthread_ptr, info.id);
+          PThread.outstandingPromises.set(pthread_ptr, info);
+          promises.push(info.promise);
+        }
       }
-    }
+    });
 
 #if PTHREADS_DEBUG
     dbg(`dlsyncThreadsAsync: waiting on ${promises.length} promises`);
@@ -1297,10 +1309,31 @@ var LibraryPThread = {
     if (callingThread) {
       return dlsyncThreadsAsync();
     }
-    for (const ptr of Object.keys(PThread.pthreads)) {
-      const pthread_ptr = Number(ptr);
-      if (!PThread.finishedThreads.has(pthread_ptr)) {
-        __emscripten_proxy_dlsync(pthread_ptr);
+    withThreadCleanupsDeferred(() => {
+      for (const ptr of Object.keys(PThread.pthreads)) {
+        const pthread_ptr = Number(ptr);
+        if (!PThread.finishedThreads.has(pthread_ptr)) {
+          __emscripten_proxy_dlsync(pthread_ptr);
+        }
+      }
+    });
+  },
+
+  // Runs f() while deferring the cleanup of threads that finish in the
+  // meantime. The dlsync functions above iterate over the live threads and
+  // call into native code for each of them. That code may run calls queued for
+  // the main thread (e.g. while it waits for a contended malloc lock), which
+  // may include the cleanup of a thread that is yet to be visited. Cleaning it
+  // up would free its pthread struct, which would then be proxied to.
+  $withThreadCleanupsDeferred: (f) => {
+    PThread.cleanupsDeferred++;
+    try {
+      f();
+    } finally {
+      if (!--PThread.cleanupsDeferred) {
+        var deferred = PThread.deferredCleanups;
+        PThread.deferredCleanups = [];
+        deferred.forEach(cleanupThread);
       }
     }
   },
