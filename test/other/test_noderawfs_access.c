@@ -39,12 +39,14 @@ int main() {
   check("link", X_OK, EACCES);
   check("broken", F_OK, ENOENT);
 
-  // Permissions granted to somebody else do not apply to the owner.  Root is
-  // allowed to read and write everything.
-  int denied = getuid() == 0 ? 0 : EACCES;
+  // Permissions granted to somebody else do not apply to the owner.  Skip this
+  // as root, where the result depends on the JS engine: node allows the access,
+  // but deno denies it.
   check("others_only", F_OK, 0);
-  check("others_only", R_OK, denied);
-  check("others_only", W_OK, denied);
+  if (getuid() != 0) {
+    check("others_only", R_OK, EACCES);
+    check("others_only", W_OK, EACCES);
+  }
 
   printf("done\n");
   return 0;
