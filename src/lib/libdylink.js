@@ -203,8 +203,10 @@ var LibraryDylink = {
   },
 
   $setGOTEntry__internal: true,
-  $setGOTEntry: (symName, addr) => {
-    getGOTEntry(symName).value = addr;
+  $setGOTEntry: (symName, addr, symbol) => {
+    var entry = getGOTEntry(symName);
+    entry.value = addr;
+    entry.symbol = symbol;
   },
 
   // Proxy handler used for GOT.mem and GOT.func imports.  Each of these
@@ -347,7 +349,7 @@ var LibraryDylink = {
 #if DYLINK_DEBUG == 2
         dbg(`updateGOT:  after: ${symName} : ${newValue} (${value})`);
 #endif
-        setGOTEntry(symName, newValue);
+        setGOTEntry(symName, newValue, value);
       }
 #if DYLINK_DEBUG
       else if (GOT[symName].value != value) {
@@ -442,6 +444,7 @@ var LibraryDylink = {
         } else {
           throw new Error(`bad export type for '${symName}': ${typeof value} (${value})`);
         }
+        entry.symbol = value;
       }
     }
     unresolvedSymbols.clear();
@@ -456,6 +459,7 @@ var LibraryDylink = {
     loadedLibsByName: {},
     // handle  -> dso; Used by dlsym
     loadedLibsByHandle: {},
+    moduleInfo: new WeakMap(),
     init() {
 #if ASSERTIONS
       // This function needs to run after the initial wasmImports object
@@ -778,28 +782,28 @@ var LibraryDylink = {
     dbg('loadWebAssemblyModule:', libName, handle);
 #endif
     var metadata = getDylinkMetadata(binary);
+    metadata.dependencies = [];
 
     // We need to set rpath in flags based on the current library's rpath.
     // We can't mutate flags or else if a depends on b and c and b depends on d,
     // then c will be loaded with b's rpath instead of a's.
     flags = {...flags, rpath: { parentLibPath: libName, paths: metadata.runtimePaths }};
+    function loadDependency(needed) {
+#if FILESYSTEM
+      needed = findLibraryFS(needed, flags.rpath) ?? needed;
+#endif
+      metadata.dependencies.push(needed);
+      return loadDynamicLibrary(needed, flags, localScope);
+    }
     // now load needed libraries and the module itself.
     if (flags.loadAsync) {
       return metadata.neededDynlibs
-        .reduce((chain, needed) => chain.then(() => {
-#if FILESYSTEM
-          needed = findLibraryFS(needed, flags.rpath) ?? needed;
-#endif
-          return loadDynamicLibrary(needed, flags, localScope);
-        }), Promise.resolve())
+        .reduce((chain, needed) => chain.then(() => loadDependency(needed)), Promise.resolve())
         .then(() => instantiateModule(binary, metadata, flags, libName, localScope, handle));
     }
 
     for (var needed of metadata.neededDynlibs) {
-#if FILESYSTEM
-      needed = findLibraryFS(needed, flags.rpath) ?? needed;
-#endif
-      loadDynamicLibrary(needed, flags, localScope);
+      loadDependency(needed);
     }
     return instantiateModule(binary, metadata, flags, libName, localScope, handle);
   },
@@ -828,7 +832,8 @@ var LibraryDylink = {
       // alignments are powers of 2
       var memAlign = 2 ** metadata.memoryAlign;
       // prepare memory
-      var memoryBase = metadata.memorySize ? alignMemory(getMemory(metadata.memorySize + memAlign), memAlign) : 0; // TODO: add to cleanups
+      // Even a module with no static data needs a distinct __dso_handle.
+      var memoryBase = alignMemory(getMemory(Math.max(1, metadata.memorySize) + memAlign), memAlign);
       var tableBase = metadata.tableSize ? {{{ from64Expr('wasmTable.length') }}} : 0;
       if (handle) {
         {{{ makeSetValue('handle', C_STRUCTS.dso.mem_allocated, '1', 'i8') }}};
@@ -866,6 +871,7 @@ var LibraryDylink = {
     // global Module object.  We need this fallback because Modules sometime
     // need to import their own symbols
     var moduleExports;
+    var imports = new Set();
 
     function resolveSymbol(sym) {
       var resolved = resolveGlobalSymbol(sym).sym;
@@ -913,6 +919,7 @@ var LibraryDylink = {
           // No stub needed, symbol already exists in symbol table
           var res = wasmImports[prop];
           res = unwrapAsyncifyExport(res);
+          imports.add(res);
           return res;
         }
         // Return a stub function that will resolve the symbol
@@ -921,6 +928,7 @@ var LibraryDylink = {
           var resolved;
           stubs[prop] = (...args) => {
             resolved ||= resolveSymbol(prop);
+            imports.add(unwrapAsyncifyExport(resolved));
             return resolved(...args);
           };
         }
@@ -928,7 +936,13 @@ var LibraryDylink = {
       }
     };
     var proxy = new Proxy({}, proxyHandler);
-    var GOTProxy = new Proxy(metadata.weakImports, GOTHandler);
+    var GOTProxy = new Proxy(metadata.weakImports, {
+      get(target, symbol) {
+        var entry = GOTHandler.get(target, symbol);
+        imports.add(entry);
+        return entry;
+      }
+    });
     var info = {
       'GOT.mem': GOTProxy,
       'GOT.func': GOTProxy,
@@ -958,6 +972,10 @@ var LibraryDylink = {
 #if ASYNCIFY
       moduleExports = Asyncify.instrumentWasmExports(moduleExports);
 #endif
+      var info = {imports, memoryBase, dependencies: metadata.dependencies};
+      LDSO.moduleInfo.set(moduleExports, info);
+      var dso = LDSO.loadedLibsByName[libName];
+      if (dso) dso.info = info;
       if (!flags.allowUndefined) {
         reportUndefinedSymbols();
       }
@@ -1147,7 +1165,7 @@ var LibraryDylink = {
   //
   // If a library was already loaded, it is not loaded a second time. However
   // flags.global and flags.nodelete are handled every time a load request is made.
-  // Once a library becomes 'global' or 'nodelete', it cannot be removed or unloaded.
+  // Once a library becomes 'nodelete', it cannot be unloaded.
   $loadDynamicLibrary__docs: `
     /**
      * @param {number=} handle
@@ -1250,6 +1268,7 @@ var LibraryDylink = {
       dbg(`checking preloadedWasm: ${libName}: ${preloaded ? 'found' : 'not found'}`);
 #endif
       if (preloaded) {
+        dso.refcount = Infinity;
         return flags.loadAsync ? Promise.resolve(preloaded) : preloaded;
       }
 #endif
@@ -1264,6 +1283,7 @@ var LibraryDylink = {
 
     // module for lib is loaded - update the dso & global namespace
     function moduleLoaded(exports) {
+      dso.info = LDSO.moduleInfo.get(exports);
       if (dso.global) {
         mergeLibSymbols(exports, libName);
       } else if (localScope) {
@@ -1386,6 +1406,80 @@ var LibraryDylink = {
     }
   },
 
+#if !PTHREADS
+  _dlclose_js__sig: 'vp',
+  _dlclose_js__deps: ['__cxa_finalize'],
+  _dlclose_js: (handle) => {
+    var dso = LDSO.loadedLibsByHandle[handle];
+    delete LDSO.loadedLibsByHandle[handle];
+    if ({{{ makeGetValue('handle', C_STRUCTS.dso.flags, 'i32') }}} & RTLD_NODELETE) {
+      dso.refcount = Infinity;
+    }
+    --dso.refcount;
+
+    // A library with no explicit users may still supply symbols to another
+    // library. Reconsider these libraries whenever a handle is closed.
+    var unloaded;
+    do {
+      unloaded = false;
+      for (var lib of Object.values(LDSO.loadedLibsByName)) {
+        if (lib.refcount || lib.closing || LDSO.loadedLibsByName[lib.name] !== lib) continue;
+        var info = lib.info;
+        if (!info) continue;
+
+        var symbols = new Set(Object.values(lib.exports).map(unwrapAsyncifyExport).filter(value =>
+          (typeof value == 'function' || value instanceof WebAssembly.Global) && !info.imports.has(value)));
+        var owns = (value) => value && symbols.has(unwrapAsyncifyExport(value));
+        var inUse = () => Object.values(LDSO.loadedLibsByName).some(other => {
+          if (other === lib) return false;
+          var otherInfo = other.info;
+          return otherInfo && [...otherInfo.imports].some(value => owns(value) || owns(value.symbol));
+        });
+        if (inUse()) continue;
+
+        lib.closing = true;
+        ___cxa_finalize({{{ to64('info.memoryBase') }}});
+        lib.closing = false;
+        // A destructor may have reopened the library or loaded a dependent.
+        if (lib.refcount || inUse()) continue;
+
+        delete LDSO.loadedLibsByName[lib.name];
+        var globals = Object.values(LDSO.loadedLibsByName).filter(other => other.global && other.name !== '__main__' && other.exports !== 'loading');
+        var removed = new Set();
+        for (var [name, value] of Object.entries(wasmImports)) {
+          if (!owns(value)) continue;
+          delete wasmImports[name];
+          removed.add(name);
+        }
+#if ASYNCIFY
+        for (var [name, value] of Object.entries(asyncifyStubs)) {
+          if (!owns(value)) continue;
+          asyncifyStubs[name] = undefined;
+          removed.add(name);
+        }
+#endif
+        for (var other of globals) {
+          var replacements = Object.fromEntries(Object.entries(other.exports).filter(([name]) => removed.has(name)));
+          mergeLibSymbols(replacements, other.name);
+        }
+        for (var [name, entry] of Object.entries(GOT)) {
+          if (!owns(entry.symbol)) continue;
+          delete GOT[name];
+          unresolvedSymbols.delete(name);
+          var value = resolveGlobalSymbol(name, true).sym;
+          if (value) {
+            setGOTEntry(name, typeof value == 'number' ? {{{ to64('value') }}} : exportToAddress(value), value);
+          }
+        }
+        for (var dependency of info.dependencies) {
+          --LDSO.loadedLibsByName[dependency].refcount;
+        }
+        unloaded = true;
+      }
+    } while (unloaded);
+  },
+#endif
+
   _dlsym_catchup_js: (handle, symbolIndex) => {
 #if DYLINK_DEBUG
     dbg(`_dlsym_catchup: handle=${ptrToString(handle)} symbolIndex=${symbolIndex}`);
@@ -1453,11 +1547,13 @@ var LibraryDylink = {
 #if DYLINK_DEBUG
         dbg('adding symbol to table:',  symbol);
 #endif
+#if PTHREADS
         // Other threads replay this insertion by the symbol's enumeration index
         // (`_dlsym_catchup_js`).  Using `indexOf` here is O(N),
         // so only do so when a slot was actually allocated.
         var newSymIndex = Object.keys(lib.exports).indexOf(exportName);
         {{{ makeSetValue('symbolIndex', 0, 'newSymIndex', '*') }}};
+#endif
       }
     }
 #if DYLINK_DEBUG

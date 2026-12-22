@@ -57,6 +57,8 @@ struct dlevent {
   struct dlevent *next, *prev;
   // Symbol index resulting from dlsym call. -1 means this is a dso event.
   int sym_index;
+  // Number of explicit opens, for dlopen events only.
+  unsigned refcount;
   // dso handler resulting from dlopen call.  Only valid when sym_index is -1.
   struct dso* dso;
 #ifdef DYLINK_DEBUG
@@ -123,6 +125,7 @@ void new_dlevent(struct dso* p, int sym_index) {
 
   ev->dso = p;
   ev->sym_index = sym_index;
+  ev->refcount = sym_index == -1;
   if (p) p->event = ev;
 
   // insert into linked list
@@ -192,6 +195,7 @@ static struct dso* load_library_start(const char* name, int flags) {
             p->file_data_size = size;
           } else {
             free(p->file_data);
+            p->file_data = NULL;
           }
         }
       }
@@ -503,10 +507,12 @@ static const char* find_dylib(char* buf, const char* file, size_t buflen) {
 }
 
 // Search for library name to see if it's already loaded
-static struct dso* find_existing(const char* file) {
+static struct dso* find_existing(const char* file, int flags) {
   for (struct dlevent* e = head; e; e = e->next) {
     if (e->sym_index == -1 && !strcmp(e->dso->name, file)) {
       dbg("dlopen: already opened: %p", e->dso);
+      ++e->refcount;
+      e->dso->flags |= flags & RTLD_NODELETE;
       return e->dso;
     }
   }
@@ -531,7 +537,7 @@ static struct dso* _dlopen(const char* file, int flags) {
   char buf[2*NAME_MAX+2];
   file = find_dylib(buf, file, sizeof buf);
 
-  struct dso* p = find_existing(file);
+  struct dso* p = find_existing(file, flags);
   if (p) {
     goto end;
   }
@@ -570,7 +576,7 @@ void emscripten_dlopen(const char* filename, int flags, void* user_data,
   do_write_lock();
   char buf[2*NAME_MAX+2];
   filename = find_dylib(buf, filename, sizeof buf);
-  struct dso* p = find_existing(filename);
+  struct dso* p = find_existing(filename, flags);
   if (p) {
     do_write_unlock();
     onsuccess(user_data, p);
@@ -639,14 +645,40 @@ void* __dlsym(void* restrict p, const char* restrict s, void* restrict ra) {
   int sym_index = -1;
   do_write_lock();
   res = _dlsym_js(p, s, &sym_index);
+#ifdef _REENTRANT
   if (sym_index != -1) {
     new_dlevent(p, sym_index);
-#ifdef _REENTRANT
     // Block until all other threads have loaded this module.
     _emscripten_dlsync_threads();
-#endif
   }
+#endif
   dbg("__dlsym done dso:%p res:%p", p, res);
   do_write_unlock();
   return res;
+}
+
+int __dlclose(void* handle) {
+  if (__dl_invalid_handle(handle))
+    return 1;
+  if (handle == &main_dso)
+    return 0;
+#ifndef _REENTRANT
+  struct dso* p = handle;
+  struct dlevent* e = p->event;
+  if (--e->refcount)
+    return 0;
+
+  e->prev->next = e->next;
+  if (e->next)
+    e->next->prev = e->prev;
+  else
+    tail = e->prev;
+  free(e);
+  _dlclose_js(p);
+  free(p->file_data);
+  free(p);
+#else
+  // Threaded unloading needs a close event in the loader sync history.
+#endif
+  return 0;
 }
