@@ -657,7 +657,7 @@ void* __dlsym(void* restrict p, const char* restrict s, void* restrict ra) {
   return res;
 }
 
-int __dlclose(void* handle) {
+int dlclose(void* handle) {
   if (__dl_invalid_handle(handle))
     return 1;
   if (handle == &main_dso)
