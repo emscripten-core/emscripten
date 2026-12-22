@@ -2585,11 +2585,11 @@ Module['postRun'] = () => {
     'asyncify': (['-sASYNCIFY'],),
   })
   def test_dylink_main_got_dlsym_pthread(self, args):
-    # The main module never takes the address of `main_fn`, so the first
-    # `dlsym` of it allocates a new table slot.  Other threads replay that
-    # allocation (see `_dlsym_catchup_js`), and must put the same function in
-    # the same slot: the wasm export itself, not the JS wrapper that Asyncify
-    # puts around it.
+    # The main module never takes the address of `main_fn1` or `main_fn2`, so
+    # the first `dlsym` of each allocates a new table slot.  Other threads
+    # replay those allocations (see `_dlsym_catchup_js`), and must put the same
+    # functions in the same slots: the wasm export itself, not the JS wrapper
+    # that Asyncify puts around it.
     create_file('main.c', r'''
     #include <assert.h>
     #include <dlfcn.h>
@@ -2597,23 +2597,31 @@ Module['postRun'] = () => {
     #include <stdio.h>
     #include <emscripten.h>
 
-    EMSCRIPTEN_KEEPALIVE int main_fn(void) { return 42; }
+    EMSCRIPTEN_KEEPALIVE int main_fn1(void) { return 41; }
+    EMSCRIPTEN_KEEPALIVE int main_fn2(void) { return 42; }
 
     typedef int (*fn_t)(void);
 
-    fn_t g_fn;
+    fn_t g_fn1;
+    fn_t g_fn2;
 
     void* thread_main(void* arg) {
-      fn_t f = dlsym(RTLD_DEFAULT, "main_fn");
-      assert(f == g_fn);
-      assert(f() == 42);
-      assert(g_fn() == 42);
+      // Call the pointers before calling dlsym on this thread, to verify that
+      // `_dlsym_catchup_js` already populated the worker's table.
+      assert(g_fn2() == 42);
+      assert(g_fn1() == 41);
+      fn_t f2 = dlsym(RTLD_DEFAULT, "main_fn2");
+      fn_t f1 = dlsym(RTLD_DEFAULT, "main_fn1");
+      assert(f1 == g_fn1);
+      assert(f2 == g_fn2);
       return NULL;
     }
 
     int main() {
-      g_fn = dlsym(RTLD_DEFAULT, "main_fn");
-      assert(g_fn && g_fn() == 42);
+      g_fn1 = dlsym(RTLD_DEFAULT, "main_fn1");
+      g_fn2 = dlsym(RTLD_DEFAULT, "main_fn2");
+      assert(g_fn1 && g_fn1() == 41);
+      assert(g_fn2 && g_fn2() == 42);
 
       pthread_t t;
       pthread_create(&t, NULL, thread_main, NULL);
@@ -2623,6 +2631,43 @@ Module['postRun'] = () => {
     }
     ''')
     self.do_runf('main.c', 'done\n', cflags=['-sMAIN_MODULE=2', '-pthread', '-Wno-experimental', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'] + args)
+
+  def test_dylink_main_got_abort_on_exceptions(self):
+    # With lazy main-module GOT population, `functionsInTableMap` may be
+    # initialized after `instrumentWasmTableWithAbort` wraps `wasmTable.get`.
+    # Ensure functions already in the main module's static table do not get a
+    # duplicate slot when looked up later via `dlsym` or a side module's GOT.
+    create_file('side.c', r'''
+    int addr_taken_fn(void);
+    void* side_get_fn(void) { return (void*)&addr_taken_fn; }
+    ''')
+    create_file('main.c', r'''
+    #include <assert.h>
+    #include <dlfcn.h>
+    #include <stdio.h>
+    #include <emscripten.h>
+
+    EMSCRIPTEN_KEEPALIVE int addr_taken_fn(void) { return 42; }
+
+    typedef int (*fn_t)(void);
+    typedef void* (*get_fn_t)(void);
+
+    int main() {
+      volatile fn_t direct = &addr_taken_fn;
+      assert(direct == dlsym(RTLD_DEFAULT, "addr_taken_fn"));
+
+      void* lib = dlopen("./libside.so", RTLD_NOW);
+      assert(lib);
+      get_fn_t side_get_fn = (get_fn_t)dlsym(lib, "side_get_fn");
+      assert(side_get_fn);
+      assert(side_get_fn() == (void*)direct);
+
+      printf("done\n");
+      return 0;
+    }
+    ''')
+    self.emcc('side.c', ['-sSIDE_MODULE', '-o', 'libside.so'])
+    self.do_runf('main.c', 'done\n', cflags=['-sMAIN_MODULE=2', '-sABORT_ON_WASM_EXCEPTIONS'])
 
   def test_dylink_dependencies_rpath(self):
     create_file('side1.c', r'''

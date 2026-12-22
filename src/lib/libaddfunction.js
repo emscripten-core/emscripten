@@ -220,7 +220,7 @@ addToLibrary({
         var item = getWasmTableEntry(i);
         // Ignore null values.
         if (item) {
-#if ASYNCIFY == 2
+#if ASYNCIFY == 2 || ABORT_ON_WASM_EXCEPTIONS
           item = item.orig || item;
 #endif
           functionsInTableMap.set(item, i);
@@ -235,7 +235,7 @@ addToLibrary({
       functionsInTableMap = new WeakMap();
       updateTableMap(0, {{{ from64Expr('wasmTable.length') }}});
     }
-#if ASYNCIFY == 2
+#if ASYNCIFY == 2 || ABORT_ON_WASM_EXCEPTIONS
     func = func.orig || func;
 #endif
     return functionsInTableMap.get(func) || 0;
@@ -264,7 +264,7 @@ addToLibrary({
 #if ASSERTIONS
     assert(typeof func !== 'undefined');
 #endif // ASSERTIONS
-#if ASYNCIFY == 2
+#if ASYNCIFY == 2 || ABORT_ON_WASM_EXCEPTIONS
     func = func.orig || func;
 #endif
     // Check if the function is already in the table, to ensure each function
@@ -312,7 +312,7 @@ addToLibrary({
   },
 
   $removeFunction: (index) => {
-#if ASYNCIFY == 2
+#if ASYNCIFY == 2 || ABORT_ON_WASM_EXCEPTIONS
     var func = getWasmTableEntry(index);
     functionsInTableMap.delete(func?.orig || func);
 #else

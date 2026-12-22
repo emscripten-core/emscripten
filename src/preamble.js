@@ -332,7 +332,7 @@ function createExportWrapper(name, func, nargs) {
 var abortWrapperDepth = 0;
 
 function makeAbortWrapper(original) {
-  return (...args) => {
+  var wrapper = (...args) => {
     // Don't allow this function to be called if we're aborted!
     if (ABORT) {
       throw new Error('program has already aborted!');
@@ -358,7 +358,9 @@ function makeAbortWrapper(original) {
     finally {
       abortWrapperDepth--;
     }
-  }
+  };
+  wrapper.orig = original;
+  return wrapper;
 }
 
 // Instrument all the exported functions to:
@@ -386,6 +388,7 @@ function instrumentWasmTableWithAbort() {
   var wrapperCache = new Map();
   wasmTable.get = (i) => {
     var func = realGet.call(wasmTable, {{{ toIndexType('i') }}});
+    if (!func) return null;
     var wrapper = wrapperCache.get(func);
     if (!wrapper) {
       wrapper = makeAbortWrapper(func);
