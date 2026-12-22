@@ -19,7 +19,7 @@ var LibraryFetch = {
   $fetchCacheData: fetchCacheData,
 #endif
   $fetchXHR: fetchXHR,
-#if FETCH_STREAMING
+#if FETCH_STREAMING || ENVIRONMENT_MAY_BE_NODE
   $FetchXHR: FetchXHR,
 #endif
 
@@ -30,7 +30,7 @@ var LibraryFetch = {
     '$writeI53ToI64',
     '$stringToUTF8',
     '$stringToNewUTF8',
-#if FETCH_STREAMING
+#if FETCH_STREAMING || ENVIRONMENT_MAY_BE_NODE
     '$FetchXHR',
 #endif
   ],

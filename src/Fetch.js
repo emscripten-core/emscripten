@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#if FETCH_STREAMING
+#if FETCH_STREAMING || ENVIRONMENT_MAY_BE_NODE
 /**
  * A class that mimics the XMLHttpRequest API using the modern Fetch API.
  * This implementation is specifically tailored to only handle 'arraybuffer'
@@ -14,10 +14,15 @@ class FetchXHR {
   // --- Public XHR Properties ---
 
   // Event Handlers
+  /** @type {?Function} */
   onload = null;
+  /** @type {?Function} */
   onerror = null;
+  /** @type {?Function} */
   onprogress = null;
+  /** @type {?Function} */
   onreadystatechange = null;
+  /** @type {?Function} */
   ontimeout = null;
 
   // Request Configuration
@@ -27,6 +32,7 @@ class FetchXHR {
 
   // Response / State Properties
   readyState = 0; // 0: UNSENT
+  /** @type {*} */
   response = null;
   responseURL = '';
   status = 0;
@@ -35,11 +41,14 @@ class FetchXHR {
   // --- Internal Properties ---
   _method = '';
   _url = '';
+  url_ = '';
   _headers = new Headers();
   /** @type {?string} */
   _authorization = null;
+  /** @type {AbortController} */
   _abortController = null;
   _aborted = false;
+  /** @type {Headers} */
   _responseHeaders = null;
 
   // When enabled the the data will be streamed using progress events. If the full result is needed
@@ -217,7 +226,7 @@ class FetchXHR {
         // Combine chunks into a single Uint8Array.
         const allChunks = new Uint8Array(receivedLength);
         let position = 0;
-        for (const chunk of chunks) {
+        for (const chunk of /** @type {!Array} */ (chunks)) {
           allChunks.set(chunk, position);
           position += chunk.length;
         }
@@ -521,17 +530,27 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
   var userNameStr = userName ? UTF8ToString(userName) : undefined;
   var passwordStr = password ? UTF8ToString(password) : undefined;
 
-#if FETCH_STREAMING == 1
-  if (fetchAttrStreamData) {
-    var xhr = new FetchXHR();
-  } else {
-    var xhr = new XMLHttpRequest();
-  }
-#elif FETCH_STREAMING == 2
-  // This setting uses FetchXHR for all requests.
+#if FETCH_STREAMING == 2 || (ENVIRONMENT_MAY_BE_NODE && !ENVIRONMENT_MAY_BE_WEB && !ENVIRONMENT_MAY_BE_WEBVIEW && !ENVIRONMENT_MAY_BE_WORKER)
+  // Node has no XMLHttpRequest, so a build for Node alone uses FetchXHR for all
+  // requests, as does FETCH_STREAMING=2, which is used only in testing.
   var xhr = new FetchXHR();
 #else
-  var xhr = new XMLHttpRequest();
+#if FETCH_STREAMING || ENVIRONMENT_MAY_BE_NODE
+  // Hosts without XMLHttpRequest, such as Node, use FetchXHR for all requests.
+#if FETCH_STREAMING
+  if (fetchAttrStreamData || typeof XMLHttpRequest == 'undefined') {
+#else
+  if (typeof XMLHttpRequest == 'undefined') {
+#endif
+    var xhr = new FetchXHR();
+  } else
+#endif
+  {
+#if ASSERTIONS && !FETCH_STREAMING
+    assert(!fetchAttrStreamData, 'streaming is only supported when FETCH_STREAMING is enabled');
+#endif
+    var xhr = new XMLHttpRequest();
+  }
 #endif
   var id = Fetch.xhrs.allocate(xhr);
 #if FETCH_DEBUG
@@ -558,9 +577,6 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
   }
   if (!fetchAttrSynchronous) xhr.timeout = timeoutMsecs; // XHR timeout field is only accessible in async XHRs, and must be set after .open() but before .send().
   xhr.url_ = url_; // Save the url for debugging purposes (and for comparing to the responseURL that server side advertised)
-#if ASSERTIONS && !FETCH_STREAMING
-  assert(!fetchAttrStreamData, 'streaming is only supported when FETCH_STREAMING is enabled');
-#endif
   xhr.responseType = 'arraybuffer';
 
   if (overriddenMimeType) {

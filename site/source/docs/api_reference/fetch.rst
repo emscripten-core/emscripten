@@ -17,9 +17,9 @@ network requests can be run either synchronously or asynchronously as desired.
 
 .. note::
 
-  Environments that do not have ``XMLHttpRequest``, such as Node.js, also need
-  ``-sFETCH_STREAMING=2``, which makes all requests with the JavaScript
-  ``fetch()`` function. Synchronous fetches are not supported in this mode.
+  In environments that do not have ``XMLHttpRequest``, such as Node.js,
+  requests are made with the JavaScript ``fetch()`` function instead.
+  Synchronous fetches are not supported there.
 
 Introduction
 ============

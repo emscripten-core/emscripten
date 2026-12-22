@@ -14554,7 +14554,7 @@ int main() {
 ''')
     self.do_runf('src.c', 'ok', cflags=['-sFETCH', '-sEXPORTED_RUNTIME_METHODS=Fetch'])
 
-  # Node has no XMLHttpRequest, so the fetch backend is used for all requests.
+  # Node has no XMLHttpRequest, so these run on the fetch backend.
   @requires_node
   @parameterized({
     'to_memory': ('test_fetch_to_memory_async.c', 'Finished downloading 12000 bytes'),
@@ -14563,6 +14563,7 @@ int main() {
     'headers_head': ('test_fetch_headers_received.c', 'Got response header: content-length: 12000', [], ['HEAD']),
     'request_headers': ('test_fetch_response_headers.cpp', 'Header value: 1, 2', ['-DSKIP_SYNC_FETCH_TESTS']),
     'stream': ('test_fetch_stream_async.c', '100.00% complete'),
+    'stream_setting': ('test_fetch_stream_async.c', '100.00% complete', ['-sFETCH_STREAMING']),
     'abort': ('test_fetch_xhr_abort.cpp', 'aborted with emscripten_fetch_close()', ['-sEXIT_RUNTIME']),
     # Synchronous fetches are not supported by this backend.
     'sync': ('test_fetch_to_memory_sync.c', 'failed, HTTP failure status code: 0.', ['-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME']),
@@ -14571,7 +14572,15 @@ int main() {
     create_file('myfile.dat', 'hello world\n' * 1000)
     copy_asset('gears.png')
     with run_test_server() as url:
-      self.do_runf(f'fetch/{filename}', expected, cflags=['-sFETCH', '-sFETCH_STREAMING=2', f'-DSERVER="{url}"'] + (cflags or []), args=args)
+      self.do_runf(f'fetch/{filename}', expected, cflags=['-sFETCH', f'-DSERVER="{url}"'] + (cflags or []), args=args)
+
+  # A build for Node alone has no use for XMLHttpRequest.
+  @requires_node
+  def test_fetch_node_only(self):
+    create_file('myfile.dat', 'hello world\n' * 1000)
+    with run_test_server() as url:
+      self.do_runf('fetch/test_fetch_stream_async.c', '100.00% complete', cflags=['-sFETCH', '-sENVIRONMENT=node', f'-DSERVER="{url}"'])
+    self.assertNotContained('new XMLHttpRequest', read_file('test_fetch_stream_async.js'))
 
   # fetch() gives a null body for these responses under Node.
   @requires_node
@@ -14585,7 +14594,7 @@ int main() {
     create_file('myfile.dat', 'hello world\n' * 1000)
     with run_test_server() as server:
       url = server + path
-      self.do_runf('fetch/test_fetch_to_memory_async.c', expected.format(url=url), cflags=['-sFETCH', '-sFETCH_STREAMING=2'], args=[method, url])
+      self.do_runf('fetch/test_fetch_to_memory_async.c', expected.format(url=url), cflags=['-sFETCH'], args=[method, url])
 
   # Test that using llvm-nm works when response files are in use, and inputs are linked using relative paths.
   # llvm-nm has a quirk that it does not remove escape chars when printing out filenames.
