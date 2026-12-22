@@ -40,13 +40,12 @@ def generate_minimal_runtime_load_statement(target_basename):
   files_to_load = [f"script('{settings.TARGET_JS_NAME}')"]
 
   # Download .wasm file
-  if not settings.WASM2JS or not download_wasm:
+  if not settings.WASM2JS and download_wasm:
     if settings.MODULARIZE:
-      modularize_imports += [f'wasm: r[{len(files_to_load)}]']
+      modularize_imports += ['wasm: r[1]']
     else:
-      then_statements += [f"{settings.EXPORT_NAME}.wasm = r[{len(files_to_load)}];"]
-    if download_wasm:
-      files_to_load += [download_wasm]
+      then_statements += [f"{settings.EXPORT_NAME}.wasm = r[1];"]
+    files_to_load += [download_wasm]
 
   # Download wasm_worker file
   if settings.WASM_WORKERS and settings.MODULARIZE:

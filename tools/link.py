@@ -35,7 +35,6 @@ from .cmdline import OFormat, options
 from .minimal_runtime_shell import generate_minimal_runtime_html
 from .settings import default_setting, settings, user_settings
 from .settings_metadata import (
-  DEPRECATED_SETTINGS,
   EXPERIMENTAL_SETTINGS,
   INCOMPATIBLE_SETTINGS,
   JS_ONLY_SETTINGS,
@@ -603,17 +602,6 @@ def add_system_js_lib(lib):
 
 
 def check_settings():
-  for s, reason in DEPRECATED_SETTINGS.items():
-    if s in user_settings:
-      if f'{s}={user_settings[s]}' in DEPRECATED_SETTINGS:
-        # Specific setting value has its own deprecation entry
-        continue
-      diagnostics.warning('deprecated', f'{s} is deprecated ({reason}). Please open a bug if you have a continuing need for this setting')
-    elif '=' in s:
-      setting, val = s.split('=', 1)
-      if user_settings.get(setting) == val:
-        diagnostics.warning('deprecated', f'{s} is deprecated ({reason}). Please open a bug if you have a continuing need for this setting')
-
   for name, msg in EXPERIMENTAL_SETTINGS.items():
     if getattr(settings, name):
       diagnostics.warning('experimental', msg)
@@ -1024,12 +1012,22 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
   if settings.MINIMAL_RUNTIME and options.preload_files:
     exit_with_error('MINIMAL_RUNTIME is not compatible with --preload-file')
 
+  if settings.WASM == 2:
+    exit_with_error('WASM=2 is no longer supported')
+  if settings.WASM not in {0, 1}:
+    exit_with_error('WASM must be 0 or 1')
+
+  if not settings.WASM:
+    # When the user requests non-wasm output, we enable wasm2js: we still
+    # compile to wasm normally, then compile the final output to JS.
+    settings.WASM2JS = 1
+
   if options.oformat in {OFormat.WASM, OFormat.BARE}:
     if options.emit_tsd:
       exit_with_error('Wasm only output is not compatible with --emit-tsd')
     # If the user asks directly for a wasm file then this *is* the target
     wasm_target = target
-  elif settings.SINGLE_FILE or settings.WASM == 0:
+  elif settings.SINGLE_FILE or settings.WASM2JS:
     # In SINGLE_FILE or WASM2JS mode the wasm file is not part of the output at
     # all so we generate it the temp directory.
     wasm_target = in_temp(utils.replace_suffix(target, '.wasm'))
@@ -1039,18 +1037,6 @@ def phase_linker_setup(linker_args):  # ruff: ignore[complex-structure, too-many
 
   if settings.SAFE_HEAP not in {0, 1, 2}:
     exit_with_error('SAFE_HEAP must be 0, 1 or 2')
-
-  if settings.WASM == 2:
-    exit_with_error('WASM=2 is no longer supported')
-  if settings.WASM not in {0, 1}:
-    exit_with_error('WASM must be 0 or 1')
-
-  if not settings.WASM:
-    # When the user requests non-wasm output, we enable wasm2js. that is,
-    # we still compile to wasm normally, but we compile the final output
-    # to js.
-    settings.WASM = 1
-    settings.WASM2JS = 1
 
   if settings.WASM2JS:
     # Wasm bigint doesn't make sense with wasm2js, since it controls how the
@@ -2398,19 +2384,17 @@ def phase_binaryen(target, wasm_target):
 
     shared.get_temp_files().note(final_js)
     save_intermediate('wasm2js')
+    return
 
   # emit the final symbols, either in the binary or in a symbol map.
   # this will also remove debug info if we only kept it around in the intermediate invocations.
-  # note that if we aren't emitting a binary (like in wasm2js) then we don't
-  # have anything to do here.
   if options.emit_symbol_map:
     intermediate_debug_info -= 1
-    if not settings.WASM2JS:
-      building.write_symbol_map(wasm_target, symbols_file)
-      if not intermediate_debug_info:
-        building.strip_sections(wasm_target, wasm_target, ['name'])
+    building.write_symbol_map(wasm_target, symbols_file)
+    if not intermediate_debug_info:
+      building.strip_sections(wasm_target, wasm_target, ['name'])
 
-  if settings.GENERATE_DWARF and settings.SEPARATE_DWARF and not settings.WASM2JS:
+  if settings.GENERATE_DWARF and settings.SEPARATE_DWARF:
     # if the dwarf filename wasn't provided, use the default target + a suffix
     wasm_file_with_dwarf = settings.SEPARATE_DWARF
     if wasm_file_with_dwarf is True:
@@ -2425,11 +2409,11 @@ def phase_binaryen(target, wasm_target):
     intermediate_debug_info -= 1
   assert intermediate_debug_info == 0
   # strip debug info if it was not already stripped by the last command
-  if not debug_function_names and building.binaryen_kept_debug_info and not settings.WASM2JS:
+  if not debug_function_names and building.binaryen_kept_debug_info:
     building.strip_sections(wasm_target, wasm_target, ['name'])
 
   # replace placeholder strings with correct subresource locations
-  if final_js and settings.SINGLE_FILE and not settings.WASM2JS:
+  if final_js and settings.SINGLE_FILE:
     js = read_file(final_js)
 
     if settings.SINGLE_FILE_BINARY_ENCODE:
@@ -2506,12 +2490,12 @@ def generate_traditional_runtime_html(target, js_target, wasm_target):
     delete_file(js_target)
   else:
     script.src = os.path.basename(js_target)
-    if not settings.WASM_ASYNC_COMPILATION:
+    if not settings.WASM_ASYNC_COMPILATION and not settings.WASM2JS:
       # We need to load the wasm file before anything else, since it
       # has be synchronously ready.
       script.un_src()
       script.inline = f'''
-          fetch({get_subresource_location(wasm_target)}).then((result) => result.arrayBuffer())
+          fetch("{os.path.basename(wasm_target)}").then((result) => result.arrayBuffer())
                      .then((buf) => {{
                              Module.wasmBinary = buf;
                              {script.inline};
@@ -2973,16 +2957,6 @@ def binary_encode(filename):
   out[i] = quote_char # Emit string end quote
   i += 1
   return out[0:i].decode('utf-8') # Crop output buffer to the actual used size
-
-
-# Returns the subresource location for run-time access
-def get_subresource_location(path):
-  if settings.SINGLE_FILE:
-    if settings.SINGLE_FILE_BINARY_ENCODE:
-      return binary_encode(path)
-    return f'"data:application/octet-stream;base64,{base64_encode(path)}"'
-  else:
-    return f'"{os.path.basename(path)}"'
 
 
 @ToolchainProfiler.profile()

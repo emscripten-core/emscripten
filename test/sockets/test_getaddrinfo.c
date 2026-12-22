@@ -69,6 +69,24 @@ int main() {
   // despite documenting EAI_NONAME as the right result for that case
   // assert(err == EAI_NONAME);
 
+  // empty and over-long hostnames
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  err = getaddrinfo("", NULL, &hints, &servinfo);
+  assert(err == EAI_NONAME);
+  err = getaddrinfo("", "80", &hints, &servinfo);
+  assert(err == EAI_NONAME);
+  char long_host[256] = {[0 ... 254] = 'a'};
+  err = getaddrinfo(long_host, "80", &hints, &servinfo);
+  assert(err == EAI_NONAME);
+  // A two-byte é makes this 254 characters but still 255 bytes.
+  memcpy(long_host, "\xc3\xa9", 2);
+  assert(getaddrinfo(long_host, "80", &hints, &servinfo) == EAI_NONAME);
+  long_host[254] = 0;
+  assert(getaddrinfo(long_host, "80", &hints, &servinfo) == 0);
+  freeaddrinfo(servinfo);
+
   // invalid socket type
   memset(&hints, 0, sizeof(hints));
   hints.ai_family = AF_INET;

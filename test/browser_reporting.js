@@ -103,12 +103,7 @@ if (hasModule) {
       if (Module['REPORT_EXIT'] !== false) {
         maybeReportResultToServer(`exit:${status}`);
       }
-    }
-    // Force these handlers to be proxied back to the main thread.
-    // Without this tagging the handler will run each thread, which means
-    // each thread uses its own copy of `maybeReportResultToServer` which
-    // breaks the checking for duplicate reporting.
-    Module['onExit'].proxy = true;
+    };
   }
 
   if (!Module['onAbort']) {
@@ -116,6 +111,10 @@ if (hasModule) {
       if (globalThis.disableErrorReporting) return;
       maybeReportResultToServer(`abort:${reason}`);
     };
+    // Force this handler to be proxied back to the main thread.
+    // Without this tagging the handler will run on each thread, which means
+    // each thread uses its own copy of `maybeReportResultToServer` which
+    // breaks the checking for duplicate reporting.
     Module['onAbort'].proxy = true;
   }
 

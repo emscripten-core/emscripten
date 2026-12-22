@@ -78,10 +78,14 @@ commands:
       - run:
           name: emsdk_env.sh
           command: |
+            # construct_env emits a literal `export PATH="..."` (without `$PATH`).
+            # Guard with EMSDK so nested bash scripts inherit PATH changes.
+            echo 'if [ -z "${EMSDK:-}" ]; then' >> $BASH_ENV
             EMSDK_BASH=1 ~/emsdk/emsdk construct_env >> $BASH_ENV
             # In order make our external version of emscripten use the emsdk
             # config we need to explicitly set EM_CONFIG here.
             echo "export EM_CONFIG=~/emsdk/.emscripten" >> $BASH_ENV
+            echo 'fi' >> $BASH_ENV
   bootstrap:
     description: "bootstrap"
     steps:
@@ -187,11 +191,11 @@ commands:
             # Write the version of clang into a file for use in the ccache key
             ./upstream/bin/clang --version > clang_version.txt
             echo "clang version:"
-            cat ~/emsdk/clang_version.txt
+            cat clang_version.txt
             # Remove the emsdk version of emscripten to save space in the
             # persistent workspace and to avoid any confusion with the version
             # we are trying to test.
-            rm -Rf emscripten
+            rm -Rf emscripten upstream/emscripten
             echo "import os" >> .emscripten
             # We use an out-of-tree cache directory so it can be part of the
             # persisted workspace (see below).
@@ -394,6 +398,7 @@ commands:
           environment:
             EMTEST_DETECT_TEMPFILE_LEAKS: "0"
             EMTEST_HEADLESS: "1"
+            EMTEST_SWIFTSHADER: "1"
             EMTEST_CORES: "2"
           command: |
             # There are tests in the browser test suite that using libraries
@@ -478,6 +483,7 @@ commands:
             EMTEST_LACKS_SOUND_HARDWARE: "1"
             EMTEST_DETECT_TEMPFILE_LEAKS: "0"
             EMTEST_HEADLESS: "1"
+            EMTEST_SWIFTSHADER: "1"
             EMTEST_CORES: "2"
           command: |
             test/runner sockets_node sockets_browser
@@ -489,7 +495,7 @@ jobs:
     steps:
       - checkout
       - pip-install
-      - run: tools/maint/update_settings_docs.py --check
+      - run: tools/maint/gen_settings.py --check
       - run: make -C site text
       - run: tools/maint/check_emcc_help_text.py
       - run: make -C site html
@@ -824,12 +830,23 @@ jobs:
             core_2gb.test_fs_js_api_wasmfs
             wasm64.test_safe_stack
             wasm64.test_promise_await*
+            wasm64.test_async_return_types*
+            wasm64.test_getaddrinfo_reused_memory
+            wasm64.test_promise_negative_result
             wasm64.test_pthread_join_and_asyncify
             wasm64l.test_hello_world
             wasm64l.test_bigswitch
             wasm64l.test_module_wasm_memory
             wasm64l.test_longjmp2_emscripten
             wasm64l.test_embind_val_basics_legacy"
+      - upload-test-results
+      # sockets_node64 is a non-parallel suite, so it cannot share the run
+      # above.
+      - run-tests:
+          title: "sockets_node64"
+          test_targets: "
+            sockets_node64.test_noderawsockets_dns_async_proxy_to_pthread
+            sockets_node64.test_noderawsockets_dns_blocking_asyncify"
       - upload-test-results
   test-bun:
     executor: ubuntu-lts

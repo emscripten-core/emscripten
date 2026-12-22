@@ -51,7 +51,7 @@ from tools import (
 from tools.cmdline import CLANG_FLAGS_WITH_ARGS, options
 from tools.response_file import substitute_response_files
 from tools.settings import default_setting, settings, user_settings
-from tools.settings_metadata import COMPILE_TIME_SETTINGS
+from tools.settings_metadata import COMPILE_TIME_SETTINGS, DEPRECATED_SETTINGS
 from tools.shared import DEBUG, DYLIB_EXTENSIONS, in_temp
 from tools.toolchain_profiler import ToolchainProfiler
 from tools.utils import exit_with_error, get_file_suffix, read_file, unsuffixed_basename
@@ -326,10 +326,7 @@ def main(args):
   # Handle some global flags
 
   # read response files very early on
-  try:
-    args = substitute_response_files(args)
-  except OSError as e:
-    exit_with_error(e)
+  args = substitute_response_files(args)
 
   if '--help' in args:
     # Documentation for emcc and its options must be updated in:
@@ -366,6 +363,8 @@ emcc: supported targets: llvm bitcode, WebAssembly, NOT elf
 
   if handle_early_exit_flags(args, newargs):
     return 0
+
+  check_deprecated_settings()
 
   if options.reproduce:
     create_reproduce_file(options.reproduce, args)
@@ -441,6 +440,20 @@ def separate_linker_flags(newargs):
         compiler_args.append(get_next_arg())
 
   return compiler_args, linker_args
+
+
+def check_deprecated_settings():
+  """Emit warnings for any deprecated settings passed on the command line."""
+  for s, reason in DEPRECATED_SETTINGS.items():
+    if s in user_settings:
+      if f'{s}={user_settings[s]}' in DEPRECATED_SETTINGS:
+        # Specific setting value has its own deprecation entry
+        continue
+      diagnostics.warning('deprecated', f'{s} is deprecated ({reason}). Please open a bug if you have a continuing need for this setting')
+    elif '=' in s:
+      setting, val = s.split('=', 1)
+      if user_settings.get(setting) == val:
+        diagnostics.warning('deprecated', f'{s} is deprecated ({reason}). Please open a bug if you have a continuing need for this setting')
 
 
 @ToolchainProfiler.profile_block('setup')

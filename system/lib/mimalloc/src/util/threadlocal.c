@@ -52,15 +52,15 @@ static const mi_thread_locals_t mi_thread_locals_empty = mi_init_struct_zero;
 // Use pthreads
 #define mi_define_thread_local(tp,name,initval,tag) \
   static pthread_key_t __##name##_key = MI_PTHREAD_KEY_INVALID; \
-  static inline tp   name##_peek(void)    { return (tp)mi_tls_auth(mi_pthread_key_get(__##name##_key),tag); } \
+  static inline tp   name##_peek(void)    { return (tp)mi_tls_auth(mi_ptr_signed_from_ptr(void,mi_pthread_key_get(__##name##_key)),tag); } \
   static inline tp   name##_get(void)     { tp result = name##_peek(); return (result!=NULL ? result : initval); } \
-  static inline bool name##_set(tp val)   { return mi_pthread_key_set(&__##name##_key,mi_tls_sign(val,tag)); } \
+  static inline bool name##_set(tp val)   { return mi_pthread_key_set(&__##name##_key,mi_ptr_signed_as_ptr(void,mi_tls_sign(val,tag))); } \
   static inline void name##_delete(void)  { mi_pthread_key_delete(&__##name##_key); }
 
 #else
 // Direct thread locals
 #define mi_define_thread_local(tp,name,initval,tag) \
-  static mi_decl_thread void* __##name = NULL; \
+  static mi_decl_thread mi_ptr_signed(void) __##name = mi_ptr_signed_null(void); \
   static inline tp   name##_peek(void)    { return (tp)mi_tls_auth(__##name,tag); } \
   static inline tp   name##_get(void)     { tp result = name##_peek(); return (result!=NULL ? result : initval); } \
   static inline bool name##_set(tp val)   { __##name = mi_tls_sign(val,tag); return true; } \
@@ -286,6 +286,11 @@ static bool mi_thread_local_create_expand(void) {
   mi_bitmap_t* newslots = (mi_bitmap_t*)_mi_meta_zalloc_aligned(_mi_subproc_main(), newsize, MI_BCHUNK_SIZE, &memid); // always allocate thread locals in the main subprocess
   mi_assert_internal(mi_is_aligned(newslots,MI_BCHUNK_SIZE));
   if (newslots==NULL) { return false; }
+  if (slots != mi_thread_locals_free()) {
+    // already expanded by a re-entrant call (from a user callback during the allocation)
+    _mi_meta_free(_mi_subproc_main(), newslots, memid);
+    return true;
+  }
   if (slots!=NULL) {
     // copy over the previous bitmap
     const size_t oldsize = mi_bitmap_size(oldcount,NULL);

@@ -15,9 +15,9 @@ is a general purpose allocator with excellent [performance](#performance) charac
 Initially developed by Daan Leijen for the runtime systems of the
 [Koka](https://koka-lang.github.io) and [Lean](https://github.com/leanprover/lean) languages.
 
-Latest release   : `v3.7.1`  (2026-11-24) recommended -- now with [MTE](#memory-tagging-mte) support.\
-Latest v2 release: `v2.5.4`  (2026-11-24) stable, legacy.\
-Latest v1 release: `v1.15.4` (2026-11-24) legacy.
+Latest release   : `v3.7.2`  (2026-11-30) recommended -- now with [MTE](#memory-tagging-mte) support.\
+Latest v2 release: `v2.5.5`  (2026-11-30) stable, legacy.\
+Latest v1 release: `v1.15.5` (2026-11-30) legacy.
 
 mimalloc is a drop-in replacement for `malloc` and can be used in other programs
 without code changes, for example, on dynamically linked ELF-based systems (Linux, BSD, etc.) you can use it as:
@@ -62,7 +62,7 @@ Notable aspects of the design include:
   A heap can be destroyed at once instead of deallocating each object separately.
   New: v3 has true first-class heaps where one can allocate in a heap from any thread.
 - __bounded__: it does not suffer from _blowup_ \[1\], has bounded worst-case allocation
-  times (_wcat_) (upto OS primitives), bounded space overhead (~0.2% meta-data, with low
+  times (_wcat_) (up to OS primitives), bounded space overhead (~0.2% meta-data, with low
   internal fragmentation), and has no internal points of contention using only atomic operations.
 - __fast__: In our benchmarks (see [below](#performance)),
   _mimalloc_ outperforms other leading allocators (_jemalloc_, _tcmalloc_, _Hoard_, etc),
@@ -90,7 +90,24 @@ New development is mostly on v3, while v1 and v2 are maintained with security an
 
 ### Releases
 
-* 2026-11-24, `v3.7.1`, `v2.5.4`, `v1.15.4`: (v3) fix THP usage regression (#1502), initialize arena bitmaps lazily,
+* 2026-11-30, `v3.7.2`, `v2.5.5`, `v1.15.5`:
+  (v3) Initial [Swift](contrib/swift) support (#1527, by @vsarunas) (following the [Rust](contrib/rust) package),
+  allow lock reentrancy to prevent deadlock through user callbacks (#1525 by @yunuservices), make heap visitors
+  robust against concurrent frees and allocations, improved emscripten allocation, faster aligned allocation (#1527),
+  improve `MADV_FREE_REUSE` use on macOS (one less syscall now), redirect `malloc_type_*` api on macOS,
+  upstream [vcpkg](contrib/vckpg) support (thank you miyan (@miyanyan), @SunBlack, and Kai Pastor (@dg0yt)!),
+  fix cross-compile for big-endian, detect large page size on FreeBSD (#531 by @devnexen),
+  new `MI_OVERRIDE_CXX` option to avoid overriding new/delete (#583), add libFuzzer test harness with `MI_DEBUG_FUZZ`
+  (#931 by @nathaniel-brough), add `MI_PROCESS_INIT_HOOK` (#1508).
+  Fix releasing of cached theap on thread exit (#1518 by YT (@magurotuna)), fix use-after-free of a deleted default theap
+  at thread exit (also by YT (@magurotuna)), use on-demand detached theap for allocations after `mi_thread_done` is called,
+  prevent race on heap stat merging (#1524 by @yunuservices).
+  (v1,v2,v3): Add `MI_ENV_PREFIX` build option to change the environment prefix for multiple
+  instances of mimalloc in one process (#1520), avoid firmware read on Windows (#1522), make internal header `-Wundef` clean (#1506),
+  rename `mi_free_size` to `mi_free_sized` to stay consistent with C++23.
+  Use new `mi_rezalloc_*` api where each function takes an `oldsize` (or `oldcount`) parameter so all are well-defined.
+  (and still maintains binary compatibility by naming the entry points with a `_sized` suffix) (#1503).
+* 2026-11-24, `v3.7.1`, `v2.5.4`, `v1.15.4`: (v3) Fix THP usage regression (#1502), initialize arena bitmaps lazily,
   make configuration defines consistent (#1506), detect big-endian platforms, more CPython integration fixes (python/cpython#158718),
   fix legacy pprof output with lower case hexadecimal output (#1509), improved purge delay,
   remove dependency on msvcp140.dll in Rust (#1511), better detect elevated processes on Linux (with AT_SECURE),
@@ -245,7 +262,8 @@ Finally, you can build a _secure_ version that uses guard pages, encrypted free 
 ```
 
 This will name the shared library as `libmimalloc-secure.so`.
-Use `ccmake ../..` or `cmake ../.. -LH` to see all the available build options.
+Use `ccmake ../..` or `cmake ../.. -LH` to see all the available build options
+(see also the [build options](https://microsoft.github.io/mimalloc/group__build__options.html) documentation).
 
 The examples use the default compiler. If you like to use another, use:
 
@@ -253,7 +271,7 @@ The examples use the default compiler. If you like to use another, use:
 > CC=clang CXX=clang++ cmake ../..
 ```
 
-## Cmake with Visual Studio
+## CMake with Visual Studio
 
 You can also use cmake on Windows. Open a Visual Studio 2022 development prompt
 and invoke `cmake` with the right [generator](https://cmake.org/cmake/help/latest/generator/Visual%20Studio%2017%202022.html)
@@ -307,8 +325,21 @@ the shared- or static library, and using the `mi_malloc` API exclusively for all
 > gcc -o myprogram -lmimalloc myfile.c
 ```
 
+Or, if you like a single source build, just include `src/static.c` in the build:
+```
+> gcc -O2 -Imimalloc/include -o myprogram mimalloc/src/static.c myfile.c
+```
+
 mimalloc uses only safe OS calls (`mmap` and `VirtualAlloc`) and can co-exist
 with other allocators linked to the same program.
+
+The model of using the `mi_` prefixed API is not always possible
+though in existing programs that already use the standard malloc interface,
+and another option is to [override](#overriding-standard-malloc) the standard malloc interface completely and redirect all calls to the _mimalloc_ library instead.
+
+
+## CMake
+
 If you use `cmake`, you can simply use:
 ```
 find_package(mimalloc 1.8 REQUIRED)
@@ -323,14 +354,87 @@ target_link_libraries(myapp PUBLIC mimalloc-static)
 ```
 to link with the static library. See `test\CMakeLists.txt` for an example.
 
+
+## Vcpkg
+
+With the [vcpkg](https://learn.microsoft.com/en-us/vcpkg/get_started/get-started) package manager
+you can add mimalloc to a project with a `vcpkg.json` manifest as:
+
+```
+> vcpkg add port mimalloc
+```
+
+or install it globally with `vcpkg install mimalloc`. Use `mimalloc[override]` to override
+the standard malloc, or `mimalloc[secure]` for [secure mode](#secure-mode). Use it from `cmake` as:
+
+```
+find_package(mimalloc CONFIG REQUIRED)
+target_link_libraries(main PRIVATE $<IF:$<TARGET_EXISTS:mimalloc-static>,mimalloc-static,mimalloc>)
+```
+
+When linking statically, enable C++ in your project (e.g. `project(main C CXX)`) since the port may compile mimalloc as C++.
+The port is maintained in the vcpkg repository; please open an issue or pull request there if it is out of date.
+See [`contrib/vcpkg`](contrib/vcpkg) to build a custom variant of the port.
+
+
+## C++
+
 For best performance in C++ programs, it is also recommended to override the
 global `new` and `delete` operators. For convenience, mimalloc provides
 [`mimalloc-new-delete.h`](include/mimalloc-new-delete.h) which does this for you -- just include it in a single(!) source file in your project.
+Do not include it when statically overriding (e.g. linking with `mimalloc.o`), as that already defines these operators
+(unless mimalloc is built with `-DMI_OVERRIDE_CXX=OFF`).
 In C++, mimalloc also provides the `mi_stl_allocator` struct which implements the `std::allocator`
 interface.
 
+
+## Rust
+
+The [`contrib/rust`](contrib/rust) crate builds mimalloc from the sources and can be used as the global allocator:
+
+```toml
+[dependencies]
+mimalloc = { git = "https://github.com/microsoft/mimalloc", tag = "v3.7.2" }
+```
+```rust
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+```
+
+Build options are enabled as features (e.g. `features = ["secure_basic"]`), or passed as C defines
+in the `MIMALLOC_DEFINES` environment variable. The crate also provides first-class heaps and arenas.
+See [`contrib/rust/README.md`](contrib/rust/README.md) for details.
+
+
+## Swift
+
+The `Package.swift` package (Swift 6.2 or later, on Linux or macOS) builds mimalloc from the sources and, by default,
+overrides `malloc` for the whole process. Add the product to an executable target:
+
+```swift
+dependencies: [ .package(url: "https://github.com/microsoft/mimalloc", from: "3.7.2") ],
+targets: [ .executableTarget(name: "MyServer", dependencies: [.product(name: "mimalloc", package: "mimalloc")]) ]
+```
+
+Build options are selected with traits (e.g. `traits: ["Override", "SecureBasic"]`), or passed as C defines
+in the `MIMALLOC_DEFINES` environment variable. On Windows, use the [dynamic override](#dynamic-override-on-windows) instead.
+See [`contrib/swift/README.md`](contrib/swift/README.md) for details.
+
+
+## Debug Mode
+
+When _mimalloc_ is built in debug mode (`-DCMAKE_BUILD_TYPE=Debug`, or explicitly with `-DMI_DEBUG=ON`),
+various checks are done at runtime to catch development errors.
+
+- All objects have padding at the end to detect (byte precise) heap block overflows.
+- Double frees and freeing invalid heap pointers are detected.
+- Corrupted free-lists and some forms of use-after-free are detected.
+
+
+# Environment Options
+
 You can pass environment variables to print verbose messages (`MIMALLOC_VERBOSE=1`)
-and statistics (`MIMALLOC_SHOW_STATS=1`) (in the debug version):
+and statistics (`MIMALLOC_SHOW_STATS=1`):
 ```
 > env MIMALLOC_SHOW_STATS=1 ./cfrac 175451865205073170563711388363
 
@@ -384,12 +488,7 @@ subproc 0
   process   : user: 0.557 s, system: 0.013 s, faults: 29, peak rss: 2.1 MiB, peak commit: 4.8 MiB
 ```
 
-The above model of using the `mi_` prefixed API is not always possible
-though in existing programs that already use the standard malloc interface,
-and another option is to override the standard malloc interface
-completely and redirect all calls to the _mimalloc_ library instead .
-
-## Environment Options
+## Common Options
 
 You can set further options either programmatically (using [`mi_option_set`](https://microsoft.github.io/mimalloc/group__options.html)), or via environment variables (most of which are ignored in processes with elevated privileges, like a `setuid` executable).
 
@@ -399,13 +498,17 @@ Common options:
 - `MIMALLOC_VERBOSE=1`: show verbose messages (including statistics).
 - `MIMALLOC_SHOW_ERRORS=1`: show error and warning messages.
 
+When building with `cmake -DMI_ENV_PREFIX=<PREFIX>`, the environment options are read as `<PREFIX>_MIMALLOC_<option>`
+instead (and plain `MIMALLOC_<option>` variables are ignored). For example, `-DMI_ENV_PREFIX=MYAPP` reads `MYAPP_MIMALLOC_SHOW_STATS`.
+This is useful to isolate the options when multiple instances of mimalloc are loaded in the same process.
+
 Advanced options:
 
 - `MIMALLOC_ARENA_EAGER_COMMIT=2`: turns on eager commit for the large arenas (usually 1GiB) from which mimalloc
    allocates segments and pages. Set this to 2 (default) to
    only enable this on overcommit systems (e.g. Linux). Set this to 1 to enable explicitly on other systems
    as well (like Windows or macOS) which may improve performance (as the whole arena is committed at once).
-   Note that eager commit only increases the commit but not the actual the peak resident set
+   Note that eager commit only increases the commit but not the actual peak resident set
    (rss) so it is generally ok to enable this.
 - `MIMALLOC_PURGE_DELAY=N`: the delay in `N` milli-seconds (by default `1000` in v3) after which mimalloc will purge
    OS pages that are not in use. This signals to the OS that the underlying physical memory can be reused which
@@ -413,7 +516,7 @@ Advanced options:
    a page becomes unused which can improve memory usage but also decreases performance.
    Setting it to `-1` disables purging completely.
 - `MIMALLOC_PURGE_DECOMMITS=1`: By default "purging" memory means unused memory is decommitted (`MEM_DECOMMIT` on Windows,
-   `MADV_DONTNEED` (which decresease rss immediately) on `mmap` systems). Set this to 0 to instead "reset" unused
+   `MADV_DONTNEED` (which decreases rss immediately) on `mmap` systems). Set this to 0 to instead "reset" unused
    memory on a purge (`MEM_RESET` on Windows, generally `MADV_FREE` (which does not decrease rss immediately) on `mmap` systems).
    Mimalloc generally does not "free" OS memory but only "purges" OS memory, in other words, it will keep virtual
    address ranges, but decommits within those ranges (to make the underlying physical memory available to other processes).
@@ -441,7 +544,7 @@ Further options for large workloads and services:
    OS pages, use with care as reserving
    contiguous physical memory can take a long time when memory is fragmented (but reserving the huge pages is done at
    startup only once).
-   Note that we usually need to explicitly give permission for huge OS pages (as on [Windows][windows-huge] and [Linux][linux-huge])).
+   Note that we usually need to explicitly give permission for huge OS pages (as on [Windows][windows-huge] and [Linux][linux-huge]).
    The huge pages are usually allocated evenly among NUMA nodes.
    We can use `MIMALLOC_RESERVE_HUGE_OS_PAGES_AT=N` where `N` is the numa node (starting at 0) to allocate all
    the huge pages at a specific numa node instead.
@@ -450,18 +553,11 @@ Use caution when using `fork` in combination with either large or huge OS pages:
 for all pages in the original process including the huge OS pages. When any memory is now written in that area, the
 OS will copy the entire 1GiB huge page (or 2MiB large page) which can cause the memory usage to grow in large increments.
 
+See the [runtime options](https://microsoft.github.io/mimalloc/group__options.html) documentation for the full list of environment options.
+
 [linux-thp]: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/7/html/performance_tuning_guide/sect-red_hat_enterprise_linux-performance_tuning_guide-configuring_transparent_huge_pages
 [linux-huge]: https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/5/html/tuning_and_optimizing_red_hat_enterprise_linux_for_oracle_9i_and_10g_databases/sect-oracle_9i_and_10g_tuning_guide-large_memory_optimization_big_pages_and_huge_pages-configuring_huge_pages_in_red_hat_enterprise_linux_4_or_5
 [windows-huge]: https://docs.microsoft.com/en-us/sql/database-engine/configure-windows/enable-the-lock-pages-in-memory-option-windows?view=sql-server-2017
-
-## Debug Mode
-
-When _mimalloc_ is built using debug mode, (`-DCMAKE_BUILD_TYPE=Debug`) (or when using `-DMI_DEBUG=ON` explicitly),
-various checks are done at runtime to catch development errors.
-
-- All objects have padding at the end to detect (byte precise) heap block overflows.
-- Double free's, and freeing invalid heap pointers are detected.
-- Corrupted free-lists and some forms of use-after-free are detected.
 
 
 
@@ -484,6 +580,9 @@ object file. For example:
 > gcc -o myprogram mimalloc.o  myfile1.c ...
 ```
 
+(This also overrides the C++ `new` and `delete` operators; if your program defines its own,
+build mimalloc with `-DMI_OVERRIDE_CXX=OFF` to avoid duplicate definitions.)
+
 Another way to override statically that works on all platforms, is to
 link statically to mimalloc (as shown in the introduction) and include a
 header file in each source file that re-defines `malloc` etc. to `mi_malloc`.
@@ -491,9 +590,9 @@ This is provided by [`mimalloc-override.h`](include/mimalloc-override.h). This o
 reliably though if all sources are
 under your control or otherwise mixing of pointers from different heaps may occur!
 
-Note: recently we also enabled static overloading on Windows. In that case you need
+Note: recently we also enabled static overriding on Windows. In that case you need
 to link with the static CRT _release_ runtime (`/MT`) and link with the static
-`mimalloc(-debug).obj` (to take precendence over the definitions in the CRT library).
+`mimalloc(-debug).obj` (to take precedence over the definitions in the CRT library).
 The debug CRT (`/MTd`) is not supported. The static override covers the `malloc` family,
 `_aligned_*`, `_expand`, `_msize`, `_strdup`, and `_wcsdup`.
 Unfortunately, some other CRT functions that return
@@ -520,12 +619,12 @@ like:
 ```
 > env MIMALLOC_VERBOSE=1 LD_PRELOAD=/usr/lib/libmimalloc.so myprogram
 ```
-or run with the debug version to get detailed statistics:
+or show statistics when the program terminates:
 ```
-> env MIMALLOC_SHOW_STATS=1 LD_PRELOAD=/usr/lib/libmimalloc-debug.so myprogram
+> env MIMALLOC_SHOW_STATS=1 LD_PRELOAD=/usr/lib/libmimalloc.so myprogram
 ```
 
-### Dynamic Override on MacOS
+### Dynamic Override on macOS
 
 On macOS we can also preload the mimalloc shared
 library so all calls to the standard `malloc` interface are
@@ -565,9 +664,9 @@ There are four requirements to make the overriding work well:
    list of the final executable (so it can intercept all potential allocations).
    You can use `minject -l <exe>` to check this if needed.
 
-For best performance on Windows with C++, it is also recommended to also override
+For best performance on Windows with C++, it is also recommended to override
 the `new`/`delete` operations (by including [`mimalloc-new-delete.h`](include/mimalloc-new-delete.h)
-a single(!) source file in your project).
+in a single(!) source file in your project).
 
 The environment variable `MIMALLOC_DISABLE_REDIRECT=1` can be used to disable dynamic
 overriding at run-time. Use `MIMALLOC_VERBOSE=1` to check if mimalloc was successfully
@@ -736,7 +835,7 @@ If you are in security research, it would be nice
 to see if we can improve the current design further. At this point, mimalloc separates all meta data from user
 space with guard pages and readonly pages (in the .bss), and MTE tagging (the free blocks etc.), and other
 entry points we validate with PAC (the free list, the default theap, the page-map etc.).
-Are there any futher obvious (or not so obvious)
+Are there any further obvious (or not so obvious)
 things that could improve security further with a reasonable performance trade-off?
 There is also still a real [performance overhead][MTE-overhead] in practice even with hardware
 support -- what could we do to improve performance more without weakening the current mitigations too much?
@@ -794,7 +893,7 @@ Consider the following build options (v3):
 - `-DMI_FREE_IS_CHECKED=ON` (by default ON in secure mode): slightly slower performance but checks validity
   of every pointer passed to `mi_free`. Sometimes needed when overriding malloc/free process wide.
   Note also that `mi_cfree` (checked free) always checks the validity of pointers passed to it which can
-  also be used if appropiate without needing to check all pointers process wide.
+  also be used if appropriate without needing to check all pointers process wide.
   (This option is always enabled with `-DMI_SECURE=CHECKED|ON`).
 
 In the source code:
@@ -819,7 +918,7 @@ For run-time systems and compilers (like Koka, Lean, Rust etc.), we can do sligh
   (or directly `mi_malloc_small`/`mi_free_small`).
 
 - If the runtime already carries thread local state, it may be faster to get the default `theap` for each thread
-  up-front (`mi_theap_get_default()`) and use the bestest `mi_theap_malloc(_small)` etc. passing the theap pointer directly.
+  up-front (`mi_theap_get_default()`, or `mi_heap_get_theap(heap)` for a specific heap) and use the bestest `mi_theap_malloc(_small)` etc. passing the theap pointer directly.
   This avoids having mimalloc look up the thread local pointer all the time and skips a theap `NULL` check. Whether this is
   faster depends a bit on the OS implementation of thread local variables.
 
@@ -865,7 +964,7 @@ However, mimalloc also has a default built-in profiler that can be used with Goo
   This will write _pprof_ compatible `<basename>.<seq>.pb` files.
   (If you add the extension `.text` it writes old-style heap profiles as readable text).
   You can later analyze the information information using _pprof_ tools, for example,
-  with a basename of `profile`, we can invoke _pprof_ in the browers as `pprof -http=:8080 ./myprogram  profile.*`
+  with a basename of `profile`, we can invoke _pprof_ in the browsers as `pprof -http=:8080 ./myprogram  profile.*`
 - `MIMALLOC_PROFILE_ALLOC_INTERVAL=N`: set the (approximate) number of allocated bytes between saving profile snapshots
    of the heap profiler. By default `N` is specified as `1GiB`.
 - `MIMALLOC_PROFILE_INUSE_INTERVAL=N`: when the in-use bytes grow by this amount, take a snapshot. By default disabled (`0`).

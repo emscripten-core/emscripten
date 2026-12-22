@@ -31,6 +31,7 @@ typedef struct mi_heap_visit_info_s {
   void*               arg;
   bool                visit_blocks;
   bool                abandoned_only;
+  mi_bitmap_t*        pages;          // the pages of the current arena
 } mi_heap_visit_info_t;
 
 // Collect a claimed abandoned page for a visit and unown it again. Returns `true` if the page was freed.
@@ -45,6 +46,7 @@ static bool mi_heap_visit_page_collect_claimed(mi_page_t* page) {
 }
 
 static bool mi_heap_visit_page(mi_page_t* page, const mi_heap_visit_info_t* vinfo) {
+  if (_mi_meta_is_meta_page(vinfo->heap->subproc, page)) return true;  // skip meta-data pages (in the main heap)
   mi_heap_area_t area;
   // abandoned pages can only be collected if we can claim them
   const bool abandoned = mi_page_is_abandoned(page);
@@ -52,10 +54,11 @@ static bool mi_heap_visit_page(mi_page_t* page, const mi_heap_visit_info_t* vinf
   else if (mi_page_claim_ownership(page) && mi_heap_visit_page_collect_claimed(page)) return true;  // the page was freed
   _mi_heap_area_init(&area, page);
   mi_assert_internal(vinfo->heap == mi_page_heap(page));
+  const mi_page_ref_t ref = mi_page_ref(page);
   if (!vinfo->visitor(vinfo->heap, &area, NULL, area.block_size, vinfo->arg)) {
     return false; // break
   }
-  if (vinfo->visit_blocks) {
+  if (vinfo->visit_blocks && mi_page_ref_is_live(ref)) {
     return _mi_theap_area_visit_blocks(&area, page, vinfo->visitor, vinfo->arg); // continue or break
   }
   else {
@@ -66,6 +69,7 @@ static bool mi_heap_visit_page(mi_page_t* page, const mi_heap_visit_info_t* vinf
 static bool mi_heap_visit_page_at(size_t slice_index, size_t slice_count, mi_arena_t* arena, void* arg) {
   MI_UNUSED(slice_count);
   const mi_heap_visit_info_t* vinfo = (const mi_heap_visit_info_t*)arg;
+  if (!mi_bitmap_is_set(vinfo->pages, slice_index)) return true;  // freed by the visitor (as the bitmap walk uses a snapshot)
   mi_page_t* page = mi_arena_page_at_slice(arena, slice_index);
   return mi_heap_visit_page(page, vinfo); // continue or break
 }
@@ -77,6 +81,7 @@ static bool mi_heap_visit_arena(mi_arena_t* arena, const void* arg, void** resul
   mi_heap_t* const heap = vinfo->heap;
   mi_arena_pages_t* arena_pages = mi_heap_arena_pages(heap, arena);
   if (arena_pages == NULL) return true; // continue
+  visit_info.pages = arena_pages->pages;
   if (vinfo->abandoned_only) {
     for (size_t bin = 0; bin < MI_ARENA_BIN_COUNT; bin++) {
       // TODO: if we had a single abandoned page map as well, this can be faster. Maybe for CPython?
@@ -91,19 +96,29 @@ static bool mi_heap_visit_arena(mi_arena_t* arena, const void* arg, void** resul
   }
 }
 
-// The caller holds heap->theaps_lock to prevent thread-exit abandonment and theap removal.
-static bool mi_heap_visit_owned_os_blocks(mi_heap_t* heap, bool visit_blocks, mi_block_visit_fun* visitor, void* arg) {
-  const mi_heap_visit_info_t visit_info = { heap, visitor, arg, visit_blocks, false };
-  for (mi_theap_t* theap = heap->theaps; theap != NULL; theap = theap->hnext) {
-    if (theap->page_count_os == 0) continue;
-    for (size_t bin = 0; bin <= MI_BIN_FULL; bin++) {
-      mi_page_t* page = theap->pages[bin].first;
-      while (page != NULL) {
-        mi_page_t* const next = page->next;
-        if (page->memid.memkind != MI_MEM_ARENA && !mi_heap_visit_page(page, &visit_info)) return false;
-        page = next;
-      }
+// Visit the OS pages in a page list (see `mi_page_list_visit`)
+static bool mi_heap_visit_os_page(mi_page_t* page, void* arg) {
+  return (page->memid.memkind == MI_MEM_ARENA || mi_heap_visit_page(page, (const mi_heap_visit_info_t*)arg));
+}
+
+static bool mi_heap_visit_os_page_list(mi_page_t* page, const mi_heap_visit_info_t* vinfo) {
+  return mi_page_list_visit(page, &mi_heap_visit_os_page, (void*)vinfo);
+}
+
+// The caller holds heap->theaps_lock to prevent concurrent thread-exit abandonment and theap removal.
+static bool mi_heap_visit_owned_os_blocks(mi_heap_t* heap, const mi_heap_visit_info_t* vinfo) {
+  mi_theap_t* theap = heap->theaps;
+  while (theap != NULL) {
+    if (theap->page_count_os == 0) { theap = theap->hnext; continue; }
+    bool ok = true;
+    _mi_theap_incref(theap);  // the visitor may delete the theap
+    for (size_t bin = 0; ok && bin <= MI_BIN_FULL; bin++) {
+      ok = mi_heap_visit_os_page_list(theap->pages[bin].first, vinfo);
     }
+    mi_theap_t* const next = (mi_theap_heap_peek(theap) == heap ? theap->hnext : NULL);  // stop if the theap was detached
+    _mi_theap_decref(theap);
+    if (!ok) return false;
+    theap = next;
   }
   return true;
 }
@@ -111,7 +126,7 @@ static bool mi_heap_visit_owned_os_blocks(mi_heap_t* heap, bool visit_blocks, mi
 static bool mi_heap_visit_blocks_locked(mi_heap_t* heap, bool abandoned_only, bool visit_blocks, mi_block_visit_fun* visitor, void* arg) {
   // visit all pages in a heap
   // Other threads must not allocate in or free into this heap; thread-exit abandonment is blocked by the heap lock.
-  const mi_heap_visit_info_t visit_info = { heap, visitor, arg, visit_blocks, abandoned_only };
+  const mi_heap_visit_info_t visit_info = { heap, visitor, arg, visit_blocks, abandoned_only, NULL };
   bool ok = mi_forall_arenas(heap, NULL, 0, &mi_heap_visit_arena, &visit_info, NULL);
   if (!ok) return false;
 
@@ -120,12 +135,7 @@ static bool mi_heap_visit_blocks_locked(mi_heap_t* heap, bool abandoned_only, bo
   if (!abandoned_only) {
     // Visit before abandoned OS pages, as collecting their frees may move them to the heap delayed list.
     // Arena-backed delayed pages were already visited through the all-pages map.
-    page = mi_atomic_load_ptr_relaxed(mi_page_t, &heap->qsbr_delayed);
-    while (ok && page != NULL) {
-      mi_page_t* next = page->next;
-      if (page->memid.memkind != MI_MEM_ARENA) { ok = mi_heap_visit_page(page, &visit_info); }
-      page = next;
-    }
+    ok = mi_heap_visit_os_page_list(mi_atomic_load_ptr_relaxed(mi_page_t, &heap->qsbr_delayed), &visit_info);
   }
   #endif
 
@@ -133,15 +143,13 @@ static bool mi_heap_visit_blocks_locked(mi_heap_t* heap, bool abandoned_only, bo
   mi_lock(&heap->os_abandoned_pages_lock) {
     page = heap->os_abandoned_pages;
   }
-  while (ok && page != NULL) {
-    mi_page_t* next = page->next;  // read upfront in case the visitor frees the page
-    ok = mi_heap_visit_page(page, &visit_info);
-    page = next;
+  if (ok) {
+    ok = mi_heap_visit_os_page_list(page, &visit_info);
   }
 
   // visit owned OS allocated blocks in the theaps
   if (ok && !abandoned_only) {
-    ok = mi_heap_visit_owned_os_blocks(heap, visit_blocks, visitor, arg);
+    ok = mi_heap_visit_owned_os_blocks(heap, &visit_info);
   }
   return ok;
 }
@@ -240,7 +248,7 @@ static void mi_heap_move_page(const mi_heap_move_info_t* info, mi_page_t* page) 
       if mi_unlikely(arena_pages_target==NULL) {
         // if we cannot allocate this, we move it to the main heap instead (which does not require allocation)
         heap_target = _mi_arena_heap_main(arena);
-        theap_target = mi_heap_theap(heap_target);  // todo: find through theap_target tld?
+        theap_target = _mi_heap_theap(heap_target);  // todo: find through theap_target tld?
         arena_pages_target = _mi_heap_ensure_arena_pages(heap_target, arena);
         mi_assert_internal(arena_pages_target!=NULL);
       }

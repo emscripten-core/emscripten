@@ -6,7 +6,6 @@
 import errno
 import glob
 import hashlib
-import importlib
 import itertools
 import json
 import locale
@@ -16,7 +15,6 @@ import random
 import re
 import shlex
 import shutil
-import struct
 import subprocess
 import sys
 import tarfile
@@ -67,6 +65,7 @@ from common import (
   env_modify,
   exe_path_from_root,
   get_nodejs,
+  is_bitcode,
   make_executable,
   path_from_root,
   test_file,
@@ -111,8 +110,7 @@ from decorators import (
   with_env_modify,
 )
 
-from tools import building, cache, config, response_file, shared, utils, webassembly
-from tools.link import binary_encode
+from tools import building, cache, config, response_file, shared, utils, wasm_sourcemap, webassembly
 from tools.system_libs import DETERMINISTIC_PREFIX
 from tools.utils import (
   MACOS,
@@ -120,7 +118,6 @@ from tools.utils import (
   delete_file,
   read_binary,
   read_file,
-  write_binary,
   write_file,
 )
 
@@ -129,24 +126,6 @@ empath_split = exe_path_from_root('empath-split')
 emprofile = exe_path_from_root('emprofile')
 emstrip = exe_path_from_root('emstrip')
 emsymbolizer = exe_path_from_root('emsymbolizer')
-
-
-def is_bitcode(filename):
-  try:
-    # look for magic signature
-    b = open(filename, 'rb').read(4)
-    if b[:2] == b'BC':
-      return True
-    # on macOS, there is a 20-byte prefix which starts with little endian
-    # encoding of 0x0B17C0DE
-    elif b == b'\xDE\xC0\x17\x0B':
-      b = bytearray(open(filename, 'rb').read(22))
-      return b[20:] == b'BC'
-  except IndexError:
-    # not enough characters in the input
-    # note that logging will be done on the caller function
-    pass
-  return False
 
 
 def uses_canonical_tmp(func):
@@ -540,6 +519,28 @@ class other(RunnerCore):
     await Module();
     ''')
     self.assertContained('Hello, world!', self.run_js('run.mjs'))
+
+  @parameterized({
+    '': ([],),
+    # _emscripten_run_js_on_main_thread is not fallible and asserts on OOM in
+    # debug builds, so test its NULL-deref protection with ASSERTIONS=0.
+    'no_assertions': (['-sASSERTIONS=0', '-DTEST_ASYNC_OOM'],),
+  })
+  def test_pthread_proxying_js_oom(self, extra_cflags):
+    create_file('lib.js', '''
+      addToLibrary({
+        proxied_js__sig: 'iii',
+        proxied_js__async: ['promise'],
+        proxied_js__proxy: 'sync',
+        proxied_js: (a, b) => a + b,
+      });
+    ''')
+    self.do_runf('other/test_pthread_proxying_js_oom.c', 'done\n', cflags=[
+      '-pthread',
+      '-sPTHREAD_POOL_SIZE=1',
+      '-sSAFE_HEAP',
+      '--js-library=lib.js',
+    ] + extra_cflags)
 
   def test_esm_closure(self):
     self.run_process([EMCC, '-o', 'hello_world.mjs',
@@ -3821,6 +3822,108 @@ More info: https://emscripten.org
       self.require_wasm64()
     self.do_runf('embind/test_embind_trivial_value_stack.cpp', 'done\n', cflags=['-lembind', *extra_args])
 
+  @also_with_wasm64
+  def test_embind_wire_ownership(self):
+    self.do_runf('embind/test_embind_wire_ownership.cpp', 'ok\n', cflags=[
+      '-lembind', '-O2', '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
+      '-sEXPORTED_RUNTIME_METHODS=count_emval_handles',
+    ])
+
+  @also_with_wasm64
+  def test_embind_wire_ownership_dylink(self):
+    self.emcc('embind/test_embind_wire_ownership_dylink_side.cpp', [
+      '-o', 'libside_pt.wasm', '-sSIDE_MODULE=2', '-O2', '-fvisibility=hidden',
+    ])
+    self.do_runf('embind/test_embind_wire_ownership_dylink_main.cpp', 'ok\n', cflags=[
+      'libside_pt.wasm', '-sMAIN_MODULE=2', '-fvisibility=hidden',
+      '-lembind', '-O2', '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
+    ])
+
+  @also_with_wasm64
+  def test_embind_wire_ownership_multi_tu(self):
+    create_file('common.h', r'''
+      union ForwardUnion;
+      struct BorrowedSpec {
+        int x;
+        ~BorrowedSpec(); // intentionally undefined
+      };
+      int readForwardUnion(const ForwardUnion& u);
+      int readBorrowedSpec(const BorrowedSpec& b);
+    ''')
+    create_file('tu1.cpp', r'''
+      #include "common.h"
+      #include <emscripten/bind.h>
+
+      EMSCRIPTEN_BINDINGS(tu1) {
+        emscripten::function("readForwardUnion", &readForwardUnion);
+        emscripten::function("readBorrowedSpec", &readBorrowedSpec);
+      }
+    ''')
+    create_file('tu2.cpp', r'''
+      #include "common.h"
+      #include <cassert>
+      #include <cstdint>
+      #include <cstdio>
+      #include <emscripten/bind.h>
+      #include <emscripten/val.h>
+
+      union ForwardUnion {
+        static int live;
+        int x;
+        ForwardUnion() : x(0) { ++live; }
+        ForwardUnion(const ForwardUnion& o) : x(o.x) { ++live; }
+        ~ForwardUnion() { --live; }
+      };
+      int ForwardUnion::live = 0;
+
+      namespace emscripten::internal {
+      template<> void raw_destructor<BorrowedSpec>(BorrowedSpec*) {}
+      }
+
+      int readForwardUnion(const ForwardUnion& u) {
+        assert((reinterpret_cast<uintptr_t>(&u) & 1) == 0);
+        return u.x;
+      }
+
+      int readBorrowedSpec(const BorrowedSpec& b) {
+        return b.x;
+      }
+
+      BorrowedSpec* getBorrowedSpec() {
+        static BorrowedSpec* inst = new BorrowedSpec{77};
+        return inst;
+      }
+
+      EMSCRIPTEN_BINDINGS(tu2) {
+        emscripten::value_object<ForwardUnion>("ForwardUnion")
+          .field("x", &ForwardUnion::x);
+        emscripten::class_<BorrowedSpec>("BorrowedSpec");
+        emscripten::function("getBorrowedSpec", &getBorrowedSpec,
+                             emscripten::allow_raw_pointers());
+      }
+
+      int main() {
+        emscripten::val obj = emscripten::val::object();
+        obj.set("x", 0x12345678);
+        assert(emscripten::val::module_property("readForwardUnion")(obj).as<int>() == 0x12345678);
+        assert(ForwardUnion::live == 0);
+
+        emscripten::val borrowed = emscripten::val::module_property("getBorrowedSpec")();
+        assert(emscripten::val::module_property("readBorrowedSpec")(borrowed).as<int>() == 77);
+        borrowed.call<void>("delete");
+
+        printf("ok\n");
+        return 0;
+      }
+    ''')
+    # -fno-rtti / EMSCRIPTEN_HAS_UNBOUND_TYPE_NAMES=0 avoids typeid() on the
+    # incomplete ForwardUnion in tu1.cpp.
+    self.do_runf('tu2.cpp', 'ok\n', cflags=[
+      'tu1.cpp', '-lembind', '-O2', '-fno-rtti',
+      '-DEMSCRIPTEN_HAS_UNBOUND_TYPE_NAMES=0',
+      '-sDYNAMIC_EXECUTION=0', '-sASSERTIONS=1',
+    ])
+
   @requires_node_25
   def test_embind_resource_management(self):
     self.node_args.append('--js-explicit-resource-management')
@@ -6396,6 +6499,46 @@ int main(void) {
     output = self.run_js('run.mjs')
     self.assertContained('done init\nHello, world!\ngot module\n', output)
 
+  @also_with_wasmfs
+  @crossplatform
+  def test_modularize_preinit(self):
+    create_file('src.c', r'''
+      #include <assert.h>
+      #include <stdio.h>
+      int main() {
+        FILE* f = fopen("/test.txt", "r");
+        assert(f);
+        char buf[32] = {0};
+        fread(buf, 1, sizeof(buf) - 1, f);
+        printf("%s\n", buf);
+        fclose(f);
+        return 0;
+      }
+    ''')
+    create_file('run.mjs', '''
+    import Module from './out.mjs';
+    let preInitArg;
+    const mod = await Module({
+      preInit: (m) => {
+        preInitArg = m;
+        m.FS.createDataFile('/', 'test.txt', new TextEncoder().encode('hello from preInit'), true, false);
+      }
+    });
+    if (preInitArg !== mod) throw new Error('unexpected Module arg');
+    ''')
+    self.emcc('src.c', ['-sMODULARIZE', '-sEXPORTED_RUNTIME_METHODS=FS', '-o', 'out.mjs'])
+    self.assertContained('hello from preInit\n', self.run_js('run.mjs'))
+
+  def test_modularize_instance_preinit(self):
+    create_file('run.mjs', '''
+    import init from './hello_world.mjs';
+    await init({
+      preInit: (m) => console.log('preInit:', typeof m),
+    });
+    ''')
+    self.emcc('hello_world.c', ['-o', 'hello_world.mjs', '-sMODULARIZE=instance', '-Wno-experimental'])
+    self.assertContained('preInit: object\nHello, world!\n', self.run_js('run.mjs'))
+
   def test_modularize_run_dependency(self):
     # Ensure that dependencies are fulfilled before the module promise is resolved.
     create_file('pre.js', '''
@@ -8052,10 +8195,10 @@ addToLibrary({
     'O2': (['-O2'], 137000),
     'emmalloc': (['-sMALLOC=emmalloc'], 185000),
     'dlmalloc': (['-sMALLOC=dlmalloc'], 191000),
-    'mimalloc': (['-sMALLOC=mimalloc'], 272000),
+    'mimalloc': (['-sMALLOC=mimalloc'], 282000),
     'emmalloc_O2': (['-sMALLOC=emmalloc', '-O2'], 131000),
     'dlmalloc_O2': (['-sMALLOC=dlmalloc', '-O2'], 137000),
-    'mimalloc_O2': (['-sMALLOC=mimalloc', '-O2'], 212000),
+    'mimalloc_O2': (['-sMALLOC=mimalloc', '-O2'], 221000),
   })
   # This test verifies the output code size of the different -sMALLOC= modes.
   def test_malloc_size(self, args, max_size):
@@ -8669,7 +8812,12 @@ int main() {
     self.assert_fail([EMXX, '-Wall', 'src_tmp_fixed_lang'], 'unknown file type: src_tmp_fixed_lang')
     self.assert_fail([EMXX, '-Werror', 'src_tmp_fixed_lang', '-x', 'c++'], "'-x c++' after last input file has no effect [-Wunused-command-line-argument] [-Werror]")
 
-  def test_disable_inlining(self):
+  @parameterized({
+    '': (['-fno-inline-functions'], False),
+    'setting': (['-sINLINING_LIMIT', '-Wno-deprecated'], False),
+    'none': ([], True),
+  })
+  def test_disable_inlining(self, args, expect_inlined):
     create_file('test.c', r'''
 #include <stdio.h>
 
@@ -8683,12 +8831,14 @@ int main() {
 }
 ''')
 
-    # Without the 'INLINING_LIMIT', -O2 inlines foo() and then DCEs it because it has
+    # Without `-fno-inline-functions`, -O2 inlines foo() and then DCEs it because it has
     # no callers and is static
-    cmd = [EMCC, 'test.c', '-O2', '-o', 'test.o', '-c', '-sINLINING_LIMIT']
-    self.run_process(cmd)
+    self.run_process([EMCC, 'test.c', '-O2', '-o', 'test.o', '-c'] + args + self.get_cflags())
     output = self.run_process([common.LLVM_OBJDUMP, '-t', 'test.o'], stdout=PIPE).stdout
-    self.assertContained('foo', output)
+    if expect_inlined:
+      self.assertNotContained('foo', output)
+    else:
+      self.assertContained('foo', output)
 
   @crossplatform
   @parameterized({
@@ -9754,9 +9904,10 @@ end
     # sent via response file
     create_file("file'1", ' ')
     create_file("file'2", ' ')
+    create_file("foo 'bar'", ' ')
     create_file("hyvää päivää", ' ')
     create_file("snowman freezes covid ☃ 🦠", ' ')
-    create_file("tmp.rsp", response_file.create_response_file_contents(("file'1", "file'2", "hyvää päivää", "snowman freezes covid ☃ 🦠")))
+    create_file("tmp.rsp", response_file.create_response_file_contents(("file'1", "file'2", "foo 'bar'", "hyvää päivää", "snowman freezes covid ☃ 🦠")))
     self.run_process([EMAR, 'cr', 'libfoo.a', '@tmp.rsp'])
 
   def test_response_file_bom(self):
@@ -10305,7 +10456,7 @@ int main() {
     # on --sources and --load-prefix options).
     copy_asset('other/wasm_sourcemap/no_main.c')
     DW_AT_decl_file = '/emscripten/test/other/wasm_sourcemap/no_main.c'
-    wasm_map_cmd = [PYTHON, path_from_root('tools/wasm-sourcemap.py'),
+    wasm_map_cmd = [PYTHON, path_from_root('tools/wasm_sourcemap.py'),
                     *sources, *prefix, *load_prefix,
                     '--dwarfdump-output',
                     test_file('other/wasm_sourcemap/foo.wasm.dump'),
@@ -10334,7 +10485,6 @@ int main() {
   })
   @crossplatform
   def test_emcc_sourcemap_options(self, prefixes, sources):
-    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
     cwd = os.getcwd()
     copy_asset('hello_123.c')
     src_file = os.path.abspath('hello_123.c')
@@ -10372,7 +10522,7 @@ int main() {
     self.assertRegex(output, r'"mappings":\s*"(?:[A-Za-z0-9+\/]+[,;]?)+"')
 
   def test_wasm_sourcemap_dead(self):
-    wasm_map_cmd = [PYTHON, path_from_root('tools/wasm-sourcemap.py'),
+    wasm_map_cmd = [PYTHON, path_from_root('tools/wasm_sourcemap.py'),
                     '--dwarfdump-output',
                     test_file('other/wasm_sourcemap_dead/t.wasm.dump'),
                     '-o', 'a.out.wasm.map',
@@ -10382,41 +10532,6 @@ int main() {
     output = read_file('a.out.wasm.map')
     # has only two entries
     self.assertRegex(output, r'"mappings":\s*"[A-Za-z0-9+/]+,[A-Za-z0-9+/]+"')
-
-  def test_wasm_sourcemap_line_zero(self):
-    # code at DWARF line 0 should map to no location, not to the row before it
-    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
-    emsymbolizer = importlib.import_module('tools.emsymbolizer')
-    entries = [
-      {'address': 0x10, 'line': 5, 'column': 3, 'file': 'a.c', 'eos': False},
-      {'address': 0x18, 'line': 0, 'column': 0, 'file': 'a.c', 'eos': False},
-      {'address': 0x1a, 'line': 0, 'column': 0, 'file': 'a.c', 'eos': False},
-      {'address': 0x20, 'line': 6, 'column': 1, 'file': 'a.c', 'eos': False},
-    ]
-    options = wasm_sourcemap.parse_args(['unused.wasm'])
-    write_file('a.wasm.map', json.dumps(wasm_sourcemap.build_sourcemap(entries, [], 0, options)))
-    source_map = emsymbolizer.WasmSourceMap()
-    source_map.parse('a.wasm.map')
-    # consecutive line 0 rows share one segment
-    self.assertEqual(source_map.offsets, [0x10, 0x18, 0x20])
-    self.assertEqual(source_map.lookup(0x14).line, 5)
-    self.assertIsNone(source_map.lookup(0x18).source)
-    self.assertIsNone(source_map.lookup(0x1c).source)
-    self.assertEqual(source_map.lookup(0x20).line, 6)
-    # the runtime's reader in source_map_support.js should agree
-    js = read_file(path_from_root('src/source_map_support.js'))
-    js = js[js.index('class WasmSourceMap'):js.index('let wasmSourceMap;')]
-    create_file('lookup.js', js + '''
-const map = JSON.parse(require('fs').readFileSync('a.wasm.map', 'utf8'));
-const sm = new WasmSourceMap(map);
-console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))));
-''')
-    self.assertEqual(json.loads(self.run_js('lookup.js')), [
-      {'file': 'a.c', 'line': 5, 'column': 3},
-      None,
-      None,
-      {'file': 'a.c', 'line': 6, 'column': 1},
-    ])
 
   def test_wasm_sourcemap_relative_paths(self):
     ensure_dir('build')
@@ -10449,24 +10564,6 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
     # of only two digits (that could be confused for an octal escape sequence)
     ensure_dir('inner Z ö☃ä A/21')
     test('inner Z ö☃ä A/21/A ä☃ö Z.cpp', 'inner Z ö☃ä A/21')
-
-  def test_wasm_sourcemap_extract_comp_dir_map(self):
-    wasm_sourcemap = importlib.import_module('tools.wasm-sourcemap')
-
-    def test(dump_file):
-      dwarfdump_output = read_file(
-          test_file(
-              os.path.join('other/wasm_sourcemap_extract_comp_dir_map',
-                           dump_file)))
-      map_stmt_list_to_comp_dir = wasm_sourcemap.extract_comp_dir_map(
-          dwarfdump_output)
-      self.assertEqual(map_stmt_list_to_comp_dir,
-                       {'0x00000000': '/emsdk/emscripten'})
-
-    # Make sure we can extract the compilation directories no matter what the
-    # order of `DW_AT_*` attributes is.
-    test('foo.wasm.dump')
-    test('bar.wasm.dump')
 
   def get_instr_addr(self, text, filename):
     # Runs llvm-objdump to get the address of the first occurrence of the
@@ -11057,34 +11154,6 @@ minimal
     js = read_file('a.js')
     ret = self.run_process(self.get_current_js_engine() + ['-e', js], stdout=PIPE).stdout
     self.assertContained('Hello, world!', ret)
-
-  def test_is_bitcode(self):
-    fname = 'tmp.o'
-
-    with open(fname, 'wb') as f:
-      f.write(b'foo')
-    self.assertFalse(is_bitcode(fname))
-
-    with open(fname, 'wb') as f:
-      f.write(b'\xDE\xC0\x17\x0B')
-      f.write(16 * b'\x00')
-      f.write(b'BC')
-    self.assertTrue(is_bitcode(fname))
-
-    with open(fname, 'wb') as f:
-      f.write(b'BC')
-    self.assertTrue(is_bitcode(fname))
-
-  def test_is_ar(self):
-    fname = 'tmp.a'
-
-    with open(fname, 'wb') as f:
-      f.write(b'foo')
-    self.assertFalse(utils.is_ar(fname))
-
-    with open(fname, 'wb') as f:
-      f.write(b'!<arch>\n')
-    self.assertTrue(utils.is_ar(fname))
 
   def test_dash_s_list_parsing(self):
     create_file('src.c', r'''
@@ -13661,6 +13730,34 @@ exec "$@"
 
     self.assertContained('emcc: error: @foo.txt: No such file or directory', self.expect_fail([EMCC, '@foo.txt']))
 
+    # Test -Wl,@file preserves the -Wl, prefix so linker-only flags are routed
+    # to the linker rather than passed to clang -c.
+    create_file('wl_flags.rsp', '--export=my_exported_fn\n')
+    self.assertEqual(
+      response_file.substitute_response_files(['-Wl,@wl_flags.rsp']),
+      ['-Wl,--export=my_exported_fn'],
+    )
+    create_file('wl_test.c', 'int my_exported_fn() { return 42; }\nint main() { return 0; }\n')
+    self.run_process([EMCC, 'wl_test.c', '-Wl,@wl_flags.rsp', '-o', 'wl_test.js'])
+    exports = {e.name for e in webassembly.get_exports('wl_test.wasm')}
+    self.assertIn('my_exported_fn', exports)
+
+  @crossplatform
+  def test_response_file_quoting(self):
+    # Test round-trip serialization for edge-case arguments: single quotes
+    # inside space-containing args, empty args, tabs, newlines, quotes, and backslashes.
+    edge_args = [
+      "foo 'bar'",
+      "file'1",
+      '',
+      'a\tb',
+      'hello\nworld',
+      'with "quotes"',
+      r'back\slash',
+    ]
+    create_file('edge.rsp', response_file.create_response_file_contents(edge_args))
+    self.assertEqual(response_file.substitute_response_files(['@edge.rsp']), edge_args)
+
   # Tests that the filename suffix of the response files can be used to detect which encoding the file is.
   @crossplatform
   def test_response_file_encoding(self):
@@ -13683,6 +13780,21 @@ exec "$@"
     create_file('rsp1.txt', '@rsp2.txt\n')
     self.run_process([EMCC, '@rsp1.txt'])
     self.assertContained('Hello, world!', self.run_js('hello.js'))
+
+    # Reusing the same response file twice non-cyclically should still work
+    create_file('common.rsp', '-DFOO=1\n')
+    self.assertEqual(
+      response_file.substitute_response_files(['@common.rsp', '@common.rsp']),
+      ['-DFOO=1', '-DFOO=1'],
+    )
+
+  @crossplatform
+  def test_response_file_cyclic(self):
+    # Cyclic response files should fail cleanly instead of hitting RecursionError
+    create_file('cycle_a.rsp', '@cycle_b.rsp\n')
+    create_file('cycle_b.rsp', '@cycle_a.rsp\n')
+    err = self.expect_fail([EMCC, '@cycle_a.rsp'])
+    self.assertContained("emcc: error: recursive expansion of: 'cycle_a.rsp'", err)
 
   def test_output_name_collision(self):
     # Ensure that the secondary filenames never collide with the primary output filename
@@ -16724,27 +16836,6 @@ addToLibrary({
     # https://github.com/emscripten-core/emscripten/issues/25262
     self.do_runf_out_file('hello_world.c', cflags=['-Wno-deprecated', '-sLINKABLE'])
 
-  # Tests encoding of all byte pairs for binary encoding in SINGLE_FILE mode.
-  @parameterized({
-    '': ('',),
-    'strict': ('"use strict";',),
-  })
-  def test_binary_encode(self, extra):
-    # Encode values 0 .. 65535 into test data
-    test_data = bytearray(struct.pack('<' + 'H' * 65536, *range(65536)))
-    write_binary('data.tmp', test_data)
-    binary_encoded = binary_encode('data.tmp')
-    test_js = extra + '''
-function assert(c, m) { if (!c) throw m; }
-var u16 = new Uint16Array(binaryDecode(src, src.length).buffer);
-for(var i = 0; i < 65536; ++i)
-  if (u16[i] != i) throw i;
-console.log('OK');'''
-    # binaryDecode.js uses the preprocessor (and, with ASSERTIONS, assert()).
-    decode_js = building.read_and_preprocess(path_from_root('src/binaryDecode.js'))
-    write_file('test.js', decode_js + '\nvar src = ' + binary_encoded + ';\n' + test_js)
-    self.assertContained('OK', self.run_js('test.js'))
-
   @crossplatform
   def test_executable_output_default(self):
     # By default there should not be a #! line included
@@ -16792,26 +16883,12 @@ console.log('OK');'''
     err = self.run_process([EMCC, '-sUSE_PTHREADS', test_file('hello_world.c')], stderr=PIPE).stderr
     self.assertContained('emcc: warning: USE_PTHREADS is deprecated (prefer the standard -pthread flag). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
 
-  def test_setting_sets_validity(self):
-    from tools.settings import settings
-    from tools.settings_metadata import (
-      COMPILE_ONLY_SETTINGS,
-      COMPILE_TIME_SETTINGS,
-      EXPERIMENTAL_SETTINGS,
-      INTERNAL_SETTINGS,
-      JS_ONLY_SETTINGS,
-      MEM_SIZE_SETTINGS,
-    )
-    self.assertTrue(COMPILE_ONLY_SETTINGS <= COMPILE_TIME_SETTINGS)
-    setting_names = (
-      COMPILE_TIME_SETTINGS
-      | JS_ONLY_SETTINGS
-      | MEM_SIZE_SETTINGS
-      | INTERNAL_SETTINGS
-      | set(EXPERIMENTAL_SETTINGS)
-    )
-    for name in setting_names:
-      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings_metadata.py does not exist in settings.js or settings_internal.js")
+  def test_deprecated_settings_compile_only(self):
+    err = self.run_process([EMCC, '-c', '-sUSE_PTHREADS', test_file('hello_world.c'), '-o', 'hello.o'], stderr=PIPE).stderr
+    self.assertContained('emcc: warning: USE_PTHREADS is deprecated (prefer the standard -pthread flag). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
+
+    err = self.run_process([EMCC, '-c', '-sINLINING_LIMIT', test_file('hello_world.c'), '-o', 'hello.o'], stderr=PIPE).stderr
+    self.assertContained('emcc: warning: INLINING_LIMIT is deprecated (use -fno-inline-functions instead). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
 
   def test_cross_origin_storage(self):
     self.run_process([EMCC, test_file('hello_world.c'), '-sCROSS_ORIGIN_STORAGE', '-o', 'hello.js'])

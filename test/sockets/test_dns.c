@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 
 struct addrinfo* lookup(const char* name, int family, int expect) {
   struct addrinfo hints = {0};
@@ -90,6 +91,11 @@ int main(void) {
   struct addrinfo* res = lookup("10.9.8.7", AF_UNSPEC, 0);
   assert(count_v4(res, "10.9.8.7") == 1 && !res->ai_next);
   freeaddrinfo(res);
+  lookup("", AF_UNSPEC, EAI_NONAME);
+  char long_host[256] = {[0 ... 254] = 'a'};
+  lookup(long_host, AF_UNSPEC, EAI_NONAME);
+  memcpy(long_host, "\xc3\xa9", 2);
+  lookup(long_host, AF_UNSPEC, EAI_NONAME);
 
   // gethostbyname() of a numeric address needs no lookup either.
   struct hostent* h = gethostbyname("10.9.8.7");
@@ -97,6 +103,10 @@ int main(void) {
   assert(((struct in_addr*)h->h_addr_list[0])->s_addr == inet_addr("10.9.8.7"));
   assert(!h->h_addr_list[1]);
   assert(!strcmp(h->h_name, "10.9.8.7"));
+
+  struct sockaddr_un sa = {.sun_family = AF_UNIX, .sun_path = "test.sock"};
+  assert(getnameinfo((struct sockaddr*)&sa, sizeof(sa), host, sizeof(host), NULL, 0, 0) == EAI_FAMILY);
+  assert(getnameinfo((struct sockaddr*)&sa, sizeof(sa), host, sizeof(host), NULL, 0, NI_NUMERICHOST) == EAI_FAMILY);
 
   // A hostname is a real node:dns lookup.
 #ifdef NO_WAIT

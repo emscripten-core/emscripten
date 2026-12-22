@@ -2,9 +2,8 @@
 // but before the wasm module is created.
 
 #if MODULARIZE == 'instance'
-function processModuleArgs() 
+function processModuleArgs() {
 #endif
-{
 #if IMPORTED_MEMORY && !WASM_ESM_INTEGRATION
   // With WASM_ESM_INTEGRATION this has to happen at the top level and not
   // delayed until processModuleArgs.
@@ -40,20 +39,24 @@ function processModuleArgs()
 #endif
 #endif // ASSERTIONS
 
+#if MODULARIZE != 'instance'
+// Export JS symbols onto `Module` before running `preInit` so that `preInit`
+// callbacks can access them (e.g. `Module.FS` in `-sMODULARIZE` mode).
+{{{ exportJSSymbols() }}}
+#endif
+
 #if expectToReceiveOnModule('preInit')
   var preInit = Module['preInit'];
   if (preInit) {
     if (typeof preInit === 'function') Module['preInit'] = preInit = [preInit];
-    // Written as a loop so that preInit functions that themselves add more
-    // preInit functions.  Is this actually needed?
-    while (preInit.length > 0) {
-      preInit.shift()();
-    }
+    callRuntimeCallbacks(preInit);
   }
 #if ASSERTIONS
   consumedModuleProp('preInit');
 #endif
 #endif
+#if MODULARIZE == 'instance'
 }
 
 {{{ exportJSSymbols() }}}
+#endif

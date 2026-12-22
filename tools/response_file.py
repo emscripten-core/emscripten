@@ -9,29 +9,22 @@ import shlex
 import tempfile
 
 from . import shared
-from .utils import WINDOWS, get_env_int
+from .utils import exit_with_error, get_env_int
 
 DEBUG = get_env_int('EMCC_DEBUG')
 
 
 def create_response_file_contents(args):
   """Create response file contents based on list of arguments."""
-  escape_chars = ['\\', '\"']
-  # When calling llvm-ar on Linux and macOS, single quote characters ' should be escaped.
-  if not WINDOWS:
-    escape_chars += ['\'']
-
-  def escape(arg):
-    for char in escape_chars:
-      arg = arg.replace(char, '\\' + char)
-    return arg
-
-  args = [escape(a) for a in args]
   contents = ''
-
-  # Arguments containing spaces need to be quoted.
   for arg in args:
-    if ' ' in arg:
+    # Quote empty arguments and arguments containing whitespace, quotes, or
+    # backslashes. Inside double quotes, only backslashes and double quotes
+    # should be escaped (single quotes are literal under POSIX shlex rules and
+    # LLVM's GNU/Windows response-file tokenizers).
+    needs_quote = not arg or any(c in arg for c in ' \t\n\r"\'\\')
+    arg = arg.replace('\\', '\\\\').replace('"', '\\"')
+    if needs_quote:
       arg = f'"{arg}"'
     contents += arg + '\n'
 
@@ -58,7 +51,7 @@ def create_response_file(args, directory):
   return response_filename
 
 
-def expand_response_file(arg):
+def expand_response_file(arg, _seen=frozenset()):
   """Read a response file, and returns the list of cmdline params found in the file.
 
   The encoding that the response filename should be read with can be specified
@@ -68,17 +61,23 @@ def expand_response_file(arg):
 
   The parameter `arg` is the command line argument to be expanded.
   """
+  is_wl = False
   if arg.startswith('@'):
     response_filename = arg[1:]
   elif arg.startswith('-Wl,@'):
     response_filename = arg[5:]
+    is_wl = True
   else:
     response_filename = None
 
-  # Is the argument is not a response file, or if the file does not exist
+  # If the argument is not a response file, or if the file does not exist
   # just return original argument.
-  if not response_filename or not os.path.exists(response_filename):
+  if not response_filename or not os.path.isfile(response_filename):
     return [arg]
+
+  real_path = os.path.realpath(response_filename)
+  if real_path in _seen:
+    exit_with_error(f"recursive expansion of: '{response_filename}'")
 
   # Guess encoding based on the file suffix
   components = os.path.basename(response_filename).split('.')
@@ -108,12 +107,15 @@ def expand_response_file(arg):
     logging.warning(f'read response file {response_filename}: {args}')
 
   # Response file can be recursive so call substitute_response_files on the arguments
-  return substitute_response_files(args)
+  args = substitute_response_files(args, _seen | {real_path})
+  if is_wl:
+    args = [f'-Wl,{a}' for a in args]
+  return args
 
 
-def substitute_response_files(args):
+def substitute_response_files(args, _seen=frozenset()):
   """Substitute any response files found in args with their contents."""
   new_args = []
   for arg in args:
-    new_args += expand_response_file(arg)
+    new_args += expand_response_file(arg, _seen)
   return new_args

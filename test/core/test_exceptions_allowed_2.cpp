@@ -13,7 +13,7 @@ void throwhere(void) {
 
 void (*funptr)(void) = throwhere;
 
-void nocatch(void) {
+__attribute__((noinline)) void nocatch(void) {
     try {
         funptr();
     }

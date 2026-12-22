@@ -81,7 +81,15 @@ addToLibrary({
       try {
         var result =
             {{{ makeDynCall('ippp', 'callback') }}}(resultPtr, userData, value);
+#if MEMORY64
+        // The callback may store a negative intptr_t (e.g. an error code)
+        // rather than a pointer, so read it as signed. Read as unsigned, -8
+        // becomes 2**64-8, which rounds to 2**64 as a JS Number and so wraps
+        // to 0 when it is passed back to wasm.
+        var resultVal = Number({{{ makeGetValue('resultPtr', 0, 'i64') }}});
+#else
         var resultVal = {{{ makeGetValue('resultPtr', 0, '*') }}};
+#endif
       } catch (e) {
         // If the thrown value is potentially a valid pointer, use it as the
         // rejection reason. Otherwise use a null pointer as the reason. If we

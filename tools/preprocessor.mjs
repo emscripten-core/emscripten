@@ -8,8 +8,7 @@
 // allows it to be called as a standalone tool.
 //
 // Parameters:
-//    setting file.  Can specify 'settings.js' here, alternatively create a temp
-//                   file with modified settings and supply the filename here.
+//    setting file.  Specify a settings JSON file (such as from build output).
 //    input file     This is the file that will be processed by the preprocessor
 
 import assert from 'node:assert';

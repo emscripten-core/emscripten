@@ -951,7 +951,6 @@ class TestCoreBase(RunnerCore):
     self.do_core_test('test_rounding.c')
 
   def test_stack(self):
-    self.set_setting('INLINING_LIMIT')
     # some extra coverage in all test suites for stack checks
     self.set_setting('STACK_OVERFLOW_CHECK', 2)
 
@@ -1333,8 +1332,6 @@ int main(int argc, char **argv) {
 
   def test_exceptions_allowed(self):
     self.set_setting('EXCEPTION_CATCHING_ALLOWED', ["_Z12somefunctionv"])
-    # otherwise it is inlined and not identified
-    self.set_setting('INLINING_LIMIT')
 
     self.do_core_test('test_exceptions_allowed.cpp')
     js_out = self.output_name('test_exceptions_allowed')
@@ -1383,8 +1380,6 @@ int main(int argc, char **argv) {
 
   def test_exceptions_allowed_2(self):
     self.set_setting('EXCEPTION_CATCHING_ALLOWED', ["main"])
-    # otherwise it is inlined and not identified
-    self.set_setting('INLINING_LIMIT')
     self.do_core_test('test_exceptions_allowed_2.cpp')
 
     # When 'main' function does not have a signature, its contents will be
@@ -1393,8 +1388,6 @@ int main(int argc, char **argv) {
 
   def test_exceptions_allowed_uncaught(self):
     self.set_setting('EXCEPTION_CATCHING_ALLOWED', ["_Z4testv"])
-    # otherwise it is inlined and not identified
-    self.set_setting('INLINING_LIMIT')
     self.do_core_test('test_exceptions_allowed_uncaught.cpp', cflags=['-std=c++11'])
 
   @with_all_eh_sjlj
@@ -2456,8 +2449,6 @@ The current type of b is: 9
     self.do_core_test('test_functionpointer_libfunc_varargs.c')
 
   def test_structbyval(self):
-    self.set_setting('INLINING_LIMIT')
-
     # part 1: make sure that normally, passing structs by value works
 
     src = r'''
@@ -2468,13 +2459,13 @@ The current type of b is: 9
         int x, y;
       };
 
-      void dump(struct point p) {
+      __attribute__((noinline)) void dump(struct point p) {
         p.x++; // should not modify
         p.y++; // anything in the caller!
         printf("dump: %d,%d\n", p.x, p.y);
       }
 
-      void dumpmod(struct point *p) {
+      __attribute__((noinline)) void dumpmod(struct point *p) {
         p->x++; // should not modify
         p->y++; // anything in the caller!
         printf("dump: %d,%d\n", p->x, p->y);
@@ -8638,6 +8629,13 @@ int main() {
 
     self.do_runf('main.c', 'HelloWorld!99')
 
+  @no_wasm2js('returning an i64 from JS depends on WASM_BIGINT, which is not compatible with wasm2js')
+  @with_asyncify_and_jspi
+  def test_async_return_types(self):
+    # Asynchronous JS library functions with different return types, each
+    # suspending in turn.
+    self.do_core_test('test_asyncify_return_types.c', cflags=['--js-library', test_file('core/test_asyncify_return_types.js')])
+
   @with_asyncify_and_jspi
   def test_async_loop(self):
     create_file('main.c', r'''
@@ -10104,9 +10102,22 @@ NODEFS is no longer included by default; build with -lnodefs.js
     self.run_process([EMCC, '-c', test_file('core/test_main_reads_args_real.c'), '-o', 'real.o'] + self.get_cflags(compile_only=True))
     self.do_core_test('test_main_reads_args.c', cflags=['real.o'], regex=True)
 
+  def test_getaddrinfo_reused_memory(self):
+    # getaddrinfo() must write the pointers in the list it allocates in full,
+    # also where malloc() returns memory that held other data.
+    self.do_core_test('test_getaddrinfo_reused_memory.c')
+
+  def test_dns_lookup_async(self):
+    self.do_runf('sockets/test_dns_async.c', 'done\n', cflags=['-sEXIT_RUNTIME'])
+
   @requires_node
   def test_promise(self):
     self.do_core_test('test_promise.c')
+
+  def test_promise_negative_result(self):
+    # A promise callback can settle its promise with a negative intptr_t in
+    # `*result`, which the next callback must receive unchanged.
+    self.do_core_test('test_promise_negative_result.c')
 
   @with_asyncify_and_jspi
   def test_promise_await(self):
