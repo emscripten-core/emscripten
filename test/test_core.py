@@ -9031,6 +9031,7 @@ NODEFS is no longer included by default; build with -lnodefs.js
   })
   def test_wrap_malloc(self, args):
     self.do_runf('core/test_wrap_malloc.c', 'done\n', cflags=args)
+    self.do_runf('core/test_wrap_malloc.cpp', 'done\n', cflags=args)
 
   def test_environment(self):
     self.set_setting('ASSERTIONS')
