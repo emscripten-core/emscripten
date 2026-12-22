@@ -10112,6 +10112,15 @@ end
     ''')
     self.do_runf('access.c', cflags=['-sNODERAWFS'], args=[os.path.abspath('foo')])
 
+  @no_windows('relies on POSIX permissions and symlinks')
+  @crossplatform
+  @parameterized({
+    '': ([],),
+    'closure': (['-O2', '--closure=1'],),
+  })
+  def test_noderawfs_access_host_permissions(self, args):
+    self.do_runf('other/test_noderawfs_access.c', 'done\n', cflags=['-sNODERAWFS'] + args)
+
   @crossplatform
   def test_noderawfs_getcwd(self):
     create_file('getcwd.c', r'''

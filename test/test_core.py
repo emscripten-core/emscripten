@@ -6388,6 +6388,8 @@ Module.onRuntimeInitialized = () => {
   def test_unistd_access(self):
     if self.get_setting('WASMFS'):
       self.set_setting('FORCE_FILESYSTEM')
+    elif '-DNODERAWFS' in self.cflags and not WINDOWS and os.geteuid() == 0:
+      self.skipTest('Root access invalidates this test by being able to access forbidden files')
     # On windows we have slightly different output because we use the same
     # level of permissions are not available. For example, on windows
     # it's not possible to have a file that is not readable, but writable.

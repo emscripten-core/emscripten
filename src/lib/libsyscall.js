@@ -1000,6 +1000,11 @@ var SyscallsLibrary = {
       // need a valid mode
       return -EINVAL;
     }
+#if NODERAWFS
+    // The mode bits are not enough here: the answer depends on which host user
+    // is asking, so let the host decide.
+    NODEFS.tryFSOperation(() => fs.accessSync(path, amode));
+#else
     var lookup = FS.lookupPath(path, { follow: true });
     var node = lookup.node;
     if (!node) {
@@ -1012,6 +1017,7 @@ var SyscallsLibrary = {
     if (perms /* otherwise, they've just passed F_OK */ && FS.nodePermissions(node, perms)) {
       return -EACCES;
     }
+#endif
     return 0;
   },
   __syscall_utimensat: (dirfd, path, times, flags) => {
