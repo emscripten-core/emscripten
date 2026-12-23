@@ -146,7 +146,10 @@ WebAssembly code is prepared somewhat differently than asm.js. asm.js can be bun
 
 Another noticeable effect is that WebAssembly is compiled asynchronously by default, which means you must wait for compilation to complete before calling compiled code (by waiting for ``main()``, or the ``onRuntimeInitialized`` callback, etc., which you also need to do when you have anything else that makes startup async, like a ``.mem`` file for asm.js, or preloaded file data, etc.). You can turn off async compilation by setting ``WASM_ASYNC_COMPILATION=0``, but that may not work in Chrome due to current limitations there.
 
-- Note that even with async compilation turned off, fetching the WebAssembly binary may need to be an asynchronous operation (since the Web does not allow synchronous binary downloads on the main thread). If you can fetch the binary yourself, you can set ``Module['wasmBinary']`` and it will be used from there, and then (with async compilation off) compilation should be synchronous.
+- Even with async compilation turned off, fetching the WebAssembly binary may
+  still be asynchronous because the browser's main thread cannot download it
+  synchronously. If you fetch the binary yourself, pass the bytes through
+  :js:attr:`Module.wasmBinary` at startup.
 
 Web server setup
 ================
