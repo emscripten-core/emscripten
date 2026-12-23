@@ -109,18 +109,17 @@ protected:
   // called on files that have not been opened.
   virtual off_t getSize() = 0;
 
-  // The poll() events ready on this file when open with `flags`. A file is
-  // writable at any time and readable while it has data; pipes override this.
+  // Regular files are readable even at EOF: read returns zero without waiting.
+  virtual bool isReadReady() { return S_ISREG(mode) || getSize() > 0; }
+
+  // The poll() events ready on this file when open with `flags`.
   virtual short poll(oflags_t flags) {
     auto accessMode = flags & O_ACCMODE;
     short mask = 0;
     if (accessMode == O_WRONLY || accessMode == O_RDWR) {
       mask |= POLLOUT;
     }
-    // TODO: Does this need to consider the position as well? That is, if the
-    // position is at the end, we can't read from the current position at
-    // least. If we update this, make sure the size isn't an error!
-    if ((accessMode == O_RDONLY || accessMode == O_RDWR) && getSize() > 0) {
+    if ((accessMode == O_RDONLY || accessMode == O_RDWR) && isReadReady()) {
       mask |= POLLIN;
     }
     return mask;
