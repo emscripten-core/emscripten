@@ -37,6 +37,9 @@ int main() {
   EmscriptenWebGLContextAttributes attrs;
   emscripten_webgl_init_context_attributes(&attrs);
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = emscripten_webgl_create_context("#canvas", &attrs);
+  EMSCRIPTEN_RESULT result = emscripten_webgl_make_context_current(context);
+  assert(result == EMSCRIPTEN_RESULT_SUCCESS);
+  assert(emscripten_webgl_get_current_context() == context);
   emscripten_set_webglcontextlost_callback("#canvas", 0, 0, context_lost);
   emscripten_set_webglcontextrestored_callback("#canvas", 0, 0, context_restored);
   // When we force a context loss, we should get an event, i.e. context_lost_desired() should get called.
@@ -46,6 +49,8 @@ int main() {
     }, context);
 
   emscripten_webgl_destroy_context(context);
+  assert(emscripten_webgl_get_current_context() == 0);
+  assert(EM_ASM_INT(return !GLctx && !Module['ctx'];));
 
   EM_ASM({
       Module['firstGLContextExt'].loseContext();
