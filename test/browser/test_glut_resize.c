@@ -194,6 +194,15 @@ void reshape(int w, int h) {
 }
 
 int main(int argc, char *argv[]) {
+  /*
+   * Prevent the page from scrolling. On platforms with classic (non-overlay)
+   * scrollbars, e.g. Chrome on Windows, window.innerWidth includes the width
+   * of a vertical scrollbar but a 100% wide fixed canvas does not, so tests 3
+   * and 5 would see a ~17px difference whenever the page overflows the
+   * viewport (e.g. in the small 800x600 windows used when running tests in
+   * parallel).
+   */
+  EM_ASM(document.documentElement.style.overflow = 'hidden');
   get_browser_window_size(&browser_window_size.width, &browser_window_size.height);
 
   /* Make glut initial canvas size be 1/2 of browser window */
