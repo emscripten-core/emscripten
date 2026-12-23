@@ -1003,7 +1003,13 @@ var SyscallsLibrary = {
 #if NODERAWFS
     // The mode bits are not enough here: the answer depends on which host user
     // is asking, so let the host decide.
-    NODEFS.tryFSOperation(() => fs.accessSync(path, amode));
+    try {
+      NODEFS.tryFSOperation(() => fs.accessSync(path, amode));
+    } catch (e) {
+      // node under windows reports EPERM for a write check on a read-only file.
+      if (NODEFS.isWindows && e.errno === EPERM) return -EACCES;
+      throw e;
+    }
 #else
     var lookup = FS.lookupPath(path, { follow: true });
     var node = lookup.node;
