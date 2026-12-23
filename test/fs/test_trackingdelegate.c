@@ -116,8 +116,8 @@ int main() {
   fd = open("/renamed.txt", O_WRONLY);
   close(fd);
   fd = open("/renamed.txt", O_RDWR);
-  char test[] = "test";
-  write(fd, test, 10);
+  char test[10] = "test";
+  write(fd, test, sizeof(test));
   lseek(fd, 0, SEEK_SET);
   char output[100];
   read(fd, output, 100);

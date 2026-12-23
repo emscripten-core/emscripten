@@ -35,7 +35,7 @@ void test_blob_txt() {
   int fd = open("/work/blob.txt", O_RDWR, 0666);
   assert(fd >= 0);
 
-  ssize_t cnt = read(fd, buf, 1000);
+  ssize_t cnt = read(fd, buf, sizeof(buf));
   printf("read blob.txt: %ld, expecting: %lu\n", cnt, file_len);
   assert(cnt == file_len);
   assert(strcmp(buf, content) == 0);
@@ -54,7 +54,7 @@ void test_file_txt() {
   off_t rtn = lseek(fd, offset, SEEK_SET);
   assert(rtn == offset);
 
-  ssize_t cnt = read(fd, buf, 1000);
+  ssize_t cnt = read(fd, buf, sizeof(buf));
   printf("read file.txt: %ld, expecting: %llu\n", cnt, file_len - offset);
   assert(cnt == file_len - offset);
   assert(strncmp(buf, content + offset, file_len - offset) == 0);
