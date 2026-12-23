@@ -4554,6 +4554,8 @@ Module["preRun"] = () => {
   def test_fetch_xhr_abort(self):
     copy_asset('gears.png')
     self.btest_exit('fetch/test_fetch_xhr_abort.cpp', cflags=['-sFETCH_DEBUG', '-sFETCH'])
+    if self.get_setting('FETCH_STREAMING'):
+      self.btest_exit('fetch/test_fetch_xhr_abort.cpp', cflags=['-sFETCH_DEBUG', '-sFETCH', '-DCLOSE_ON_RESPONSE'])
 
   # Tests emscripten_fetch() usage in synchronous mode when used from the main
   # thread proxied to a Worker with -sPROXY_TO_PTHREAD option.

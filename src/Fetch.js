@@ -173,6 +173,9 @@ class FetchXHR {
     let failure = null;
     try {
       const response = await fetch(this._url, fetchOptions);
+      // The request may be aborted while waiting, or by any of the handlers
+      // called below, after which nothing more is reported.
+      if (this._aborted) return;
 
       // Populate response properties once headers are received
       this.status = response.status;
@@ -180,12 +183,11 @@ class FetchXHR {
       this.responseURL = response.url;
       this._responseHeaders = response.headers;
       this._changeReadyState(2); // 2: HEADERS_RECEIVED
-      // The handler may abort the request, after which no further state
-      // changes are reported.
       if (this._aborted) return;
 
       // Start processing the body
       this._changeReadyState(3); // 3: LOADING
+      if (this._aborted) return;
 
       // The body is null for responses that cannot have one, such as a
       // response to HEAD or a 204. Treat it as an empty body.
@@ -199,6 +201,7 @@ class FetchXHR {
 
       while (reader) {
         const { done, value } = await reader.read();
+        if (this._aborted) return;
         if (done) {
           break;
         }

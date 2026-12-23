@@ -687,6 +687,7 @@ def run_test_server():
   finally:
     server.stop()
     server.join()
+    server.server.server_close()
 
 
 # This will hold the ID for each worker process if running in parallel mode,

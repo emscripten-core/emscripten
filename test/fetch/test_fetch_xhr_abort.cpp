@@ -9,6 +9,7 @@
 #include <assert.h>
 #include <emscripten/fetch.h>
 #include <emscripten/em_asm.h>
+#include <emscripten/emscripten.h>
 #include <emscripten/eventloop.h>
 
 // Tests on hosts without a page URL pass an absolute server URL.
@@ -47,6 +48,7 @@ void handleError(emscripten_fetch_t *fetch) {
 }
 
 void finish(void *arg) {
+  printf("done\n");
   exit(0);
 }
 
@@ -58,7 +60,28 @@ void handleStateChange(emscripten_fetch_t *fetch) {
   emscripten_set_timeout(finish, 0, 0);
 }
 
+emscripten_fetch_t *fetch;
+
+#ifdef CLOSE_ON_RESPONSE
+extern "C" EMSCRIPTEN_KEEPALIVE void closeOnResponse() {
+  handleStateChange(fetch);
+}
+#endif
+
 int main() {
+#ifdef CLOSE_ON_RESPONSE
+  // Close the fetch once fetch() has a response, before the fetch backend
+  // gets to handle that response.
+  EM_ASM({
+    var originalFetch = globalThis.fetch;
+    globalThis.fetch = (...args) => {
+      globalThis.fetch = originalFetch;
+      var response = originalFetch(...args);
+      response.then(() => _closeOnResponse());
+      return response;
+    };
+  });
+#endif
   emscripten_fetch_attr_t attr;
   emscripten_fetch_attr_init(&attr);
   strcpy(attr.requestMethod, "GET");
@@ -66,6 +89,6 @@ int main() {
   attr.onsuccess = handleSuccess;
   attr.onerror = handleError;
   attr.onreadystatechange = handleStateChange;
-  auto fetch = emscripten_fetch(&attr, SERVER "/gears.png");
+  fetch = emscripten_fetch(&attr, SERVER "/gears.png");
   return 0;
 }

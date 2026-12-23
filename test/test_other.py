@@ -14564,7 +14564,8 @@ int main() {
     'request_headers': ('test_fetch_response_headers.cpp', 'Header value: 1, 2', ['-DSKIP_SYNC_FETCH_TESTS']),
     'stream': ('test_fetch_stream_async.c', '100.00% complete'),
     'stream_setting': ('test_fetch_stream_async.c', '100.00% complete', ['-sFETCH_STREAMING']),
-    'abort': ('test_fetch_xhr_abort.cpp', 'aborted with emscripten_fetch_close()', ['-sEXIT_RUNTIME']),
+    'abort': ('test_fetch_xhr_abort.cpp', 'done', ['-sEXIT_RUNTIME']),
+    'abort_on_response': ('test_fetch_xhr_abort.cpp', 'done', ['-sEXIT_RUNTIME', '-DCLOSE_ON_RESPONSE']),
     # Synchronous fetches are not supported by this backend.
     'sync': ('test_fetch_to_memory_sync.c', 'failed, HTTP failure status code: 0.', ['-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME']),
   })
