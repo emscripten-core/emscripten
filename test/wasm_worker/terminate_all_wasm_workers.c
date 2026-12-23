@@ -7,7 +7,7 @@
 // Tests that calling emscripten_terminate_all_wasm_workers() properly terminates
 // each child Wasm Worker of the calling thread.
 
-volatile int worker_started = 0;
+_Atomic int worker_started = 0;
 
 void this_function_should_not_be_called(void *userData) {
   worker_started = -1;
@@ -22,6 +22,11 @@ void test_passed(void *userData) {
     emscripten_err("test_passed");
 #ifdef REPORT_RESULT
     REPORT_RESULT(0/*ok*/);
+#endif
+  } else {
+    emscripten_errf("test failed: expected worker_started == 2, got %d", worker_started);
+#ifdef REPORT_RESULT
+    REPORT_RESULT(1/*fail*/);
 #endif
   }
 }
