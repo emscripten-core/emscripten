@@ -16,6 +16,9 @@
 #include <emscripten/heap.h>
 #include <emscripten/html5.h>
 #include <emscripten/syscalls.h>
+#include <emscripten/threading.h>
+#include <errno.h>
+#include <math.h>
 #include <mutex>
 #include <poll.h>
 #include <sys/ioctl.h>
@@ -1436,7 +1439,8 @@ int __syscall_pipe2(int fd[2], int flags) {
   return 0;
 }
 
-int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
+// Compute revents for every fd and return how many are ready.
+static int doPoll(struct pollfd* fds, nfds_t nfds) {
   auto fileTable = wasmFS.getFileTable().locked();
 
   // Process the list of FDs and compute their revents masks. Count the number
@@ -1464,14 +1468,74 @@ int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
     }
     pollfd->revents = mask;
   }
-  // TODO: This should block based on the timeout. The old FS did not do so due
-  //       to web limitations, which we should perhaps revisit (especially with
-  //       pthreads and asyncify).
   return nonzero;
 }
 
-// libc routes zero-timeout poll() calls here (see musl's poll.c). WasmFS's
-// __syscall_poll never blocks, so the zero-timeout probe is the same call.
+int __syscall_poll(struct pollfd* fds, nfds_t nfds, int timeout) {
+  struct PollRegistrations {
+    std::vector<std::shared_ptr<OpenFileState>> files;
+    std::vector<WaitRegistration> regs;
+
+    static void unregisterOnCancel(void* arg) {
+      auto* registrations = static_cast<PollRegistrations*>(arg);
+      registrations->regs.clear();
+      registrations->files.clear();
+    }
+  };
+
+  if (timeout == 0) {
+    return doPoll(fds, nfds);
+  }
+
+  PollWaiter::Deadline deadline;
+  if (timeout > 0) {
+    deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
+  }
+
+  PollWaiter waiter;
+  PollRegistrations registrations;
+  registrations.files.reserve(nfds);
+  registrations.regs.reserve(nfds);
+
+  // Registration before first iteration
+  {
+    auto fileTable = wasmFS.getFileTable().locked();
+    for (nfds_t i = 0; i < nfds; i++) {
+      auto fd = fds[i].fd;
+      if (fd < 0) {
+        continue;
+      }
+      auto openFile = fileTable.getEntry(fd);
+      if (!openFile) {
+        continue;
+      }
+      auto file = openFile->locked().getFile();
+      if (auto* queue = file->getWaitQueue()) {
+        registrations.files.push_back(openFile);
+        registrations.regs.emplace_back(*queue, waiter);
+      }
+    }
+  }
+
+  int nonzero;
+  // If the thread is cancelled while it waits, this handler unregisters the
+  // waiter. There must be no return between the push and the pop, which is
+  // why the loop breaks instead of returning.
+  pthread_cleanup_push(PollRegistrations::unregisterOnCancel, &registrations);
+  bool timedOut = false;
+  for (;;) {
+    nonzero = doPoll(fds, nfds);
+    if (nonzero || timedOut) {
+      break;
+    }
+    timedOut = !waiter.wait(deadline);
+  }
+  pthread_cleanup_pop(0);
+  return nonzero;
+}
+
+// libc routes zero-timeout poll() calls here (see musl's poll.c).
 int __syscall_poll_nonblocking(struct pollfd* fds, nfds_t nfds) {
   return __syscall_poll(fds, nfds, 0);
 }
