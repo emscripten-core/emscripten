@@ -9031,6 +9031,16 @@ NODEFS is no longer included by default; build with -lnodefs.js
   })
   def test_wrap_malloc(self, args):
     self.do_runf('core/test_wrap_malloc.c', 'done\n', cflags=args)
+
+  @no_asan('cannot replace malloc/free with ASan')
+  @no_lsan('cannot replace malloc/free with LSan')
+  @parameterized({
+    '': ([],),
+    'emmalloc': (['-sMALLOC=emmalloc'],),
+    # TODO: investigate removing `-sABORTING_MALLOC=0`
+    'mimalloc': (['-sMALLOC=mimalloc', '-sABORTING_MALLOC=0'],),
+  })
+  def test_wrap_malloc_cpp(self, args):
     self.do_runf('core/test_wrap_malloc.cpp', 'done\n', cflags=args)
 
   def test_environment(self):
