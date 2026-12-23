@@ -93,6 +93,21 @@ behavior.
   The commandline arguments. The value of ``arguments`` contains the values
   returned if compiled code checks ``argc`` and ``argv``.
 
+.. js:attribute:: Module.wasmBinary
+
+  If you already have the bytes of the generated ``.wasm`` file, supply them
+  as a ``Uint8Array`` at startup so the runtime can skip loading the file.
+
+  Include ``wasmBinary`` in ``INCOMING_MODULE_JS_API`` alongside any other
+  properties you supply. For example, if you link with
+  ``-sMODULARIZE -sINCOMING_MODULE_JS_API=wasmBinary -o app.mjs``, pass the
+  bytes to the factory:
+
+  .. code-block:: javascript
+
+    import createModule from './app.mjs';
+    const instance = await createModule({ 'wasmBinary': bytes });
+
 .. js:attribute:: Module.wasmMemory
 
   Allows you to provide your own ``WebAssembly.Memory`` to use as the memory.
