@@ -194,6 +194,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       'EXT_render_snorm',
       'EXT_texture_norm16',
       'NV_shader_noperspective_interpolation',
+      'OES_draw_buffers_indexed',
       'OES_sample_variables',
       'OES_shader_multisample_interpolation',
       'WEBGL_clip_cull_distance',
@@ -1212,6 +1213,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #endif
 #if MAX_WEBGL_VERSION >= 2
       // Extensions that are available from WebGL >= 2 (no-op if called on a WebGL 1 context active)
+      webgl_enable_OES_draw_buffers_indexed(gl);
       webgl_enable_WEBGL_draw_instanced_base_vertex_base_instance(gl);
       webgl_enable_WEBGL_multi_draw_instanced_base_vertex_base_instance(gl);
 

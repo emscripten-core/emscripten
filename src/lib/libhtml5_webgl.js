@@ -326,6 +326,12 @@ var LibraryHtml5WebGL = {
     GL.deleteContext(contextHandle);
   },
 
+#if MAX_WEBGL_VERSION >= 2
+  emscripten_webgl_enable_OES_draw_buffers_indexed__proxy: 'sync_on_webgl_context_handle_thread',
+  emscripten_webgl_enable_OES_draw_buffers_indexed: (contextHandle) =>
+    webgl_enable_OES_draw_buffers_indexed(GL.getContext(contextHandle).GLctx),
+#endif
+
   emscripten_webgl_enable_extension__proxy: 'sync_on_webgl_context_handle_thread',
   emscripten_webgl_enable_extension: (contextHandle, extension) => {
     var context = GL.getContext(contextHandle);
@@ -346,6 +352,7 @@ var LibraryHtml5WebGL = {
 #endif
 
 #if MAX_WEBGL_VERSION >= 2
+    if (extString == 'OES_draw_buffers_indexed') webgl_enable_OES_draw_buffers_indexed(context.GLctx);
     if (extString == 'WEBGL_draw_instanced_base_vertex_base_instance') webgl_enable_WEBGL_draw_instanced_base_vertex_base_instance(GLctx);
     if (extString == 'WEBGL_multi_draw_instanced_base_vertex_base_instance') webgl_enable_WEBGL_multi_draw_instanced_base_vertex_base_instance(GLctx);
 #endif
@@ -357,6 +364,7 @@ var LibraryHtml5WebGL = {
 
 #elif ASSERTIONS || GL_ASSERTIONS
     if (['ANGLE_instanced_arrays',
+         'OES_draw_buffers_indexed',
          'OES_vertex_array_object',
          'WEBGL_draw_buffers',
          'WEBGL_multi_draw',

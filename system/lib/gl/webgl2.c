@@ -12,7 +12,7 @@
 #include <stdlib.h>
 
 #include <webgl/webgl1.h>
-#include <webgl/webgl2.h>
+#include <webgl/webgl2_ext.h>
 
 #include "webgl_internal.h"
 
@@ -127,6 +127,15 @@ ASYNC_GL_FUNCTION_5(EM_FUNC_SIG_VIIIII, void, glTexStorage2D, GLenum, GLsizei, G
 ASYNC_GL_FUNCTION_6(EM_FUNC_SIG_VIIIIII, void, glTexStorage3D, GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei);
 VOID_SYNC_GL_FUNCTION_5(EM_FUNC_SIG_VIIIII, void, glGetInternalformativ, GLenum, GLenum, GLenum, GLsizei, GLint *);
 
+ASYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glEnableiOES, GLenum, GLuint);
+ASYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glDisableiOES, GLenum, GLuint);
+RET_SYNC_GL_FUNCTION_2(EM_FUNC_SIG_III, GLboolean, glIsEnablediOES, GLenum, GLuint);
+ASYNC_GL_FUNCTION_2(EM_FUNC_SIG_VII, void, glBlendEquationiOES, GLuint, GLenum);
+ASYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIII, void, glBlendEquationSeparateiOES, GLuint, GLenum, GLenum);
+ASYNC_GL_FUNCTION_3(EM_FUNC_SIG_VIII, void, glBlendFunciOES, GLuint, GLenum, GLenum);
+ASYNC_GL_FUNCTION_5(EM_FUNC_SIG_VIIIII, void, glBlendFuncSeparateiOES, GLuint, GLenum, GLenum, GLenum, GLenum);
+ASYNC_GL_FUNCTION_5(EM_FUNC_SIG_VIIIII, void, glColorMaskiOES, GLuint, GLboolean, GLboolean, GLboolean, GLboolean);
+
 // Extensions that are aliases for the proxying functions defined above.
 // Normally these aliases get defined in library_webgl.js but when building with
 // __EMSCRIPTEN_OFFSCREEN_FRAMEBUFFER__ we want to intercept them in native
@@ -174,6 +183,14 @@ void *_webgl2_match_ext_proc_address_without_suffix(const char *name) {
   RETURN_FN_WITH_SUFFIX(glIsVertexArray, OES);
   RETURN_FN_WITH_SUFFIX(glDrawBuffers, EXT);
   RETURN_FN_WITH_SUFFIX(glDrawBuffers, WEBGL);
+  RETURN_FN_WITH_SUFFIX(glEnablei, OES);
+  RETURN_FN_WITH_SUFFIX(glDisablei, OES);
+  RETURN_FN_WITH_SUFFIX(glIsEnabledi, OES);
+  RETURN_FN_WITH_SUFFIX(glBlendEquationi, OES);
+  RETURN_FN_WITH_SUFFIX(glBlendEquationSeparatei, OES);
+  RETURN_FN_WITH_SUFFIX(glBlendFunci, OES);
+  RETURN_FN_WITH_SUFFIX(glBlendFuncSeparatei, OES);
+  RETURN_FN_WITH_SUFFIX(glColorMaski, OES);
 
   return 0;
 }
@@ -307,7 +324,14 @@ void *emscripten_webgl2_get_proc_address(const char *name) {
   RETURN_FN(glDrawBuffersWEBGL);
 
   // WebGL 2 extensions:
-  // (currently none)
+  RETURN_FN(glEnableiOES);
+  RETURN_FN(glDisableiOES);
+  RETURN_FN(glIsEnablediOES);
+  RETURN_FN(glBlendEquationiOES);
+  RETURN_FN(glBlendEquationSeparateiOES);
+  RETURN_FN(glBlendFunciOES);
+  RETURN_FN(glBlendFuncSeparateiOES);
+  RETURN_FN(glColorMaskiOES);
 
   return 0;
 }

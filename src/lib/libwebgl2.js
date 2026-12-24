@@ -442,6 +442,16 @@ var LibraryWebGL2 = {
           }
         } else if (result instanceof WebGLBuffer) {
           ret = result.name | 0;
+        } else if (Array.isArray(result)) {
+          // OES_draw_buffers_indexed returns four booleans for COLOR_WRITEMASK.
+          if (type == EM_FUNC_SIG_PARAM_J) {
+            for (var i = 0; i < result.length; ++i) {
+              writeI53ToI64(data + 8 * i, result[i]);
+            }
+          } else {
+            HEAP32.set(result, {{{ getHeapOffset('data', 'i32') }}});
+          }
+          return;
         } else {
           GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
@@ -927,6 +937,47 @@ var LibraryWebGL2 = {
     _glDrawElements(mode, count, type, indices);
   },
 #endif
+
+  $webgl_enable_OES_draw_buffers_indexed: (ctx) => {
+    var ext = ctx.getExtension('OES_draw_buffers_indexed');
+    if (ext) {
+      ctx.drawBuffersIndexed = ext;
+      // The WebGL extension omits isEnablediOES. Keep the indexed blend state
+      // changed through these entry points so GLES3 callers can query it.
+      ctx.drawBuffersIndexedEnabled ||= new Uint8Array(ctx.getParameter(0x8824 /*GL_MAX_DRAW_BUFFERS*/));
+    }
+    return !!ext;
+  },
+
+  glEnableiOES: (target, index) => {
+    GLctx.drawBuffersIndexed['enableiOES'](target, index);
+    if (target == GL_BLEND && index < GLctx.drawBuffersIndexedEnabled.length) GLctx.drawBuffersIndexedEnabled[index] = 1;
+  },
+  glDisableiOES: (target, index) => {
+    GLctx.drawBuffersIndexed['disableiOES'](target, index);
+    if (target == GL_BLEND && index < GLctx.drawBuffersIndexedEnabled.length) GLctx.drawBuffersIndexedEnabled[index] = 0;
+  },
+  glIsEnablediOES: (target, index) => {
+#if GL_TRACK_ERRORS
+    if (target != GL_BLEND) {
+      GL.recordError(GL_INVALID_ENUM);
+      return 0;
+    }
+    if (index >= GLctx.drawBuffersIndexedEnabled.length) {
+      GL.recordError(GL_INVALID_VALUE);
+      return 0;
+    }
+#endif
+    return !!GLctx.drawBuffersIndexedEnabled[index];
+  },
+  glBlendEquationiOES: (buf, mode) => GLctx.drawBuffersIndexed['blendEquationiOES'](buf, mode),
+  glBlendEquationSeparateiOES: (buf, modeRGB, modeAlpha) =>
+    GLctx.drawBuffersIndexed['blendEquationSeparateiOES'](buf, modeRGB, modeAlpha),
+  glBlendFunciOES: (buf, src, dst) => GLctx.drawBuffersIndexed['blendFunciOES'](buf, src, dst),
+  glBlendFuncSeparateiOES: (buf, srcRGB, dstRGB, srcAlpha, dstAlpha) =>
+    GLctx.drawBuffersIndexed['blendFuncSeparateiOES'](buf, srcRGB, dstRGB, srcAlpha, dstAlpha),
+  glColorMaskiOES: (buf, r, g, b, a) =>
+    GLctx.drawBuffersIndexed['colorMaskiOES'](buf, !!r, !!g, !!b, !!a),
 
   glDrawArraysInstancedBaseInstanceWEBGL__sig: 'viiiii',
   glDrawArraysInstancedBaseInstanceWEBGL: (mode, first, count, instanceCount, baseInstance) => {
