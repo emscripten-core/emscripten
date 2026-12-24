@@ -175,6 +175,46 @@ var LibraryDylink = {
   $unresolvedSymbols__internal: true,
   $unresolvedSymbols: 'new Set()',
 
+  // The exports of the main module's wasm instance.
+  // The address of a main module symbol is only stored in the GOT when it is
+  // first needed.
+  $mainModuleExports__internal: true,
+  $mainModuleExports: undefined,
+
+  $getMainModuleExport__internal: true,
+  $getMainModuleExport: (symName) => {
+    if (!mainModuleExports || isInternalSym(symName)) {
+      return;
+    }
+    // Same precedence as `updateGOT`.
+    var value =
+#if EMULATE_FUNCTION_POINTER_CASTS
+      mainModuleExports['fpcast$' + symName] ??
+#endif
+#if !WASM_BIGINT
+      mainModuleExports['orig$' + symName] ??
+#endif
+      mainModuleExports[symName];
+    if (typeof value === 'function' || typeof value?.value === POINTER_JS_TYPE) {
+      return value;
+    }
+  },
+
+  // Called once the main module has been instantiated.
+  $setMainModuleExports__internal: true,
+  $setMainModuleExports: (exports) => {
+    mainModuleExports = exports;
+    // Addresses requested while instantiating the main module itself.
+    for (var symName in GOT) {
+      if (GOT[symName].value == UNDEFINED_ADDR) {
+        var value = getMainModuleExport(symName);
+        if (value) {
+          setGOTEntry(symName, exportToAddress(value));
+        }
+      }
+    }
+  },
+
   $exportToAddress__internal: true,
   $exportToAddress: (value) => {
     if (typeof value === 'function') {
@@ -183,10 +223,11 @@ var LibraryDylink = {
     return value.value;
   },
 
+  // Main module exports count as defined even before they are stored in the GOT.
   $isGOTEntryDefined__internal: true,
   $isGOTEntryDefined: (symName) => {
     var entry = GOT[symName];
-    return entry && entry.value != UNDEFINED_ADDR;
+    return entry ? entry.value != UNDEFINED_ADDR : !!getMainModuleExport(symName);
   },
 
   // Returns the GOT entry for `symName`, creating it if needed.
@@ -197,7 +238,8 @@ var LibraryDylink = {
 #if DYLINK_DEBUG == 2
       dbg(`new GOT entry: ${symName}`);
 #endif
-      entry = GOT[symName] = new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true}, UNDEFINED_ADDR);
+      var exp = getMainModuleExport(symName);
+      entry = GOT[symName] = new WebAssembly.Global({'value': POINTER_WASM_TYPE, 'mutable': true}, exp ? exportToAddress(exp) : UNDEFINED_ADDR);
     }
     return entry;
   },
@@ -350,8 +392,8 @@ var LibraryDylink = {
         setGOTEntry(symName, newValue);
       }
 #if DYLINK_DEBUG
-      else if (GOT[symName].value != value) {
-        dbg(`updateGOT: EXISTING SYMBOL: ${symName} : ${GOT[symName].value} (${value})`);
+      else if (GOT[symName]?.value != value) {
+        dbg(`updateGOT: EXISTING SYMBOL: ${symName} : ${GOT[symName]?.value} (${value})`);
       }
 #endif
     }
@@ -1394,6 +1436,7 @@ var LibraryDylink = {
     var symDict = lib.exports;
     var symName = Object.keys(symDict)[symbolIndex];
     var sym = symDict[symName];
+    sym = unwrapAsyncifyExport(sym);
     var result = addFunctionInternal(sym, sym.sig);
 #if DYLINK_DEBUG
     dbg(`_dlsym_catchup: result=${result}`);

@@ -2514,6 +2514,161 @@ Module['postRun'] = () => {
     self.run_process(cmd + ['-L.'])
     self.run_js('a.out.js')
 
+  @parameterized({
+    '': ([],),
+    'pthread': (['-pthread', '-Wno-experimental', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'],),
+    'debug': (['-sDYLINK_DEBUG'],),
+  })
+  def test_dylink_main_got(self, args):
+    # GOT entries for main module exports are created lazily, when a side
+    # module first asks for them.  Check that the addresses side modules see
+    # match the main module's, including for symbols that the main module
+    # never takes the address of itself, and that main module definitions
+    # take precedence over side module ones.
+    create_file('side1.c', r'''
+    // Also defined in the main module.  The main module's definitions win.
+    // Nothing takes their address before side2 is loaded.
+    int dup_fn(void) { return 2; }
+    int dup_var = 2;
+    ''')
+    create_file('side2.c', r'''
+    int main_fn(void);
+    extern int main_var;
+    int dup_fn(void);
+    extern int dup_var;
+
+    void* side2_main_fn() { return (void*)&main_fn; }
+    int* side2_main_var() { return &main_var; }
+    void* side2_dup_fn() { return (void*)&dup_fn; }
+    int* side2_dup_var() { return &dup_var; }
+    ''')
+    create_file('main.c', r'''
+    #include <assert.h>
+    #include <dlfcn.h>
+    #include <stdio.h>
+    #include <emscripten.h>
+
+    EMSCRIPTEN_KEEPALIVE int main_fn(void) { return 1; }
+    EMSCRIPTEN_KEEPALIVE int main_var = 1;
+    EMSCRIPTEN_KEEPALIVE int dup_fn(void) { return 1; }
+    EMSCRIPTEN_KEEPALIVE int dup_var = 1;
+
+    void* side2_main_fn();
+    int* side2_main_var();
+    void* side2_dup_fn();
+    int* side2_dup_var();
+
+    typedef int (*fn_t)(void);
+
+    int main() {
+      fn_t f = side2_main_fn();
+      assert(f == dlsym(RTLD_DEFAULT, "main_fn"));
+      assert(f() == 1);
+      assert(side2_main_var() == &main_var);
+
+      f = side2_dup_fn();
+      assert(f == dlsym(RTLD_DEFAULT, "dup_fn"));
+      assert(f() == 1);
+      assert(side2_dup_var() == &dup_var);
+      assert(*side2_dup_var() == 1);
+
+      printf("done\n");
+      return 0;
+    }
+    ''')
+    self.emcc('side1.c', ['-sSIDE_MODULE', '-o', 'libside1.so'] + args)
+    self.emcc('side2.c', ['-sSIDE_MODULE', '-o', 'libside2.so'] + args)
+    self.do_runf('main.c', 'done\n', cflags=['-sMAIN_MODULE=2', 'libside1.so', 'libside2.so'] + args)
+
+  @parameterized({
+    '': ([],),
+    'asyncify': (['-sASYNCIFY'],),
+  })
+  def test_dylink_main_got_dlsym_pthread(self, args):
+    # The main module never takes the address of `main_fn1` or `main_fn2`, so
+    # the first `dlsym` of each allocates a new table slot.  Other threads
+    # replay those allocations (see `_dlsym_catchup_js`), and must put the same
+    # functions in the same slots: the wasm export itself, not the JS wrapper
+    # that Asyncify puts around it.
+    create_file('main.c', r'''
+    #include <assert.h>
+    #include <dlfcn.h>
+    #include <pthread.h>
+    #include <stdio.h>
+    #include <emscripten.h>
+
+    EMSCRIPTEN_KEEPALIVE int main_fn1(void) { return 41; }
+    EMSCRIPTEN_KEEPALIVE int main_fn2(void) { return 42; }
+
+    typedef int (*fn_t)(void);
+
+    fn_t g_fn1;
+    fn_t g_fn2;
+
+    void* thread_main(void* arg) {
+      // Call the pointers before calling dlsym on this thread, to verify that
+      // `_dlsym_catchup_js` already populated the worker's table.
+      assert(g_fn2() == 42);
+      assert(g_fn1() == 41);
+      fn_t f2 = dlsym(RTLD_DEFAULT, "main_fn2");
+      fn_t f1 = dlsym(RTLD_DEFAULT, "main_fn1");
+      assert(f1 == g_fn1);
+      assert(f2 == g_fn2);
+      return NULL;
+    }
+
+    int main() {
+      g_fn1 = dlsym(RTLD_DEFAULT, "main_fn1");
+      g_fn2 = dlsym(RTLD_DEFAULT, "main_fn2");
+      assert(g_fn1 && g_fn1() == 41);
+      assert(g_fn2 && g_fn2() == 42);
+
+      pthread_t t;
+      pthread_create(&t, NULL, thread_main, NULL);
+      pthread_join(t, NULL);
+      printf("done\n");
+      return 0;
+    }
+    ''')
+    self.do_runf('main.c', 'done\n', cflags=['-sMAIN_MODULE=2', '-pthread', '-Wno-experimental', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'] + args)
+
+  def test_dylink_main_got_abort_on_exceptions(self):
+    # With lazy main-module GOT population, `functionsInTableMap` may be
+    # initialized after `instrumentWasmTableWithAbort` wraps `wasmTable.get`.
+    # Ensure functions already in the main module's static table do not get a
+    # duplicate slot when looked up later via `dlsym` or a side module's GOT.
+    create_file('side.c', r'''
+    int addr_taken_fn(void);
+    void* side_get_fn(void) { return (void*)&addr_taken_fn; }
+    ''')
+    create_file('main.c', r'''
+    #include <assert.h>
+    #include <dlfcn.h>
+    #include <stdio.h>
+    #include <emscripten.h>
+
+    EMSCRIPTEN_KEEPALIVE int addr_taken_fn(void) { return 42; }
+
+    typedef int (*fn_t)(void);
+    typedef void* (*get_fn_t)(void);
+
+    int main() {
+      volatile fn_t direct = &addr_taken_fn;
+      assert(direct == dlsym(RTLD_DEFAULT, "addr_taken_fn"));
+
+      void* lib = dlopen("./libside.so", RTLD_NOW);
+      assert(lib);
+      get_fn_t side_get_fn = (get_fn_t)dlsym(lib, "side_get_fn");
+      assert(side_get_fn);
+      assert(side_get_fn() == (void*)direct);
+
+      printf("done\n");
+      return 0;
+    }
+    ''')
+    self.emcc('side.c', ['-sSIDE_MODULE', '-o', 'libside.so'])
+    self.do_runf('main.c', 'done\n', cflags=['-sMAIN_MODULE=2', '-sABORT_ON_WASM_EXCEPTIONS'])
+
   def test_dylink_dependencies_rpath(self):
     create_file('side1.c', r'''
     #include <stdio.h>
