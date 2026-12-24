@@ -494,10 +494,14 @@ var splitModuleProxyHandler = {
 #if RUNTIME_DEBUG
             dbg('instantiated deferred module, continuing');
 #endif
-            return wasmTable.get({{{ toIndexType('base') }}})(...args);
+            var func = wasmTable.get({{{ toIndexType('base') }}});
+#if JSPI
+            func = Asyncify.trackEntry(func, false);
+#endif
+            return func(...args);
           };
 #if JSPI
-          return new WebAssembly.Suspending(ret);
+          return new WebAssembly.Suspending(Asyncify.trackResume(ret));
 #else
           return ret;
 #endif
