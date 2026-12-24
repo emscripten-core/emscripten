@@ -462,8 +462,15 @@ int emscripten_dispatch_to_thread_async_(pthread_t target_thread,
 static void sync_run_in_main_thread(em_queued_call* call) {
   emscripten_async_run_in_main_thread(call);
 
+  // Disable cancellation while waiting. We cannot safely unwind here because
+  // `call` is stack-allocated and still in use by the main thread.
+  int old_cancel_state;
+  pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old_cancel_state);
+
   // Enter to wait for the operation to complete.
   emscripten_wait_for_call_v(call, INFINITY);
+
+  pthread_setcancelstate(old_cancel_state, NULL);
 }
 
 int emscripten_sync_run_in_main_runtime_thread_(EM_FUNC_SIGNATURE sig, void* func_ptr, ...) {
