@@ -10789,7 +10789,7 @@ int main() {
     # emscripten_wget.c also references headers from Clang's resource directory.
     libhtml5 = os.path.join(cache_dir, 'sysroot', 'lib', 'wasm32-emscripten', 'libhtml5.a')
     sources = self.run_process([LLVM_DWARFDUMP, libhtml5, '--show-sources'], stdout=PIPE).stdout
-    self.assertIn('/emsdk/clang/include/', sources)
+    self.assertTrue(any(path.startswith('/emsdk/clang/include/') for path in utils.normalize_path(sources).splitlines()))
 
   @parameterized({
     'O0': (['-O0'],),
