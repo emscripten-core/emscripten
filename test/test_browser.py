@@ -4734,6 +4734,7 @@ Module["preRun"] = () => {
   # Tests that time in a pthread is relative to the main thread, so measurements
   # on different threads are still monotonic, as if checking a single central
   # clock.
+  @no_firefox('https://bugzil.la/2109967')
   def test_pthread_reltime(self):
     self.btest_exit('pthread/test_pthread_reltime.cpp', cflags=['-pthread', '-sPTHREAD_POOL_SIZE'])
 
