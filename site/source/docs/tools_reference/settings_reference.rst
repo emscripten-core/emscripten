@@ -2798,6 +2798,11 @@ differences:
  - XHR supports overriding mime types
  - Fetch supports streaming data using the 'onprogress' callback
 
+Independently of this setting, the DOM Fetch backend is used for all requests
+in environments that do not have XMLHttpRequest, such as Node.js. Streaming
+requests work there without this setting, and synchronous requests are not
+supported.
+
 If set to a value of 2, only the DOM Fetch backend will be used. This should
 only be used in testing.
 

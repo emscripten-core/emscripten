@@ -4,6 +4,7 @@
 # found in the LICENSE file.
 
 import atexit
+import contextlib
 import logging
 import os
 import plistlib
@@ -559,8 +560,19 @@ def make_test_server(in_queue, out_queue, port):
           self.send_header('Content-type', 'text/plain')
           self.end_headers()
           self.wfile.write(b'OK')
+        elif code in {204, 205, 304}:
+          # These responses have no body.
+          self.send_response(code)
+          self.end_headers()
         else:
           self.send_error(400, f'Not implemented for {code}')
+      elif info.path.startswith('/header/'):
+        # Respond with the value of the named request header.
+        values = self.headers.get_all(info.path[len('/header/'):], [])
+        self.send_response(200)
+        self.send_header('Content-type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(', '.join(values).encode())
       elif 'report_' in self.path:
         # for debugging, tests may encode the result and their own url (window.location) as result|url
         if '|' in self.path:
@@ -660,6 +672,22 @@ class HttpServerThread(threading.Thread):
     """Create a server instance and serve forever until stop() is called."""
     # Start the server's main loop (this blocks until shutdown() is called)
     self.server.serve_forever()
+
+
+@contextlib.contextmanager
+def run_test_server():
+  """Run the harness server on a free port, serving the current directory.
+
+  For tests that make HTTP requests without a browser. Yields the server URL.
+  """
+  server = HttpServerThread(make_test_server(None, None, 0))
+  server.start()
+  try:
+    yield f'http://127.0.0.1:{server.server.server_port}'
+  finally:
+    server.stop()
+    server.join()
+    server.server.server_close()
 
 
 # This will hold the ID for each worker process if running in parallel mode,
