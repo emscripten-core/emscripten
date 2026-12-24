@@ -45,7 +45,7 @@ void loop() {
         printf("type: %s, timestamp: %u, touchId: %llu, fingerId: %llu, x: %f, y: %f, dx: %f, dy: %f, pressure: %f\n",
           TouchFingerTypeToString(event.type), t->timestamp, t->touchId, t->fingerId, t->x, t->y, t->dx, t->dy, t->pressure);
 
-        if (t->timestamp != 0 && t->x >= 0.f && t->x <= 1.f && t->y >= 0.f && t->y <= 1.f && t->pressure >= 0.f && t->pressure <= 1.f) {
+        if (t->x >= 0.f && t->x <= 1.f && t->y >= 0.f && t->y <= 1.f && t->pressure >= 0.f && t->pressure <= 1.f) {
           if (event.type == SDL_FINGERDOWN) { got_down = 1; progress(); }
           if (event.type == SDL_FINGERMOTION) { got_move = 1; progress(); }
           if (event.type == SDL_FINGERDOWN) { got_up = 1; progress(); }
