@@ -7,7 +7,16 @@
 #include Fetch.js
 
 var LibraryFetch = {
+#if PTHREADS
+  // A thread's in-flight fetches are aborted when it exits, without calling
+  // back into it.
+  $Fetch__postset: `Fetch.init();
+    pthreadExitHooks.push(() => {
+      for (var id = 1; id < Fetch.xhrs.allocated.length; id++) _emscripten_fetch_free(id);
+    });`,
+#else
   $Fetch__postset: 'Fetch.init();',
+#endif
   $Fetch: Fetch,
   _emscripten_fetch_get_response_headers_length: fetchGetResponseHeadersLength,
   _emscripten_fetch_get_response_headers: fetchGetResponseHeaders,

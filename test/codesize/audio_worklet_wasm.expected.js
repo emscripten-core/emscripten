@@ -1,4 +1,4 @@
-var m = globalThis.Module || typeof Module !== "undefined" ? Module : {}, r = !!globalThis.WorkerGlobalScope, t = !!globalThis.AudioWorkletGlobalScope, u = globalThis.name == "em-ww" || t, v, x, K, E, G, J, W, P, F, D, C, X, A, Z, H;
+var m = globalThis.Module || typeof Module !== "undefined" ? Module : {}, r = !!globalThis.WorkerGlobalScope, t = !!globalThis.AudioWorkletGlobalScope, u = globalThis.name == "em-ww" || t, v, x, K, E, G, R, I, W, O, F, D, C, X, A, Z, H;
 
 function w(a) {
     v = a;
@@ -39,11 +39,11 @@ if (t) {
                 var l = d.length, n = g.length, e, q, h = (l + n) * 12, p = 0;
                 for (e of d) p += e.length;
                 p *= this.v;
-                var I = 0;
-                for (e of g) I += e.length;
-                p += I * this.v;
-                var O = 0;
-                for (e in f) ++O, h += 8, p += f[e].byteLength;
+                var J = 0;
+                for (e of g) J += e.length;
+                p += J * this.v;
+                var P = 0;
+                for (e in f) ++P, h += 8, p += f[e].byteLength;
                 var Y = C(), B = h + p + 15 & -16;
                 h = D(B);
                 p = h + (B - p);
@@ -61,7 +61,7 @@ if (t) {
                 f = h;
                 for (e of g) G[h >> 2] = e.length, G[h + 4 >> 2] = this.u, G[h + 8 >> 2] = p, h += 12, 
                 p += this.v * e.length;
-                if (l = this.A(l, B, n, f, O, d, this.B)) for (e of g) for (q of e) q.set(this.C[--I]);
+                if (l = this.A(l, B, n, f, P, d, this.B)) for (e of g) for (q of e) q.set(this.C[--J]);
                 F(Y);
                 return !!l;
             }
@@ -83,14 +83,14 @@ if (t) {
         c = c.data;
         c._boot ? w(c) : c._wpn ? (registerProcessor(c._wpn, a(c.K)), port.postMessage({
             _wsc: c.A,
-            D: [ c.L, 1, c.B ]
+            D: [ c.M, 1, c.B ]
         })) : c._wsc && A.get(c._wsc)(...c.D);
     };
 }
 
 function y() {
     var a = x.buffer;
-    J = new Uint8Array(a);
+    I = new Uint8Array(a);
     K = new Int32Array(a);
     G = new Uint32Array(a);
     E = new Float32Array(a);
@@ -108,11 +108,21 @@ var L = [], M = a => {
     var b = a._wsc;
     b && A.get(b)(...a.x);
 }, aa = () => {
-    P(0, !r && !t, !u, r && !t);
+    O(0, !r && !t, !u, r && !t);
 }, ba = ({data: a}) => {
     var b = a._wsc;
     b && A.get(b)(...a.D);
-}, Q = {}, ca = (a, b, c, k, d, g, f) => {
+}, Q = {};
+
+if (globalThis.performance?.timeOrigin) {
+    let a = performance.timeOrigin;
+    R = () => a + performance.now();
+} else {
+    let a = 0;
+    R = () => a = Math.max(a, Date.now() + (v?.L ?? 0));
+}
+
+var ca = (a, b, c, k, d, g, f) => {
     var l = Q[b], n = l.audioWorklet;
     d = () => {
         A.get(g)(b, 0, f);
@@ -130,11 +140,12 @@ var L = [], M = a => {
         });
         n.port.postMessage({
             _boot: 1,
-            N: a,
+            O: a,
             H: m.wasm,
             I: x,
-            M: c,
-            G: k
+            N: c,
+            G: k,
+            L: R() - Date.now() - 1
         });
         n.port.onmessage = ba;
         A.get(g)(b, 1, f);
@@ -142,9 +153,9 @@ var L = [], M = a => {
 }, da = (a, b, c, k) => {
     b = Q[b];
     Q[a].connect(b.destination || b, c, k);
-}, R = globalThis.TextDecoder && new TextDecoder, S = (a = 0) => {
-    for (var b = J, c = a, k = c + NaN; b[c] && !(c >= k); ) ++c;
-    if (c - a > 16 && b.buffer && R) return R.decode(b.slice(a, c));
+}, S = globalThis.TextDecoder && new TextDecoder, T = (a = 0) => {
+    for (var b = I, c = a, k = c + NaN; b[c] && !(c >= k); ) ++c;
+    if (c - a > 16 && b.buffer && S) return S.decode(b.slice(a, c));
     for (k = ""; a < c; ) {
         var d = b[a++];
         if (d & 128) {
@@ -157,20 +168,20 @@ var L = [], M = a => {
         } else k += String.fromCharCode(d);
     }
     return k;
-}, T = 0, ea = a => {
+}, U = 0, ea = a => {
     if (a) {
         var b = G[a >> 2];
-        b = (b ? S(b) : "") || void 0;
+        b = (b ? T(b) : "") || void 0;
         var c = K[a + 8 >> 2];
         a = {
             latencyHint: b,
             sampleRate: G[a + 4 >> 2] || void 0,
-            O: c < 0 ? "hardware" : c || "default"
+            P: c < 0 ? "hardware" : c || "default"
         };
     } else a = void 0;
     a = new AudioContext(a);
-    Q[++T] = a;
-    return T;
+    Q[++U] = a;
+    return U;
 }, fa = (a, b, c, k, d) => {
     var g = c ? K[c + 4 >> 2] : 0;
     if (c) {
@@ -194,11 +205,11 @@ var L = [], M = a => {
             }
         };
     } else c = void 0;
-    a = new AudioWorkletNode(Q[a], b ? S(b) : "", c);
-    Q[++T] = a;
-    return T;
+    a = new AudioWorkletNode(Q[a], b ? T(b) : "", c);
+    Q[++U] = a;
+    return U;
 }, ha = (a, b, c, k) => {
-    var d = (d = G[b >> 2]) ? S(d) : "", g = K[b + 4 >> 2];
+    var d = (d = G[b >> 2]) ? T(d) : "", g = K[b + 4 >> 2];
     b = G[b + 8 >> 2];
     for (var f = [], l = 0; g--; ) f.push({
         name: l++,
@@ -210,15 +221,15 @@ var L = [], M = a => {
     Q[a].audioWorklet.port.postMessage({
         _wpn: d,
         K: f,
-        L: a,
+        M: a,
         A: c,
         B: k
     });
-}, U = globalThis.performance?.now ? () => performance.now() : Date.now, ia = a => {
-    a = [ a ? S(a) : "" ];
+}, ia = a => {
+    a = [ a ? T(a) : "" ];
     return console.log(...a);
 }, ja = () => !1, ka = () => t ? () => 138 : a => (a.set(crypto.getRandomValues(new Uint8Array(a.byteLength))), 
-0), V = a => (V = ka())(a), la = (a, b) => V(J.subarray(a, a + b));
+0), V = a => (V = ka())(a), la = (a, b) => V(I.subarray(a, a + b));
 
 function ma(a) {
     var b = document.createElement("button");
@@ -239,7 +250,7 @@ function z() {
         g: ea,
         l: fa,
         h: ha,
-        b: U,
+        b: R,
         c: ia,
         j: ja,
         a: x,
@@ -250,13 +261,13 @@ function z() {
     }).then(a => {
         a = (a.instance || a).exports;
         W = a.n;
-        P = a.p;
+        O = a.p;
         F = a.q;
         D = a.r;
         C = a.s;
         X = a.t;
         A = a.o;
-        u ? (X(v.N, v.M, v.G), t || (removeEventListener("message", M), L = L.forEach(N), 
+        u ? (X(v.O, v.N, v.G), t || (removeEventListener("message", M), L = L.forEach(N), 
         addEventListener("message", N))) : a.m();
         u || W();
     });

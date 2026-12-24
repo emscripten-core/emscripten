@@ -265,10 +265,11 @@ void _emscripten_dlsync_self_async(em_promise_t promise) {
 }
 
 // Called on background threads to synchronously "catch up" with all the DSOs
-// that are currently loaded.
+// that are currently loaded. Also called on the main thread when it has to
+// synchronize while it is blocked (see _emscripten_dlsync_threads), where it
+// can only load modules that can be loaded synchronously (as for dlopen on the
+// main thread).
 bool _emscripten_dlsync_self() {
-  // Should only ever be called from a background thread.
-  assert(!emscripten_is_main_runtime_thread());
   if (thread_local_tail == tail) {
     dbg("_emscripten_dlsync_self: already in sync");
     return true;

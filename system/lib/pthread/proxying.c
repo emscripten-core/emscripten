@@ -6,6 +6,7 @@
  */
 
 #include <assert.h>
+#include <math.h>
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 #include <pthread.h>
@@ -151,36 +152,64 @@ out:
   return tasks;
 }
 
-static _Thread_local bool executing_system_queue = false;
+static _Thread_local bool locking_system_queue = false;
 
-void emscripten_proxy_execute_queue(em_proxying_queue* q) {
+// Returns whether tasks remain because `deadline` passed.
+static bool execute_queue(em_proxying_queue* q, bool allow_nested, double deadline) {
   assert(q != NULL);
   assert(pthread_self());
 
-  // Recursion guard to avoid infinite recursion when we arrive here from the
-  // pthread_lock call below that executes the system queue. The per-task_queue
-  // recursion lock can't catch these recursions because it can only be checked
-  // after the lock has been acquired.
-  bool is_system_queue = q == &system_proxying_queue;
-  if (is_system_queue) {
-    if (executing_system_queue) {
-      return;
-    }
-    executing_system_queue = true;
+  // Recursion guard to avoid infinite recursion when we arrive here while
+  // waiting for a contended queue mutex on the main thread, which itself runs
+  // the system queue.
+  if (locking_system_queue || em_task_queue_lock_in_progress()) {
+    return false;
   }
 
+  locking_system_queue = true;
   pthread_mutex_lock(&q->mutex);
   em_task_queue* tasks = get_tasks_for_thread(q, pthread_self());
   pthread_mutex_unlock(&q->mutex);
+  locking_system_queue = false;
 
-  if (tasks != NULL && !tasks->processing) {
-    // Found the task queue and it is not already being processed; process it.
-    em_task_queue_execute(tasks);
+  if (tasks != NULL && (allow_nested || !em_task_queue_is_processing(tasks))) {
+    return em_task_queue_execute(tasks, deadline);
   }
+  return false;
+}
 
-  if (is_system_queue) {
-    executing_system_queue = false;
-  }
+void emscripten_proxy_execute_queue(em_proxying_queue* q) {
+  // An explicit request to run a queue from inside one of its own tasks does
+  // nothing.
+  execute_queue(q, false, INFINITY);
+}
+
+void _emscripten_proxy_execute_system_queue(void) {
+  // The system queue is run implicitly while a thread blocks or sleeps. That
+  // may happen inside a system queue task that is itself blocked, waiting for
+  // work queued after it (e.g. a proxied write to a FILE whose lock it needs),
+  // so here the system queue may be run nested.
+  execute_queue(&system_proxying_queue, true, INFINITY);
+}
+
+// How long a thread that waits for something else runs system queue tasks at
+// a time, before it checks again whether its wait is over.
+#define SYSTEM_QUEUE_TIME_SLICE_MS 1
+
+// How many waits of the current thread are running system queue tasks.
+static _Thread_local int blocked_depth = 0;
+
+bool _emscripten_proxy_execute_system_queue_slice(void) {
+  blocked_depth++;
+  bool more = execute_queue(&system_proxying_queue,
+                            true,
+                            emscripten_get_now() + SYSTEM_QUEUE_TIME_SLICE_MS);
+  blocked_depth--;
+  return more;
+}
+
+bool _emscripten_thread_is_blocked(void) {
+  return blocked_depth > 0;
 }
 
 static bool do_proxy(em_proxying_queue* q, pthread_t target_thread, task t) {
@@ -192,17 +221,16 @@ static bool do_proxy(em_proxying_queue* q, pthread_t target_thread, task t) {
 
   bool ret = em_task_queue_send(tasks, t);
 
-  // When proxying work to the main thread using the system queue we have a
-  // special case in that we need to wake the target thread in case it is in
-  // `emscripten_futex_wait`. Additionally, the _dlopen_proxying_queue also
-  // requires a wakeup of the target thread after enqueuing work.
-  bool is_system_queue = q == &system_proxying_queue;
+  // The system queue is also processed while the target thread blocks (the
+  // main thread) or sleeps (all threads), so wake the target thread in case it
+  // is in `emscripten_futex_wait`. Otherwise, the work would wait until the
+  // wait times out. Additionally, the _dlopen_proxying_queue also requires a
+  // wakeup of the target thread after enqueuing work.
   bool needs_notify =
 #ifdef EMSCRIPTEN_DYNAMIC_LINKING
     q == _dlopen_proxying_queue ||
 #endif
-    (is_system_queue &&
-     pthread_equal(target_thread, emscripten_main_runtime_thread_id()));
+    q == &system_proxying_queue;
   if (ret && needs_notify) {
     DBG("waking target thread using _emscripten_thread_notify");
     _emscripten_thread_notify(target_thread);

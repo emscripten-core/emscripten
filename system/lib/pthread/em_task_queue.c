@@ -6,6 +6,8 @@
  */
 
 #include <assert.h>
+#include <math.h>
+#include <emscripten/stack.h>
 #include <emscripten/threading.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -107,7 +109,8 @@ em_task_queue* em_task_queue_create(pthread_t thread) {
   }
   *queue = (em_task_queue){.notification = NOTIFICATION_NONE,
                            .mutex = PTHREAD_MUTEX_INITIALIZER,
-                           .processing = false,
+                           .processing_sp = 0,
+                           .receiving = false,
                            .thread = thread,
                            .tasks = tasks,
                            .capacity = EM_TASK_QUEUE_INITIAL_CAPACITY,
@@ -196,36 +199,83 @@ static task em_task_queue_dequeue(em_task_queue* queue) {
   return t;
 }
 
-void em_task_queue_execute(em_task_queue* queue) {
-  DBG("em_task_queue_execute");
-  queue->processing = true;
+static _Thread_local bool lock_in_progress = false;
+
+bool em_task_queue_lock_in_progress(void) {
+  return lock_in_progress;
+}
+
+// Locks the queue's mutex. If the lock is contended on the main thread, waiting
+// for it runs queued work; mark that we are inside a lock so that this does not
+// recurse back into queue processing.
+static void lock_queue(em_task_queue* queue) {
+  bool was_in_progress = lock_in_progress;
+  lock_in_progress = true;
   pthread_mutex_lock(&queue->mutex);
+  lock_in_progress = was_in_progress;
+}
+
+bool em_task_queue_is_processing(em_task_queue* queue) {
+  // We are nested inside an execution of this queue if that execution's stack
+  // frame is still live, i.e. above us on the (downward growing) stack.
+  return queue->processing_sp &&
+         emscripten_stack_get_current() < queue->processing_sp;
+}
+
+// Processing a queue may be nested: a task that blocks (for example on a mutex
+// or in a synchronous proxied call) keeps running the system queue of its
+// thread while it waits, which is needed to avoid deadlocks when the work it
+// waits for depends on other queued tasks. Each task is dequeued before it
+// runs, so nested processing never runs a task twice.
+// Runs the tasks of `queue`. This must have a stack frame of its own, so that
+// tasks always run at a stack pointer strictly below the `processing_sp` that
+// em_task_queue_execute() recorded, even if neither this function, the task,
+// nor the functions it calls need any stack space otherwise.
+__attribute__((noinline)) static bool execute_tasks(em_task_queue* queue,
+                                                    double deadline) {
+  volatile char frame[16];
+  frame[0] = 0;
+  lock_queue(queue);
   while (!em_task_queue_is_empty(queue)) {
     task t = em_task_queue_dequeue(queue);
     // Unlock while the task is running to allow more work to be queued in
     // parallel.
     pthread_mutex_unlock(&queue->mutex);
     t.func(t.arg);
-    pthread_mutex_lock(&queue->mutex);
+    // Check the deadline only after running a task, so that we always make
+    // progress, even if the deadline had already passed when we got here.
+    bool timed_out = deadline != INFINITY && emscripten_get_now() >= deadline;
+    lock_queue(queue);
+    if (timed_out && !em_task_queue_is_empty(queue)) {
+      pthread_mutex_unlock(&queue->mutex);
+      return true;
+    }
   }
   pthread_mutex_unlock(&queue->mutex);
-  queue->processing = false;
+  return false;
+}
+
+bool em_task_queue_execute(em_task_queue* queue, double deadline) {
+  DBG("em_task_queue_execute");
+  uintptr_t outer_sp = queue->processing_sp;
+  queue->processing_sp = emscripten_stack_get_current();
+  bool more = execute_tasks(queue, deadline);
+  queue->processing_sp = outer_sp;
   DBG("done em_task_queue_execute");
+  return more;
 }
 
 void em_task_queue_cancel(em_task_queue* queue) {
-  queue->processing = true;
-  pthread_mutex_lock(&queue->mutex);
+  lock_queue(queue);
   while (!em_task_queue_is_empty(queue)) {
     task t = em_task_queue_dequeue(queue);
     if (t.cancel) {
       pthread_mutex_unlock(&queue->mutex);
       t.cancel(t.arg);
-      pthread_mutex_lock(&queue->mutex);
+      lock_queue(queue);
     }
   }
   pthread_mutex_unlock(&queue->mutex);
-  queue->processing = false;
   // Any subsequent messages to this queue (for example if a pthread struct is
   // reused for a future thread, potentially on a different worker) will require
   // a new notification. Clearing the flag is safe here because there are no
@@ -237,11 +287,26 @@ void em_task_queue_cancel(em_task_queue* queue) {
 
 void em_task_queue_receive(em_task_queue* queue) {
   queue->notification = NOTIFICATION_RECEIVED;
-  em_task_queue_execute(queue);
+  // Process all tasks: those that were sent before the notification was
+  // received do not get another notification.
+  em_task_queue_execute(queue, INFINITY);
   notification_state expected = NOTIFICATION_RECEIVED;
   atomic_compare_exchange_strong(
     &queue->notification, &expected, NOTIFICATION_NONE);
   DBG("em_task_queue_receive done");
+}
+
+void em_task_queue_notify(em_task_queue* queue) {
+  if (!emscripten_thread_mailbox_ref(queue->thread)) {
+    // The mailbox is closed; the thread is shutting down.
+    return;
+  }
+  notification_state previous =
+    atomic_exchange(&queue->notification, NOTIFICATION_PENDING);
+  if (previous != NOTIFICATION_PENDING) {
+    emscripten_thread_mailbox_send(queue->thread, queue);
+  }
+  emscripten_thread_mailbox_unref(queue->thread);
 }
 
 bool em_task_queue_send(em_task_queue* queue, task t) {
@@ -251,7 +316,7 @@ bool em_task_queue_send(em_task_queue* queue, task t) {
     return false;
   }
 
-  pthread_mutex_lock(&queue->mutex);
+  lock_queue(queue);
   bool enqueued = em_task_queue_enqueue(queue, t);
   pthread_mutex_unlock(&queue->mutex);
   if (!enqueued) {

@@ -628,7 +628,7 @@ var SyscallsLibrary = {
   // the trigger), resolving then or, for a positive `timeout`, once it elapses.
   // A negative `timeout` waits forever. Returns a Promise of the ready count.
   $doPollAsync__internal: true,
-  $doPollAsync: (fds, nfds, timeout) => new Promise((resolve) => {
+  $doPollAsync: (fds, nfds, timeout) => syncSettlingPromise((resolve) => {
     var regs = [];
     var timer;
     var done = false;

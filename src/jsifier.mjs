@@ -19,6 +19,7 @@ import {
   ATMAINS,
   ATPOSTRUNS,
   defineI64Param,
+  ENVIRONMENT_IS_WORKER_THREAD,
   indentify,
   makeReturn64,
   modifyJSFunction,
@@ -800,7 +801,7 @@ function(${args}) {
             }
             return `
 ${async_}function(${args}) {
-if (ENVIRONMENT_IS_PTHREAD)
+if (${ENVIRONMENT_IS_WORKER_THREAD()})
   return ${proxyFunc}(${proxiedFunctionTable.length}, 0${modeArg}${args ? ', ' : ''}${args});
 ${body}
 }\n`;
@@ -835,7 +836,7 @@ function(${args}) {
         return `\
 function(${args}) {
   var r = ${body};
-  ${proxied ? 'if (ENVIRONMENT_IS_PTHREAD) return r;' : ''}
+  ${proxied ? `if (${ENVIRONMENT_IS_WORKER_THREAD()}) return r;` : ''}
   r = Promise.resolve(r).then((v) => v ?? 0);
   ${proxied ? 'if (PThread.currentProxiedOperationCallerThread) return r;' : ''}
   return addPromise(r.catch(() => { throw 0; }));

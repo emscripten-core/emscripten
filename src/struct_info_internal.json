@@ -6,9 +6,11 @@
         "file": "pthread_impl.h",
         "structs": {
             "pthread": [
+              "mailbox",
               "profilerBlock",
               "stack",
               "stack_size",
+              "tid",
               "waiting_async"
             ],
             "pthread_attr_t#": [

@@ -69,7 +69,6 @@ var LibraryPThread = {
     $CMD_LOADED: 3,
     $CMD_CHECK_MAILBOX: 4,
     $CMD_SPAWN_THREAD: 5,
-    $CMD_CLEANUP_THREAD: 6,
     $CMD_MARK_AS_FINISHED: 7,
     $CMD_UNCAUGHT_EXN: 8,
     $CMD_CALL_HANDLER: 9,
@@ -106,6 +105,10 @@ var LibraryPThread = {
     // Finished threads are threads that have finished running but we are not yet
     // joined.
     finishedThreads: new Set(),
+    // While non-zero, cleanupThread() defers cleaning up threads until
+    // withThreadCleanupsDeferred() completes.
+    cleanupsDeferred: 0,
+    deferredCleanups: [],
 #endif
 #if ASSERTIONS
     nextWorkerID: 1,
@@ -281,6 +284,9 @@ var LibraryPThread = {
         // used by `CMD_CHECK_MAILBOX`.
         if (d.targetThread && d.targetThread != _pthread_self()) {
           var targetWorker = PThread.pthreads[d.targetThread];
+#if WASM_WORKERS
+          targetWorker ??= Object.values(_wasmWorkers).find((w) => w.pthreadPtr == d.targetThread);
+#endif
 #if ASSERTIONS
           if (!targetWorker) err(`worker sent message (${cmd}) to pthread (${d.targetThread}) that no longer exists`);
 #endif
@@ -301,12 +307,6 @@ var LibraryPThread = {
             break;
           case CMD_SPAWN_THREAD:
             spawnThread(d);
-            break;
-          case CMD_CLEANUP_THREAD:
-            // cleanupThread needs to be run via callUserCallback since it calls
-            // back into user code to free thread data. Without this it's possible
-            // the unwind or ExitStatus exception could escape here.
-            callUserCallback(() => cleanupThread(d.thread));
             break;
 #if MAIN_MODULE
           case CMD_MARK_AS_FINISHED:
@@ -599,6 +599,9 @@ var LibraryPThread = {
     };
   },
 
+#if MAIN_MODULE
+  _emscripten_thread_cleanup__deps: ['emscripten_current_thread_process_queued_calls'],
+#endif
   _emscripten_thread_cleanup: (thread) => {
     // Called when a thread needs to be cleaned up so it can be reused.
     // A thread is considered reusable when it either returns from its
@@ -608,9 +611,33 @@ var LibraryPThread = {
 #if PTHREADS_DEBUG
     dbg(`_emscripten_thread_cleanup: ${ptrToString(thread)}`)
 #endif
-    if (!ENVIRONMENT_IS_PTHREAD) cleanupThread(thread);
-    else postMessage({ cmd: CMD_CLEANUP_THREAD, thread });
+    if ({{{ ENVIRONMENT_IS_MAIN_THREAD() }}}) {
+#if MAIN_MODULE
+      // Run any calls already queued for the main thread first, so that a
+      // pending _emscripten_thread_exit_joinable notification for this thread
+      // is not processed after the thread has been cleaned up (at which point
+      // its address may already belong to a new thread).
+      _emscripten_current_thread_process_queued_calls();
+#endif
+      cleanupThread(thread);
+    } else {
+      // Proxy via the main thread's mailbox rather than postMessage, so that
+      // the cleanup is ordered with other calls from this thread, such as a
+      // subsequent pthread_create (which is also proxied via the mailbox), and
+      // so that it is processed even while the main thread is blocked.
+      // Otherwise, thread creations can overtake cleanups and finished threads
+      // accumulate. (An exiting detached thread cleans itself up while it is
+      // still the current thread, so that it can use the mailbox too.)
+#if ASSERTIONS
+      assert(_pthread_self(), '_emscripten_thread_cleanup called without a current thread');
+#endif
+      cleanupThreadProxied(thread);
+    }
   },
+
+  $cleanupThreadProxied__internal: true,
+  $cleanupThreadProxied__proxy: 'async',
+  $cleanupThreadProxied: (thread) => cleanupThread(thread),
 
   _emscripten_thread_set_strongref: (thread) => {
     // Called when a thread needs to be strongly referenced.
@@ -633,6 +660,12 @@ var LibraryPThread = {
   $cleanupThread: (pthread_ptr) => {
 #if PTHREADS_DEBUG
     dbg(`cleanupThread: ${ptrToString(pthread_ptr)}`)
+#endif
+#if MAIN_MODULE
+    if (PThread.cleanupsDeferred) {
+      PThread.deferredCleanups.push(pthread_ptr);
+      return;
+    }
 #endif
 #if ASSERTIONS
     assert(!ENVIRONMENT_IS_PTHREAD, 'cleanupThread() should only be called from the main thread');
@@ -780,6 +813,13 @@ var LibraryPThread = {
     }
 #if PTHREADS_DEBUG
     dbg('createThread: ' + ptrToString(pthread_ptr));
+#endif
+#if WASM_WORKERS
+    // Wasm Workers have no pool of workers and no DOM, so they let the main
+    // thread create the thread (and look up any canvases to transfer).
+    if (ENVIRONMENT_IS_WASM_WORKER) {
+      return pthreadCreateProxied(pthread_ptr, attr, startRoutine, arg);
+    }
 #endif
 
     // List of JS objects that will transfer ownership to the Worker hosting the thread
@@ -1067,7 +1107,7 @@ var LibraryPThread = {
 #endif
 #if ASSERTIONS
     assert(!(funcIndex && emAsmAddr));
-    assert(func.length == proxiedJSCallArgs.length, 'Call args mismatch in _emscripten_receive_on_main_thread_js');
+    assert(func.length == proxiedJSCallArgs.length || func.variadic, 'Call args mismatch in _emscripten_receive_on_main_thread_js');
 #endif
     PThread.currentProxiedOperationCallerThread = callingThread;
     var rtn = func(...proxiedJSCallArgs);
@@ -1081,8 +1121,19 @@ var LibraryPThread = {
 #endif
     if (ctx) {
       // A PROXY_SYNC_ASYNC / PROXY_PROMISE function may complete synchronously
-      // with a plain value, so we cannot just do `rtn.then(..)` here.
-      Promise.resolve(rtn).then(
+      // with a plain value. Complete it right away then, rather than in a
+      // microtask, which a blocked main thread would not run until its wait is
+      // over.
+      if (typeof rtn?.then != 'function') {
+        __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, coerceRtn(rtn), true);
+        return;
+      }
+      // Likewise, complete as soon as a syncSettlingPromise is resolved.
+      if (rtn.whenSettledSync) {
+        rtn.whenSettledSync((resolvedRtn) => __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, coerceRtn(resolvedRtn), true));
+        return;
+      }
+      rtn.then(
         (resolvedRtn) => __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, coerceRtn(resolvedRtn), true),
         () => __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, 0, false));
       return;
@@ -1129,6 +1180,14 @@ var LibraryPThread = {
 #endif
   },
 
+  // Functions that cancel JS-side work that the current thread has left
+  // pending on its Worker, such as timers. They run when the thread exits, so
+  // that this work does not run later: neither on the idle Worker, nor inside
+  // another thread that reuses the Worker.
+  $pthreadExitHooks: [],
+
+  _emscripten_thread_exit_js: () => pthreadExitHooks.forEach((f) => f()),
+
   $invokeEntryPoint__deps: ['_emscripten_thread_exit'],
   $invokeEntryPoint: {{{ asyncIf(ASYNCIFY == 2) }}}(ptr, arg) => {
 #if PTHREADS_DEBUG
@@ -1139,6 +1198,9 @@ var LibraryPThread = {
     // `runtimeKeepaliveCounter` to zero. Reset it now so the new thread won't
     // be affected.
     runtimeKeepaliveCounter = 0;
+    // Same for the exit status, which is used when a thread that unwound to
+    // the event loop ends after its last callback.
+    EXITSTATUS = 0;
 
 #if isSymbolNeeded('$noExitRuntime')
     // Same for noExitRuntime.  The default for pthreads should always be false
@@ -1196,9 +1258,16 @@ var LibraryPThread = {
     // as finished, which means they are in state where are no longer actually
     // running, but remain around waiting to be joined.  In this state they
     // cannot run any more proxied work.
-    if (!ENVIRONMENT_IS_PTHREAD) markAsFinished(thread);
-    else postMessage({ cmd: CMD_MARK_AS_FINISHED, thread });
+    // This is called by the exiting thread before it publishes that it has
+    // exited, so proxying via the main thread's mailbox guarantees that this
+    // is processed before the cleanup that the joining thread sends.
+    if ({{{ ENVIRONMENT_IS_MAIN_THREAD() }}}) markAsFinished(thread);
+    else markAsFinishedProxied(thread);
   },
+
+  $markAsFinishedProxied__internal: true,
+  $markAsFinishedProxied__proxy: 'async',
+  $markAsFinishedProxied: (thread) => markAsFinished(thread),
 
   _emscripten_thread_free_tls: () => PThread.tlsFreeFunctions.forEach((f) => f()),
 
@@ -1236,15 +1305,17 @@ var LibraryPThread = {
     // Any new threads that are created after this call will automatically be
     // in sync because we call `__emscripten_dlsync_self` in
     // invokeEntryPoint before the threads entry point is called.
-    for (const ptr of Object.keys(PThread.pthreads)) {
-      const pthread_ptr = Number(ptr);
-      if (pthread_ptr !== caller && !PThread.finishedThreads.has(pthread_ptr)) {
-        info = makePromise();
-        __emscripten_proxy_dlsync_async(pthread_ptr, info.id);
-        PThread.outstandingPromises.set(pthread_ptr, info);
-        promises.push(info.promise);
+    withThreadCleanupsDeferred(() => {
+      for (const ptr of Object.keys(PThread.pthreads)) {
+        const pthread_ptr = Number(ptr);
+        if (pthread_ptr !== caller && !PThread.finishedThreads.has(pthread_ptr)) {
+          info = makePromise();
+          __emscripten_proxy_dlsync_async(pthread_ptr, info.id);
+          PThread.outstandingPromises.set(pthread_ptr, info);
+          promises.push(info.promise);
+        }
       }
-    }
+    });
 
 #if PTHREADS_DEBUG
     dbg(`dlsyncThreadsAsync: waiting on ${promises.length} promises`);
@@ -1262,24 +1333,95 @@ var LibraryPThread = {
   // synchronously block the main thread until all other threads are in sync.
   // When `dlopen` is called from a worker, the worker itself is blocked but
   // the operation its waiting on (on the main thread) can be async.
-  _emscripten_dlsync_threads__deps: ['_emscripten_proxy_dlsync'],
+  _emscripten_dlsync_threads__deps: ['_emscripten_proxy_dlsync', '_emscripten_thread_is_blocked', '_emscripten_dlsync_self'],
   _emscripten_dlsync_threads__async: 'auto',
   _emscripten_dlsync_threads__proxy: 'sync',
   _emscripten_dlsync_threads: () => {
     const callingThread = PThread.currentProxiedOperationCallerThread;
     if (callingThread) {
-      return dlsyncThreadsAsync();
+      if (!__emscripten_thread_is_blocked()) {
+        return dlsyncThreadsAsync();
+      }
+      // The main thread runs this from inside a wait, so it could not settle
+      // the Promises of the async version until the wait is over (which may
+      // itself wait for the calling thread, e.g. in pthread_join). Load the
+      // new modules on the main thread and synchronize the other threads
+      // synchronously instead.
+      __emscripten_dlsync_self();
     }
-    for (const ptr of Object.keys(PThread.pthreads)) {
-      const pthread_ptr = Number(ptr);
-      if (!PThread.finishedThreads.has(pthread_ptr)) {
-        __emscripten_proxy_dlsync(pthread_ptr);
+    withThreadCleanupsDeferred(() => {
+      for (const ptr of Object.keys(PThread.pthreads)) {
+        const pthread_ptr = Number(ptr);
+        if (pthread_ptr !== callingThread && !PThread.finishedThreads.has(pthread_ptr)) {
+          __emscripten_proxy_dlsync(pthread_ptr);
+        }
+      }
+    });
+  },
+
+  // Runs f() while deferring the cleanup of threads that finish in the
+  // meantime. The dlsync functions above iterate over the live threads and
+  // call into native code for each of them. That code may run calls queued for
+  // the main thread (e.g. while it waits for a contended malloc lock), which
+  // may include the cleanup of a thread that is yet to be visited. Cleaning it
+  // up would free its pthread struct, which would then be proxied to.
+  $withThreadCleanupsDeferred: (f) => {
+    PThread.cleanupsDeferred++;
+    try {
+      f();
+    } finally {
+      if (!--PThread.cleanupsDeferred) {
+        var deferred = PThread.deferredCleanups;
+        PThread.deferredCleanups = [];
+        deferred.forEach(cleanupThread);
       }
     }
   },
 #endif // MAIN_MODULE
 
-  $checkMailbox__deps: ['pthread_self', '_emscripten_check_mailbox'],
+  // Processes the current thread's mailbox. If a proxied task does not return
+  // (because it unwinds the stack to the event loop, or exits), the remaining
+  // work is processed on a later turn of the event loop. (A task that suspends
+  // with Asyncify does return here, and is resumed later.)
+  $processMailbox__deps: ['pthread_self', '_emscripten_check_mailbox'],
+  $processMailbox: (abandoned) => {
+    var pthread_ptr = _pthread_self();
+    var done;
+    var processLater = () => setTimeout(() => {
+#if EXIT_RUNTIME
+      if (runtimeExited) return;
+#endif
+#if MINIMAL_RUNTIME
+      if (_pthread_self() == pthread_ptr) callUserCallback(processMailbox, 1);
+#else
+      if (!ABORT && _pthread_self() == pthread_ptr) callUserCallback(processMailbox, 1);
+#endif
+    });
+    try {
+#if ASYNCIFY == 2
+      // With JSPI, _emscripten_check_mailbox is a promising export, so that a
+      // proxied task can suspend. A task that throws then rejects the Promise
+      // instead.
+      var result = __emscripten_check_mailbox(abandoned);
+      result?.then?.(null, (e) => {
+        processLater();
+#if MINIMAL_RUNTIME
+        throw e;
+#else
+        handleException(e);
+        maybeExit();
+#endif
+      });
+#else
+      __emscripten_check_mailbox(abandoned);
+#endif
+      done = 1;
+    } finally {
+      if (!done) processLater();
+    }
+  },
+
+  $checkMailbox__deps: ['pthread_self'],
   $checkMailbox: () => {
     // checkMailbox can be called after the pthread has shut down. See
     // Pthread.terminateRuntime().
@@ -1297,7 +1439,7 @@ var LibraryPThread = {
       // work that could otherwise arrive after we've finished processing the
       // mailbox and before we're ready for the next notification.
       __emscripten_thread_mailbox_await(pthread_ptr);
-      __emscripten_check_mailbox();
+      processMailbox(0);
     });
   },
 
@@ -1328,10 +1470,24 @@ var LibraryPThread = {
   _emscripten_notify_mailbox_postmessage: (targetThread, currThreadId) => {
     if (targetThread == currThreadId) {
       setTimeout(checkMailbox);
-    } else if (ENVIRONMENT_IS_PTHREAD) {
+    } else if ({{{ ENVIRONMENT_IS_WORKER_THREAD() }}}) {
+#if AUDIO_WORKLET
+      // Audio worklets can only message the main thread via their port, which
+      // is not set up for this. (They are only notified via waitAsync.)
+      if (ENVIRONMENT_IS_AUDIO_WORKLET) {
+#if ASSERTIONS
+        err(`Cannot notify thread ${targetThread} from an audio worklet without Atomics.waitAsync`);
+#endif
+        return;
+      }
+#endif
       postMessage({targetThread, cmd: CMD_CHECK_MAILBOX});
     } else {
       var worker = PThread.pthreads[targetThread];
+#if WASM_WORKERS
+      // A Wasm Worker in a -pthread build has a pthread_t too.
+      worker ??= Object.values(_wasmWorkers).find((w) => w.pthreadPtr == targetThread);
+#endif
       if (!worker) {
 #if ASSERTIONS
         err(`Cannot send message to thread with ID ${targetThread}, unknown thread ID!`);

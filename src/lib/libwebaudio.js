@@ -258,6 +258,12 @@ var LibraryWebAudio = {
 #if PTHREADS
         pthreadPtr,
 #endif
+        // The offset of the main thread's clock from Date.now(), for audio
+        // worklets that can only read Date.now() (see emscripten_get_now).
+        // Date.now() is rounded down to whole milliseconds, so subtract one, to
+        // keep the audio worklet's clock from running ahead of the main
+        // thread's.
+        clockOffset: _emscripten_get_now() - Date.now() - 1,
       });
       audioWorklet.port.onmessage = _emAudioDispatchProcessorCallback;
       {{{ makeDynCall('viip', 'callback') }}}(contextHandle, EM_TRUE, userData);
@@ -393,9 +399,29 @@ var LibraryWebAudio = {
 #if ASSERTIONS || WEBAUDIO_DEBUG
     if (audioContext) emAudioExpectContext(audioContext, 'emAudioWorkletPostFunction');
 #endif
+#if PTHREADS
+    // In -pthread builds, calls from the audio thread to the main thread go via
+    // the main thread's mailbox, like the audio thread's other proxied work
+    // (such as MAIN_THREAD_ASYNC_EM_ASM or printf), so that they all run in
+    // program order.
+    if (!audioContext) {
+      emAudioWorkletCallOnMainThread(funcPtr, ...args);
+      return;
+    }
+#endif
     // _wsc = "WaSm Call"
     (audioContext ? emAudio[audioContext].audioWorklet.port : port).postMessage({'_wsc': funcPtr, args});
   },
+
+#if PTHREADS
+  $emAudioWorkletCallOnMainThread__internal: true,
+  $emAudioWorkletCallOnMainThread__proxy: 'async',
+#if ASSERTIONS
+  // Takes any number of arguments (see _emscripten_receive_on_main_thread_js).
+  $emAudioWorkletCallOnMainThread__postset: 'emAudioWorkletCallOnMainThread.variadic = true;',
+#endif
+  $emAudioWorkletCallOnMainThread: (funcPtr, ...args) => getWasmTableEntry(funcPtr)(...args),
+#endif
 
   emscripten_current_thread_is_audio_worklet: () => ENVIRONMENT_IS_AUDIO_WORKLET,
 

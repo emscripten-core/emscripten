@@ -1439,8 +1439,8 @@ addToLibrary({
 
   emscripten_performance_now: () => performance.now(),
 
-#if PTHREADS && !AUDIO_WORKLET
-  // Pthreads need their clocks synchronized to the execution of the main
+#if (PTHREADS || WASM_WORKERS) && !AUDIO_WORKLET
+  // Threads need their clocks synchronized to the execution of the main
   // thread, so, when using them, make sure to adjust all timings to the
   // respective time origins.
   // performance.timeOrigin is read only once per thread: WebKit recomputes it
@@ -1450,24 +1450,23 @@ addToLibrary({
   $timeOrigin__internal: true,
   $timeOrigin: '=performance.timeOrigin',
   emscripten_get_now: () => timeOrigin + performance.now(),
-#else
-#if AUDIO_WORKLET // https://github.com/WebAudio/web-audio-api/issues/2413
+#elif AUDIO_WORKLET
   emscripten_get_now: `;
-    // AudioWorkletGlobalScope on old browsers might not have performance.now()
-    // (https://github.com/WebAudio/web-audio-api/issues/2527), so if building
-    // with Audio Worklets enabled, do a dynamic check for its presence.
-    if (globalThis.performance?.now) {
-#if PTHREADS
-      // AudioWorkletGlobalScope does not have performance.timeOrigin
-      // (https://github.com/WebAudio/web-audio-api/issues/2715), so just use
-      // zero if not present, to avoid NaNs.
-      const timeOrigin = performance.timeOrigin ?? 0;
+    if (globalThis.performance?.timeOrigin) {
+      // As above, measure time from the time origin, so that the clocks of
+      // all threads agree.
+      const timeOrigin = performance.timeOrigin;
       _emscripten_get_now = () => timeOrigin + performance.now();
-#else
-      _emscripten_get_now = () => performance.now();
-#endif
     } else {
-      _emscripten_get_now = Date.now;
+      // AudioWorkletGlobalScope does not have performance.timeOrigin, nor (in
+      // some browsers) performance.now()
+      // (https://github.com/WebAudio/web-audio-api/issues/2413,
+      // https://github.com/WebAudio/web-audio-api/issues/2715).
+      // Use Date.now(), adjusted by the offset of the main thread's clock from
+      // it, which the main thread passes when it creates the audio worklet.
+      // Do not go backwards, which Date.now() may.
+      let last = 0;
+      _emscripten_get_now = () => last = Math.max(last, Date.now() + (wwParams?.clockOffset ?? 0));
     }
 `,
 #else
@@ -1475,7 +1474,6 @@ addToLibrary({
   // N.B. a shorter form '_emscripten_get_now = performance.now;' is
   // unfortunately not allowed even in current browsers (e.g. FF Nightly 75).
   emscripten_get_now: () => performance.now(),
-#endif
 #endif
 
   emscripten_get_now_res: () => { // return resolution of get_now, in nanoseconds
@@ -1485,7 +1483,7 @@ addToLibrary({
     }
 #endif
 #if AUDIO_WORKLET // https://github.com/WebAudio/web-audio-api/issues/2413
-    if (globalThis.performance?.now) {
+    if (globalThis.performance?.timeOrigin) {
       return 1000; // microseconds (1/1000 of a millisecond)
     }
     return 1_000_000; // milliseconds
@@ -1498,16 +1496,35 @@ addToLibrary({
   // Represents whether emscripten_get_now is guaranteed monotonic; the Date.now
   // implementation is not :(
   ...defineInternalConsts({
-#if AUDIO_WORKLET // https://github.com/WebAudio/web-audio-api/issues/2413
-    $nowIsMonotonic: '=!!globalThis.performance?.now',
-#else
-    // Modern environment where performance.now() is supported
+    // Modern environment where performance.now() is supported (and audio
+    // worklets that lack it use a Date.now() based clock that is made
+    // monotonic).
     $nowIsMonotonic: 1,
-#endif
   }),
 
   _emscripten_get_now_is_monotonic__internal: true,
   _emscripten_get_now_is_monotonic: () => nowIsMonotonic,
+
+  // Like `new Promise(executor)` (for a Promise that is only ever resolved), but
+  // the Promise also has a whenSettledSync(f) method, which calls f with the
+  // result as soon as it is known: synchronously, in the code that resolves the
+  // Promise, rather than in a later microtask. This lets the main thread
+  // complete a call proxied to it while it is blocked, when it runs no
+  // microtasks (see _emscripten_receive_on_main_thread_js).
+  $syncSettlingPromise__internal: true,
+  $syncSettlingPromise: (executor) => {
+    var callbacks = [];
+    var settled, value;
+    var promise = new Promise((resolve) => executor((v) => {
+      if (settled) return;
+      settled = true;
+      value = v;
+      resolve(v);
+      callbacks.forEach((f) => f(v));
+    }));
+    promise.whenSettledSync = (f) => settled ? f(value) : callbacks.push(f);
+    return promise;
+  },
 
   $warnOnce: (text) => {
     warnOnce.shown ||= {};
@@ -1684,7 +1701,7 @@ addToLibrary({
   $runMainThreadEmAsm: (emAsmAddr, sigPtr, argbuf, sync) => {
     var args = readEmAsmArgs(sigPtr, argbuf);
 #if PTHREADS
-    if (ENVIRONMENT_IS_PTHREAD) {
+    if ({{{ ENVIRONMENT_IS_WORKER_THREAD() }}}) {
       // EM_ASM functions are variadic, receiving the actual arguments as a buffer
       // in memory. the last parameter (argBuf) points to that data. We need to
       // always un-variadify that, *before proxying*, as in the async case this

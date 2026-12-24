@@ -45,3 +45,9 @@ bool emscripten_proxy_sync_with_ctx(em_proxying_queue* q,
                                     void* arg) {
   abort();
 }
+
+// Used by the HTML5 event callback code (which is shared between single- and
+// multi-threaded builds) only when proxying, which never happens here.
+int _emscripten_thread_has_tid(pthread_t thread, int tid) {
+  return 0;
+}

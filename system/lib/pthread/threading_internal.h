@@ -84,11 +84,36 @@ void _emscripten_thread_set_strongref(pthread_t thread);
 // we can pass more of the posixtest suite than vanilla musl.
 int _emscripten_thread_is_valid(pthread_t thread);
 
+// Returns whether `thread` is a live thread whose unique thread ID (as returned
+// by gettid() on that thread) is `tid`.
+int _emscripten_thread_has_tid(pthread_t thread, int tid);
+
 void _emscripten_thread_exit_joinable(pthread_t thread);
 void _emscripten_thread_free_tls(void);
+
+// Cancels the JS-side work (such as timers) that the calling thread has left
+// pending on its Worker.
+void _emscripten_thread_exit_js(void);
 void _emscripten_thread_exit(void* result);
 void _emscripten_proxying_cancel_active_ctxs(void);
+
+// Runs the system proxying queue of the calling thread, also when called from
+// inside one of its own tasks (see em_task_queue_execute).
+void _emscripten_proxy_execute_system_queue(void);
+// Like _emscripten_proxy_execute_system_queue, but for use while waiting for
+// something else (e.g. in a timed wait): runs tasks for at most a short time
+// slice, so that a thread that keeps proxying work cannot hold up the wait
+// indefinitely. Returns whether tasks remain.
+bool _emscripten_proxy_execute_system_queue_slice(void);
+// Whether the calling thread is running system queue tasks from inside a wait
+// (via _emscripten_proxy_execute_system_queue_slice), i.e. it cannot return to
+// its event loop before the wait is over. Called from JS.
+bool _emscripten_thread_is_blocked(void);
 void _emscripten_process_dlopen_queue(void);
+
+// Delivers signals sent to the calling thread with pthread_kill. Defined in
+// pthread_kill.c.
+void _emscripten_process_signal_queue(void);
 extern em_proxying_queue* _Atomic _dlopen_proxying_queue;
 
 #if !defined(__EMSCRIPTEN_PTHREADS__) || defined(NDEBUG)

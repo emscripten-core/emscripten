@@ -60,6 +60,9 @@ bool emscripten_lock_busyspin_wait_acquire(emscripten_lock_t *lock, double maxWa
   while (t < waitEnd) {
     val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
     if (val == EM_LOCK_UNLOCKED) return true;
+    // Process work proxied to this thread while spinning (see
+    // emscripten_lock_busyspin_waitinf_acquire).
+    _emscripten_yield(t);
     t = emscripten_get_now();
   }
   return false;
@@ -67,9 +70,13 @@ bool emscripten_lock_busyspin_wait_acquire(emscripten_lock_t *lock, double maxWa
 
 void emscripten_lock_busyspin_waitinf_acquire(emscripten_lock_t *lock) {
   uint32_t val;
-  do {
-    val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED);
-  } while (val != EM_LOCK_UNLOCKED);
+  while ((val = emscripten_atomic_cas_u32((void*)lock, EM_LOCK_UNLOCKED, EM_LOCK_LOCKED)) != EM_LOCK_UNLOCKED) {
+    // Like sched_yield, process work proxied to this thread while spinning
+    // (most importantly on the main thread). Otherwise, the main thread would
+    // deadlock spinning on a lock held by a pthread that waits for proxied work
+    // (e.g. a printf) to complete.
+    _emscripten_yield(0);
+  }
 }
 
 bool emscripten_lock_try_acquire(emscripten_lock_t *lock) {
@@ -80,7 +87,11 @@ bool emscripten_lock_try_acquire(emscripten_lock_t *lock) {
 void emscripten_lock_release(emscripten_lock_t *lock) {
   // Skip atomic.notify when the lock was uncontended.
   if (emscripten_atomic_exchange_u32((void*)lock, EM_LOCK_UNLOCKED) == EM_LOCK_CONTENDED) {
-    emscripten_atomic_notify((void*)lock, 1);
+    // Wake all waiters, not just one. A waiter may be an asynchronous
+    // emscripten_lock_async_acquire() on a thread that is busy and does not
+    // return to its event loop for a long time. If the single wakeup went to
+    // it, the lock would stay free while every other waiter keeps sleeping.
+    emscripten_atomic_notify((void*)lock, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
   }
 }
 
@@ -133,7 +144,12 @@ int emscripten_semaphore_waitinf_acquire(emscripten_semaphore_t *sem, int num) {
 
 uint32_t emscripten_semaphore_release(emscripten_semaphore_t *sem, int num) {
   uint32_t ret = emscripten_atomic_add_u32((void*)sem, num);
-  emscripten_atomic_notify((void*)sem, num);
+  // Wake all waiters, not just `num` of them: waiters may each want a
+  // different number of resources, and a woken waiter that still cannot
+  // acquire goes back to sleep without passing the wakeup on. Notifying only
+  // `num` waiters could then leave a waiter whose request could be satisfied
+  // asleep forever.
+  emscripten_atomic_notify((void*)sem, EMSCRIPTEN_NOTIFY_ALL_WAITERS);
   return ret;
 }
 
@@ -151,14 +167,28 @@ void emscripten_condvar_waitinf(emscripten_condvar_t *condvar, emscripten_lock_t
 bool emscripten_condvar_wait(emscripten_condvar_t* condvar,
                              emscripten_lock_t* lock,
                              int64_t maxWaitNanoseconds) {
+  if (maxWaitNanoseconds < 0) {
+    // An infinite wait (ATOMICS_WAIT_DURATION_INFINITE).
+    emscripten_condvar_waitinf(condvar, lock);
+    return true;
+  }
   int val = emscripten_atomic_load_u32((void*)condvar);
+  int64_t waitEnd = (int64_t)(emscripten_performance_now() * 1e6) + maxWaitNanoseconds;
   emscripten_lock_release(lock);
   int waitValue = emscripten_atomic_wait_u32((void*)condvar, val, maxWaitNanoseconds);
   if (waitValue == ATOMICS_WAIT_TIMED_OUT) {
     return false;
   }
 
-  return emscripten_lock_wait_acquire(lock, maxWaitNanoseconds);
+  // Reacquire the lock within what is left of the timeout, so that the total
+  // time spent here does not exceed maxWaitNanoseconds. Use a try-acquire at
+  // minimum, so that a signal that arrives just before the deadline is not
+  // lost when the lock is free.
+  int64_t remaining = waitEnd - (int64_t)(emscripten_performance_now() * 1e6);
+  if (remaining <= 0) {
+    return emscripten_lock_try_acquire(lock);
+  }
+  return emscripten_lock_wait_acquire(lock, remaining);
 }
 
 ATOMICS_WAIT_TOKEN_T emscripten_condvar_wait_async(emscripten_condvar_t *condvar,

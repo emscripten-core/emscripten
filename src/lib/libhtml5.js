@@ -220,6 +220,9 @@ var LibraryHTML5 = {
     },
 
 #if PTHREADS
+    // Returns the thread that event callbacks should be run on, or 0 if they
+    // should be run on the main runtime thread. The result is to be passed to
+    // runCallbackOnThread.
     getTargetThreadForEventCallback(targetThread = undefined) {
       switch (targetThread) {
         case EM_CALLBACK_THREAD_CONTEXT_MAIN_RUNTIME_THREAD:
@@ -232,13 +235,18 @@ var LibraryHTML5 = {
           // This can be 0 in the case that the caller uses
           // EM_CALLBACK_THREAD_CONTEXT_CALLING_THREAD but on the main thread
           // itself.
-          return PThread.currentProxiedOperationCallerThread;
-        default:
-          // The event callback for the current event should be proxied to the
-          // given specific thread.
-          return targetThread;
+          targetThread = PThread.currentProxiedOperationCallerThread;
+          break;
+        // Otherwise, the event callback for the current event should be
+        // proxied to the given specific thread.
       }
+      // Also record the thread's unique ID, so that callbacks are not run on
+      // a later thread that reuses the pthread_t of this one after it exits.
+      return targetThread && { ptr: targetThread, tid: {{{ makeGetValue('targetThread', C_STRUCTS.pthread.tid, 'i32') }}} };
     },
+
+    runCallbackOnThread: (targetThread, callbackfunc, eventTypeId, eventData, eventSize, userData) =>
+      __emscripten_run_callback_on_thread(targetThread.ptr, targetThread.tid, callbackfunc, eventTypeId, eventData, eventSize, userData),
 #endif
 
     getNodeNameForTarget(target) {
@@ -301,7 +309,7 @@ var LibraryHTML5 = {
       stringToUTF8(e.locale ?? '', keyEventData + {{{ C_STRUCTS.EmscriptenKeyboardEvent.locale }}}, EM_HTML5_SHORT_STRING_LEN_BYTES);
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, keyEventData, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, keyEventData, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, keyEventData, userData)) e.preventDefault();
@@ -515,7 +523,7 @@ var LibraryHTML5 = {
 
 #if PTHREADS
       if (targetThread) {
-        __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, JSEvents.mouseEvent, eventSize, userData);
+        JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, JSEvents.mouseEvent, eventSize, userData);
       } else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, JSEvents.mouseEvent, userData)) e.preventDefault();
@@ -603,7 +611,7 @@ var LibraryHTML5 = {
       {{{ makeSetValue('wheelEvent', C_STRUCTS.EmscriptenWheelEvent.deltaZ, 'e["deltaZ"]', 'double') }}};
       {{{ makeSetValue('wheelEvent', C_STRUCTS.EmscriptenWheelEvent.deltaMode, 'e["deltaMode"]', 'i32') }}};
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, wheelEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, wheelEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, wheelEvent, userData)) e.preventDefault();
@@ -681,7 +689,7 @@ var LibraryHTML5 = {
       {{{ makeSetValue('uiEvent', C_STRUCTS.EmscriptenUiEvent.scrollTop, 'pageXOffset | 0', 'i32') }}}; // scroll offsets are float
       {{{ makeSetValue('uiEvent', C_STRUCTS.EmscriptenUiEvent.scrollLeft, 'pageYOffset | 0', 'i32') }}};
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, uiEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, uiEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, uiEvent, userData)) e.preventDefault();
@@ -725,7 +733,7 @@ var LibraryHTML5 = {
       stringToUTF8(id, focusEvent + {{{ C_STRUCTS.EmscriptenFocusEvent.id }}}, EM_HTML5_LONG_STRING_LEN_BYTES);
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, focusEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, focusEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, focusEvent, userData)) e.preventDefault();
@@ -779,7 +787,7 @@ var LibraryHTML5 = {
 
 #if PTHREADS
       if (targetThread) {
-        __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, JSEvents.deviceOrientationEvent, eventSize, userData);
+        JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, JSEvents.deviceOrientationEvent, eventSize, userData);
       } else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, JSEvents.deviceOrientationEvent, userData)) e.preventDefault();
@@ -844,7 +852,7 @@ var LibraryHTML5 = {
 
 #if PTHREADS
       if (targetThread) {
-        __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, JSEvents.deviceMotionEvent, eventSize, userData);
+        JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, JSEvents.deviceMotionEvent, eventSize, userData);
       } else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, JSEvents.deviceMotionEvent, userData)) e.preventDefault();
@@ -920,7 +928,7 @@ var LibraryHTML5 = {
       fillOrientationChangeEventData(orientationChangeEvent);
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, orientationChangeEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, orientationChangeEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, orientationChangeEvent, userData)) e.preventDefault();
@@ -1012,7 +1020,7 @@ var LibraryHTML5 = {
       fillFullscreenChangeEventData(fullscreenChangeEvent);
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, fullscreenChangeEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, fullscreenChangeEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, fullscreenChangeEvent, userData)) e.preventDefault();
@@ -1055,13 +1063,10 @@ var LibraryHTML5 = {
     return EMSCRIPTEN_RESULT_SUCCESS;
   },
 
-#if PTHREADS
-  $callCanvasResizedCallback__deps: ['_emscripten_run_callback_on_thread'],
-#endif
   $callCanvasResizedCallback: (strategy) => {
     if (strategy.canvasResizedCallback) {
 #if PTHREADS
-      if (strategy.canvasResizedCallbackTargetThread) __emscripten_run_callback_on_thread(strategy.canvasResizedCallbackTargetThread, strategy.canvasResizedCallback, EMSCRIPTEN_EVENT_CANVASRESIZED, 0, 0, strategy.canvasResizedCallbackUserData);
+      if (strategy.canvasResizedCallbackTargetThread) JSEvents.runCallbackOnThread(strategy.canvasResizedCallbackTargetThread, strategy.canvasResizedCallback, EMSCRIPTEN_EVENT_CANVASRESIZED, 0, 0, strategy.canvasResizedCallbackUserData);
       else
 #endif
       {{{ makeDynCall('iipp', 'strategy.canvasResizedCallback') }}}(EMSCRIPTEN_EVENT_CANVASRESIZED, 0, strategy.canvasResizedCallbackUserData);
@@ -1475,7 +1480,7 @@ var LibraryHTML5 = {
       fillPointerlockChangeEventData(pointerlockChangeEvent);
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, pointerlockChangeEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, pointerlockChangeEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, pointerlockChangeEvent, userData)) e.preventDefault();
@@ -1515,7 +1520,7 @@ var LibraryHTML5 = {
 
     var pointerlockErrorEventHandlerFunc = (e) => {
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, 0, 0, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, 0, 0, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, 0, userData)) e.preventDefault();
@@ -1653,7 +1658,7 @@ var LibraryHTML5 = {
       fillVisibilityChangeEventData(visibilityChangeEvent);
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, visibilityChangeEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, visibilityChangeEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, visibilityChangeEvent, userData)) e.preventDefault();
@@ -1765,7 +1770,7 @@ var LibraryHTML5 = {
       {{{ makeSetValue('touchEvent', C_STRUCTS.EmscriptenTouchEvent.numTouches, 'numTouches', 'i32') }}};
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, touchEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, touchEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, touchEvent, userData)) e.preventDefault();
@@ -1833,7 +1838,7 @@ var LibraryHTML5 = {
       fillGamepadEventData(gamepadEvent, e['gamepad']);
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, gamepadEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, gamepadEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, gamepadEvent, userData)) e.preventDefault();
@@ -1972,7 +1977,7 @@ var LibraryHTML5 = {
       fillBatteryEventData(batteryEvent, battery);
 
 #if PTHREADS
-      if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, batteryEvent, eventSize, userData);
+      if (targetThread) JSEvents.runCallbackOnThread(targetThread, callbackfunc, eventTypeId, batteryEvent, eventSize, userData);
       else
 #endif
       if ({{{ makeDynCall('iipp', 'callbackfunc') }}}(eventTypeId, batteryEvent, userData)) e.preventDefault();
@@ -2239,6 +2244,26 @@ var LibraryHTML5 = {
 
   emscripten_html5_remove_all_event_listeners: () => JSEvents.removeAllEventListeners(),
 
+#if PTHREADS
+  // Track the animation frame callbacks of a thread, so that they are
+  // cancelled when it exits.
+  emscripten_request_animation_frame: (cb, userData) =>
+    trackedRequestAnimationFrame((timeStamp) => {{{ makeDynCall('idp', 'cb') }}}(timeStamp, userData)),
+
+  emscripten_cancel_animation_frame: (id) => {
+    cancelAnimationFrame(id);
+    pendingAnimationFrames.delete(id);
+  },
+
+  emscripten_request_animation_frame_loop: (cb, userData) => {
+    function tick(timeStamp) {
+      if ({{{ makeDynCall('idp', 'cb') }}}(timeStamp, userData)) {
+        trackedRequestAnimationFrame(tick);
+      }
+    }
+    return trackedRequestAnimationFrame(tick);
+  },
+#else
   emscripten_request_animation_frame: (cb, userData) =>
     requestAnimationFrame((timeStamp) => {{{ makeDynCall('idp', 'cb') }}}(timeStamp, userData)),
 
@@ -2252,6 +2277,7 @@ var LibraryHTML5 = {
     }
     return requestAnimationFrame(tick);
   },
+#endif
 
   emscripten_get_device_pixel_ratio__proxy: 'sync',
   emscripten_get_device_pixel_ratio: () => {
