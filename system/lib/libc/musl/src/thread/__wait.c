@@ -13,6 +13,11 @@ void __wait(_Atomic int *addr, _Atomic int *waiters, int val, int priv)
 		else return;
 	}
 	if (waiters) a_inc(waiters);
+#ifdef __EMSCRIPTEN_PTHREADS__
+	/* Unlike SYS_futex, emscripten_futex_wait is a cancellation point. */
+	int cs;
+	__pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cs);
+#endif
 	while (*addr==val) {
 #ifdef __EMSCRIPTEN__
 		emscripten_futex_wait((void*)addr, val, INFINITY);
@@ -21,5 +26,8 @@ void __wait(_Atomic int *addr, _Atomic int *waiters, int val, int priv)
 		|| __syscall(SYS_futex, addr, FUTEX_WAIT, val, 0);
 #endif
 	}
+#ifdef __EMSCRIPTEN_PTHREADS__
+	__pthread_setcancelstate(cs, 0);
+#endif
 	if (waiters) a_dec(waiters);
 }
