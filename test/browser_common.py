@@ -919,6 +919,10 @@ class BrowserCore(RunnerCore):
       # WindowsError: [Error 32] The process cannot access the file because it is being used by another process.
       time.sleep(0.1)
 
+  def setUp(self):
+    super().setUp()
+    self.has_opened_page = False
+
   def is_browser_test(self):
     return True
 
@@ -960,11 +964,15 @@ class BrowserCore(RunnerCore):
     if BrowserCore.unresponsive_tests >= BrowserCore.MAX_UNRESPONSIVE_TESTS:
       self.skipTest('too many unresponsive tests, skipping remaining tests')
 
+    # Restarting the browser deletes its data directory, so only do it between
+    # tests. Tests that open several pages may store data in one page and expect to
+    # find it in the next.
     restart_every = restart_browser_every_n_tests()
-    if restart_every and BrowserCore.num_tests_ran >= restart_every:
+    if restart_every and BrowserCore.num_tests_ran >= restart_every and not self.has_opened_page:
       logger.warning(f'[EMTEST_RESTART_BROWSER_EVERY_N_TESTS={restart_every} workaround: restarting browser]')
       self.browser_restart()
     BrowserCore.num_tests_ran += 1
+    self.has_opened_page = True
 
     self.assert_out_queue_empty('previous test')
     if common.EMTEST_VERBOSE:
