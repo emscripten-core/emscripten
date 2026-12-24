@@ -765,6 +765,84 @@ var LibraryDylink = {
     {{{ makeEval('return eval(func)') }}};
   },
 
+#if SIDE_MODULE_JS
+  // The JS of the main module as the JS of a side module is given it: its JS
+  // library symbols (see `getSideModuleCoreSymbols` in jsifier.mjs), then what
+  // it exports on `Module`, and its symbols as `_name`.
+  $sideModuleCoreHandler__internal: true,
+  $sideModuleCoreHandler: {
+    get(obj, name) {
+      if (name in obj) {
+        return obj[name];
+      }
+      if (name in Module) {
+        return Module[name];
+      }
+      if (name[0] == '_') {
+        // The exports of the main module as its own JS calls them, ahead of
+        // the symbol table, which holds them as Wasm calls them.
+        var sym = wasmExports[name.slice(1)] || resolveGlobalSymbol(name.slice(1)).sym;
+        if (sym) {
+          return sym;
+        }
+      }
+      throw new Error(`'${name}', needed by the JS of a side module, is not provided by the main module`);
+    },
+  },
+
+  $sideModuleCore__internal: true,
+  $sideModuleCore: undefined,
+
+  $sideModuleFactories__internal: true,
+  $sideModuleFactories: 'new Map()',
+
+  $registerSideModuleJS: (name, factory) => {
+    if (typeof factory != 'function') {
+      throw new TypeError(`expected a JS factory for '${name}'`);
+    }
+    sideModuleFactories.set(PATH.normalize(name), factory);
+    return factory;
+  },
+
+  $getSideModuleFactory__internal: true,
+  $getSideModuleFactory: (module, libName, flags) => {
+    if (!WebAssembly.Module.customSections(module, 'emscripten.js').length) {
+      return;
+    }
+    var factory = sideModuleFactories.get(PATH.normalize(libName));
+    if (factory) {
+      return factory;
+    }
+#if PTHREADS
+    var source = !flags.loadAsync && flags.jsSources?.get(libName);
+    if (source) {
+      {{{ makeEval('return (0, eval)(`(${source})`);') }}}
+    }
+#endif
+    // The companion follows the output format of the main module, as the
+    // pthread worker script does.
+#if EXPORT_ES6
+    if (flags.loadAsync) {
+      var url = locateFile(libName + '.mjs');
+#if ENVIRONMENT_MAY_BE_NODE
+      if (ENVIRONMENT_IS_NODE && require('node:path').isAbsolute(url)) {
+        url = require('node:url')['pathToFileURL'](url).href;
+      }
+#endif
+      return import(url).then((js) => registerSideModuleJS(libName, js['default']));
+    }
+#elif DYNAMIC_EXECUTION
+    if (flags.loadAsync) {
+      return asyncLoad(locateFile(libName + '.js')).then((data) => {
+        var source = UTF8ArrayToString(data);
+        {{{ makeEval('return registerSideModuleJS(libName, (0, eval)(source));') }}}
+      });
+    }
+#endif
+    throw new Error(`call Module.registerSideModuleJS('${libName}', factory) before loading it`);
+  },
+#endif
+
   // Loads a side module from binary data or compiled Module. Returns the module's exports or a
   // promise that resolves to its exports if the loadAsync flag is set.
   $loadWebAssemblyModule__docs: `
@@ -792,6 +870,12 @@ var LibraryDylink = {
 #endif
           return loadDynamicLibrary(needed, flags, localScope);
         }), Promise.resolve())
+#if SIDE_MODULE_JS
+        .then(async () => {
+          if (!(binary instanceof WebAssembly.Module)) binary = await WebAssembly.compile(binary);
+          flags.jsFactory = await getSideModuleFactory(binary, libName, flags);
+        })
+#endif
         .then(() => instantiateModule(binary, metadata, flags, libName, localScope, handle));
     }
 
@@ -801,6 +885,10 @@ var LibraryDylink = {
 #endif
       loadDynamicLibrary(needed, flags, localScope);
     }
+#if SIDE_MODULE_JS
+    if (!(binary instanceof WebAssembly.Module)) binary = new WebAssembly.Module(binary);
+    flags.jsFactory = getSideModuleFactory(binary, libName, flags);
+#endif
     return instantiateModule(binary, metadata, flags, libName, localScope, handle);
   },
 
@@ -866,6 +954,21 @@ var LibraryDylink = {
     // global Module object.  We need this fallback because Modules sometime
     // need to import their own symbols
     var moduleExports;
+#if SIDE_MODULE_JS
+    var moduleJs;
+    if (flags.jsFactory) {
+#if PTHREADS
+      flags.jsSources?.set(libName, flags.jsFactory.toString());
+#endif
+      sideModuleCore ||= new Proxy(getSideModuleCoreSymbols(), sideModuleCoreHandler);
+      moduleJs = flags.jsFactory(sideModuleCore);
+#if ALLOW_MEMORY_GROWTH && GROWABLE_ARRAYBUFFERS != 2
+      if (moduleJs['updateMemoryViews']) {
+        sideModuleMemoryViews.push(moduleJs['updateMemoryViews']);
+      }
+#endif
+    }
+#endif
 
     function resolveSymbol(sym) {
       var resolved = resolveGlobalSymbol(sym).sym;
@@ -909,6 +1012,11 @@ var LibraryDylink = {
             return tableBase;
 #endif
         }
+#if SIDE_MODULE_JS
+        if (moduleJs && prop in moduleJs['imports']) {
+          return moduleJs['imports'][prop];
+        }
+#endif
         if (prop in wasmImports && !wasmImports[prop].stub) {
           // No stub needed, symbol already exists in symbol table
           var res = wasmImports[prop];
@@ -942,6 +1050,13 @@ var LibraryDylink = {
       assert(wasmTable === originalTable);
 #endif
 #if PTHREADS
+#if SIDE_MODULE_JS
+      if (handle && firstLoad && flags.jsSources?.size) {
+        var sources = stringToNewUTF8(JSON.stringify([...flags.jsSources]));
+        if (!sources) throw new Error('out of memory storing side module JS');
+        {{{ makeSetValue('handle', C_STRUCTS.dso.js_factories, 'sources', '*') }}};
+      }
+#endif
       if (!ENVIRONMENT_IS_PTHREAD && libName) {
 #if DYLINK_DEBUG
         dbg('registering sharedModules:', libName)
@@ -957,6 +1072,11 @@ var LibraryDylink = {
       updateGOT(moduleExports);
 #if ASYNCIFY
       moduleExports = Asyncify.instrumentWasmExports(moduleExports);
+#endif
+#if SIDE_MODULE_JS
+      moduleJs?.['assignExports']?.(moduleExports);
+#elif ASSERTIONS
+      assert(!WebAssembly.Module.customSections(module, 'emscripten.js').length, `side module '${libName}' has JS, which the main module is to be built with -sSIDE_MODULE_JS to load`);
 #endif
       if (!flags.allowUndefined) {
         reportUndefinedSymbols();
@@ -1021,6 +1141,18 @@ var LibraryDylink = {
             __RELOC_FUNCS__.push(applyRelocs);
           }
         }
+#if SIDE_MODULE_JS
+        // The init hooks of the module's JS run around its constructors, as
+        // ATINITS and ATPOSTCTORS do around those of the main module.
+        var jsInit = moduleJs?.['init'];
+        if (jsInit) {
+          if (runtimeInitialized) {
+            jsInit();
+          } else {
+            addOnInit(jsInit);
+          }
+        }
+#endif
         var init = moduleExports['__wasm_call_ctors'];
         if (init) {
           if (runtimeInitialized) {
@@ -1036,6 +1168,16 @@ var LibraryDylink = {
             addOnPostCtor(init);
           }
         }
+#if SIDE_MODULE_JS
+        var jsPostCtor = moduleJs?.['postCtor'];
+        if (jsPostCtor) {
+          if (runtimeInitialized) {
+            jsPostCtor();
+          } else {
+            addOnPostCtor(jsPostCtor);
+          }
+        }
+#endif
 #if PTHREADS
       }
 #endif
@@ -1044,8 +1186,14 @@ var LibraryDylink = {
 
     if (flags.loadAsync) {
       if (binary instanceof WebAssembly.Module) {
+#if SIDE_MODULE_JS
+        return WebAssembly.instantiate(binary, info).then(
+          (instance) => postInstantiation(binary, instance),
+        );
+#else
         var instance = new WebAssembly.Instance(binary, info);
         return Promise.resolve(postInstantiation(binary, instance));
+#endif
       }
       return WebAssembly.instantiate(binary, info).then(
         ({ module, instance }) => postInstantiation(module, instance),
@@ -1275,17 +1423,37 @@ var LibraryDylink = {
       dso.exports = exports;
     }
 
+#if SIDE_MODULE_JS
+    // A missing companion can be registered and the load retried.
+    function loadFailed(e) {
+      delete LDSO.loadedLibsByName[libName];
+      if (handle) delete LDSO.loadedLibsByHandle[handle];
+      throw e;
+    }
+#endif
     if (flags.loadAsync) {
 #if DYLINK_DEBUG
       dbg('loadDynamicLibrary: done (async)');
 #endif
-      return getExports().then((exports) => {
-        moduleLoaded(exports);
-        return true;
-      });
+      return getExports()
+#if SIDE_MODULE_JS
+        .catch(loadFailed)
+#endif
+        .then((exports) => {
+          moduleLoaded(exports);
+          return true;
+        });
     }
 
+#if SIDE_MODULE_JS
+    try {
+      moduleLoaded(getExports());
+    } catch (e) {
+      loadFailed(e);
+    }
+#else
     moduleLoaded(getExports());
+#endif
 #if DYLINK_DEBUG
     dbg('loadDynamicLibrary: done');
 #endif
@@ -1339,6 +1507,11 @@ var LibraryDylink = {
       nodelete:  Boolean(flags & RTLD_NODELETE),
       loadAsync: jsflags.loadAsync,
     }
+#if PTHREADS && SIDE_MODULE_JS
+    // Other threads replay this dlopen synchronously, including its dependencies.
+    var sources = {{{ makeGetValue('handle', C_STRUCTS.dso.js_factories, '*') }}};
+    combinedFlags.jsSources = sources ? new Map(JSON.parse(UTF8ToString(sources))) : new Map();
+#endif
 
     if (jsflags.loadAsync) {
       return loadDynamicLibrary(filename, combinedFlags, localScope, handle);

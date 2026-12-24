@@ -149,6 +149,11 @@ function getMemoryBuffer() {
 }
 #endif // ALLOW_MEMORY_GROWTH
 
+#if MAIN_MODULE && SIDE_MODULE_JS && ALLOW_MEMORY_GROWTH && GROWABLE_ARRAYBUFFERS != 2
+// The JS of a side module keeps the views that it uses.
+var sideModuleMemoryViews = [];
+#endif
+
 function updateMemoryViews() {
 #if RUNTIME_DEBUG
   dbg(`updateMemoryViews: first=${!HEAP8} size=${wasmMemory.buffer.byteLength}`);
@@ -184,6 +189,9 @@ function updateMemoryViews() {
 #if SUPPORT_BIG_ENDIAN
   {{{ maybeExportHeap('HEAP_DATA_VIEW') }}} HEAP_DATA_VIEW = new DataView(b);
   LE_HEAP_UPDATE();
+#endif
+#if MAIN_MODULE && SIDE_MODULE_JS && ALLOW_MEMORY_GROWTH && GROWABLE_ARRAYBUFFERS != 2
+  sideModuleMemoryViews.forEach((update) => update());
 #endif
 }
 

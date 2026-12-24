@@ -254,9 +254,11 @@ export const defaultSettings = {
   CROSS_ORIGIN_STORAGE: false,
   CROSS_ORIGIN_STORAGE_ORIGINS: ['*'],
   FAKE_DYLIBS: false,
+  SIDE_MODULE_JS: false,
   EXECUTABLE: false,
   WASM_EXPORTS: [],
   SIDE_MODULE_EXPORTS: [],
+  SIDE_MODULE_JS_DEPS: [],
   SIDE_MODULE_IMPORTS: [],
   EXPORT_IF_DEFINED: [
     '__start_em_asm',
