@@ -88,21 +88,24 @@ if (ENVIRONMENT_IS_PTHREAD) {
 #if RUNTIME_DEBUG
             dbg(`worker: installer proxying handler: ${handler}`);
 #endif
+#if !MINIMAL_RUNTIME && expectToReceiveOnModule('print')
+            if (handler == 'print') {
+              out = Module[handler] = proxyOut;
+              continue;
+            }
+#endif
+#if !MINIMAL_RUNTIME && expectToReceiveOnModule('printErr')
+            if (handler == 'printErr') {
+              err = Module[handler] = proxyErr;
+              continue;
+            }
+#endif
             Module[handler] = (...args) => {
 #if RUNTIME_DEBUG
               dbg(`worker: calling handler on main thread: ${handler}`);
 #endif
               postMessage({ cmd: CMD_CALL_HANDLER, handler, args: args });
             }
-#if !MINIMAL_RUNTIME
-            // Rebind the out / err handlers if needed
-#if expectToReceiveOnModule('print')
-            if (handler == 'print') out = Module[handler];
-#endif
-#if expectToReceiveOnModule('printErr')
-            if (handler == 'printErr') err = Module[handler];
-#endif
-#endif
           }
 #if RUNTIME_DEBUG
           else dbg(`worker: using thread-local handler: ${handler}`);
