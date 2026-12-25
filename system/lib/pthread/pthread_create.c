@@ -382,12 +382,22 @@ void _emscripten_thread_exit(void* result) {
   _emscripten_thread_free_tls();
 #endif
 
-  // Not hosting a pthread anymore in this worker set __pthread_self to NULL
-  __set_thread_state(NULL, 0, 0, 1);
-
   /* This atomic potentially competes with a concurrent pthread_detach
    * call; the loser is responsible for freeing thread resources. */
   int state = a_cas(&self->detach_state, DT_JOINABLE, DT_EXITING);
+
+#ifdef EMSCRIPTEN_DYNAMIC_LINKING
+  if (state != DT_DETACHED) {
+    // When dynamic linking is enabled we need to keep track of zombie threads.
+    // This is done while we are still the current thread, so that the
+    // notification is proxied to the main thread ahead of the cleanup that
+    // the joining thread sends once we publish DT_EXITED below.
+    _emscripten_thread_exit_joinable(self);
+  }
+#endif
+
+  // Not hosting a pthread anymore in this worker set __pthread_self to NULL
+  __set_thread_state(NULL, 0, 0, 1);
 
   if (state == DT_DETACHED) {
     _emscripten_thread_cleanup(self);
@@ -395,11 +405,6 @@ void _emscripten_thread_exit(void* result) {
     // Mark the thread as no longer running, so it can be joined.
     // Once we publish this, any threads that are waiting to join with us can
     // proceed and this worker can be recycled and used on another thread.
-#ifdef EMSCRIPTEN_DYNAMIC_LINKING
-    // When dynamic linking is enabled we need to keep track of zombie threads
-    _emscripten_thread_exit_joinable(self);
-#endif
-
     /* Wake any joiner. */
     a_store(&self->detach_state, DT_EXITED);
     __wake(&self->detach_state, 1, 1);
