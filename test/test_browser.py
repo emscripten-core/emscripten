@@ -19,6 +19,7 @@ from http.server import (
   ThreadingHTTPServer,
 )
 from pathlib import Path
+from unittest import mock
 from urllib.request import urlopen
 
 import common
@@ -1276,6 +1277,22 @@ window.close = () => {
 
   def test_write_file_in_environment_web(self):
     self.btest_exit('write_file.c', cflags=['-sENVIRONMENT=web', '-Os', '--closure=1'])
+
+  # Verify that the test harness recovers if the browser launches without loading
+  # the test harness page.
+  def test_browser_harness_not_loaded(self):
+    self.add_browser_reporting()
+    create_file('test.html', '''
+      <script src="browser_reporting.js"></script>
+      <script>reportResultToServer('ok');</script>''')
+    self.browser_terminate()
+    self.browser_open('about:blank')
+    # Capture the expected warning, so that it is not printed and mistaken for a
+    # real failure to load the page.
+    with self.assertLogs('common', level='WARNING') as logs:
+      with mock.patch.object(type(self), 'BROWSER_LAUNCH_TIMEOUT', 5):
+        self.run_browser('test.html', '/report_result?ok')
+    self.assertContained('The browser did not load the test harness page', '\n'.join(logs.output))
 
   def test_fflush(self):
     self.btest('test_fflush.cpp', '0', cflags=['-sEXIT_RUNTIME', '--shell-file', test_file('test_fflush.html')], reporting=Reporting.NONE)
