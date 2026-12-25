@@ -2552,6 +2552,10 @@ The current type of b is: 9
       self.set_setting('EXIT_RUNTIME')
     self.do_core_test('test_atexit.c')
 
+  def test_cxa_finalize(self):
+    self.set_setting('EXIT_RUNTIME')
+    self.do_core_test('test_cxa_finalize.c')
+
   def test_force_exit(self):
     self.set_setting('EXIT_RUNTIME')
     self.do_runf_out_file('test_force_exit.c')
@@ -3874,7 +3878,89 @@ caught outer int: 123
         return 0;
       }
       ''')
-    self.do_runf('main.c', 'a: loaded\nb: loaded\n')
+    expected = 'a: loaded\nb: loaded\n'
+    if '-pthread' not in self.cflags:
+      expected += 'a: loaded\n'
+    self.do_runf('main.c', expected)
+
+  @needs_dylink
+  def test_dlclose(self):
+    if '-pthread' in self.cflags:
+      self.skipTest('unloading DSOs is not supported with pthreads yet')
+
+    create_file('first.cpp', r'''
+      #include <cstdio>
+
+      struct Object {
+        Object() { puts("first loaded"); }
+        ~Object() { puts("first unloaded"); }
+      } object;
+
+      int counter = 10;
+      ''')
+    create_file('second.c', r'''
+      int counter = 41;
+      int increment(void) { return ++counter; }
+      ''')
+    create_file('dependent.c', r'''
+      extern int counter;
+      int read_counter(void) { return counter; }
+      ''')
+
+    self.build_dlfcn_lib('first.cpp', outfile='first.so')
+    self.build_dlfcn_lib('second.c', outfile='second.so')
+    self.build_dlfcn_lib('dependent.c', outfile='implicit.so')
+    self.build_dlfcn_lib('dependent.c', outfile='explicit.so', cflags=['first.so'])
+    self.clear_setting('SIDE_MODULE')
+    self.set_setting('MAIN_MODULE')
+
+    src = r'''
+      #include <assert.h>
+      #include <dlfcn.h>
+      #include <stdio.h>
+
+      typedef int (*func_t)(void);
+
+      int main(void) {
+        void* first = dlopen("first.so", RTLD_NOW | RTLD_GLOBAL);
+        assert(first);
+        assert(dlopen("first.so", RTLD_NOW | RTLD_GLOBAL) == first);
+        assert(dlclose(first) == 0);
+        assert(*(int*)dlsym(RTLD_DEFAULT, "counter") == 10);
+        assert(dlclose(first) == 0);
+        assert(!dlsym(RTLD_DEFAULT, "counter"));
+
+        void* second = dlopen("second.so", RTLD_NOW | RTLD_GLOBAL);
+        assert(second);
+        func_t increment = (func_t)dlsym(second, "increment");
+        assert(increment && increment() == 42);
+        assert(dlclose(second) == 0);
+
+        const char* dependencies[] = {"implicit.so", "explicit.so"};
+        for (int i = 0; i < 2; ++i) {
+          first = dlopen("first.so", RTLD_NOW | RTLD_GLOBAL);
+          assert(first);
+          void* dependent = dlopen(dependencies[i], RTLD_NOW | RTLD_GLOBAL);
+          assert(dependent);
+          func_t read_counter = (func_t)dlsym(dependent, "read_counter");
+          assert(dlclose(first) == 0);
+          assert(read_counter && read_counter() == 10);
+          assert(*(int*)dlsym(RTLD_DEFAULT, "counter") == 10);
+          assert(dlclose(dependent) == 0);
+          assert(!dlsym(RTLD_DEFAULT, "counter"));
+        }
+
+        first = dlopen("first.so", RTLD_NOW | RTLD_GLOBAL | RTLD_NODELETE);
+        assert(first);
+        *(int*)dlsym(first, "counter") = 99;
+        assert(dlclose(first) == 0);
+        first = dlopen("first.so", RTLD_NOW | RTLD_GLOBAL);
+        assert(first && *(int*)dlsym(first, "counter") == 99);
+        assert(dlclose(first) == 0);
+        puts("ok");
+      }
+      '''
+    self.do_run(src, 'first loaded\nfirst unloaded\n' * 3 + 'first loaded\nok\n')
 
   @needs_dylink
   @needs_non_trapping_float_to_int

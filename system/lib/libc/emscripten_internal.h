@@ -88,6 +88,7 @@ struct dso;
 typedef void (*dlopen_callback_func)(struct dso*, void* user_data);
 
 void* _dlopen_js(struct dso* handle);
+void _dlclose_js(struct dso* handle);
 void* _dlsym_js(struct dso* handle, const char* symbol, int* sym_index);
 void _emscripten_dlopen_js(struct dso* handle,
                            dlopen_callback_func onsuccess,

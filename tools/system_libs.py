@@ -2494,7 +2494,8 @@ def get_libs_to_link():
   if settings.ALLOW_UNIMPLEMENTED_SYSCALLS:
     add_library('libstubs')
   if not options.nolibc:
-    if not settings.EXIT_RUNTIME:
+    # Libraries can run destructors on dlclose even without runtime shutdown.
+    if not settings.EXIT_RUNTIME and (not settings.MAIN_MODULE or settings.PTHREADS):
       add_library('libnoexit')
     add_library('libc')
     if settings.MALLOC == 'mimalloc':
