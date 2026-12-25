@@ -4944,13 +4944,13 @@ int main() {
   def test_on_abort(self):
     expected_output = 'Module.onAbort was called'
 
-    def add_on_abort_and_verify(extra=''):
+    def add_on_abort_and_verify(extra='', expected=expected_output):
       js = read_file('a.out.js')
       with open('a.out.js', 'w', encoding='utf-8') as f:
         f.write("var Module = { onAbort: () => console.log('%s') };\n" % expected_output)
         f.write(extra + '\n')
         f.write(js)
-      self.assertContained(expected_output, self.run_js('a.out.js', assert_returncode=NON_ZERO))
+      self.assertContained(expected, self.run_js('a.out.js', assert_returncode=NON_ZERO))
 
     # test direct abort() C call
 
@@ -4973,6 +4973,20 @@ int main() {
       ''')
     self.run_process([EMCC, 'src.c', '-sWASM_ASYNC_COMPILATION=0'])
     add_on_abort_and_verify()
+
+    # test that addOnAbort callbacks run before Module.onAbort
+
+    create_file('src.c', '''
+        #include <emscripten.h>
+        int main() {
+          EM_ASM({
+            addOnAbort((what) => out('addOnAbort was called: ' + what));
+            abort('reason');
+          });
+        }
+      ''')
+    self.run_process([EMCC, 'src.c', '-sWASM_ASYNC_COMPILATION=0', '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$addOnAbort'])
+    add_on_abort_and_verify(expected='addOnAbort was called: reason\n' + expected_output)
 
     # test throwing in an abort handler, and catching that
 
@@ -6472,13 +6486,16 @@ int main(void) {
     addToLibrary({
       $baz: () => console.log('baz'),
       $qux: () => console.log('qux'),
+      // With no incoming module API there is no `Module.onAbort`.
+      $qux__deps: ['$addOnAbort'],
+      $qux__postset: () => 'addOnAbort((what) => console.log(`onAbort: ${what}`));',
     });''')
     # With AUTO_INIT the module self-initializes via top-level await and does not
     # export `init`.
     self.run_process([EMCC, test_file('modularize_instance.c'),
                       '-sMODULARIZE=instance', '-sAUTO_INIT',
                       '-Wno-experimental',
-                      '-sEXPORTED_RUNTIME_METHODS=baz,addOnExit,HEAP32',
+                      '-sEXPORTED_RUNTIME_METHODS=baz,addOnExit,HEAP32,abort',
                       '-sEXPORTED_FUNCTIONS=_bar,_main,qux',
                       '--js-library', 'library.js',
                       '-o', 'modularize_instance.mjs'] + self.get_cflags())
@@ -6487,7 +6504,7 @@ int main(void) {
     create_file('runner.mjs', '''
       import { strict as assert } from 'assert';
       import * as mod from "./modularize_instance.mjs";
-      import { _foo as foo, _bar as bar, baz, qux, addOnExit, HEAP32 } from "./modularize_instance.mjs";
+      import { _foo as foo, _bar as bar, baz, qux, addOnExit, HEAP32, abort } from "./modularize_instance.mjs";
       assert(mod.default === undefined); // no `init` export when self-initializing
       foo(); // exported with EMSCRIPTEN_KEEPALIVE
       bar(); // exported with EXPORTED_FUNCTIONS
@@ -6495,9 +6512,12 @@ int main(void) {
       qux(); // exported library function with EXPORTED_FUNCTIONS
       assert(typeof addOnExit === 'function'); // exported runtime function with EXPORTED_RUNTIME_METHODS
       assert(typeof HEAP32 === 'object'); // exported runtime value by default
+      assert.throws(() => abort('test'), WebAssembly.RuntimeError);
     ''')
 
-    self.assertContained('main1\nmain2\nfoo\nbar\nbaz\n', self.run_js('runner.mjs'))
+    output = self.run_js('runner.mjs')
+    self.assertContained('main1\nmain2\nfoo\nbar\nbaz\n', output)
+    self.assertContained('onAbort: test\n', output)
 
   def test_modularize_instance_auto_init_embind(self):
     # Embind exports must be assigned when the module self-initializes on

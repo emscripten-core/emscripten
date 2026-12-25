@@ -239,6 +239,10 @@ function postRun() {
  * @param {string|number=} what
  */
 function abort(what) {
+#if '$onAborts' in addedLibraryItems
+  // An abort can occur before the library is defined.
+  onAborts?.forEach((cb) => cb(what));
+#endif
 #if expectToReceiveOnModule('onAbort')
   Module['onAbort']?.(what);
 #endif

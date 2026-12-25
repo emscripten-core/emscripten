@@ -2436,6 +2436,14 @@ addToLibrary({
     ATPOSTRUNS.unshift('callRuntimeCallbacks(onPostRuns);');
   },
   $addOnPostRun: (cb) => onPostRuns.push(cb),
+  // Callbacks to run when abort() is called, each receiving the abort reason.
+  // Unlike `Module.onAbort` this does not depend on INCOMING_MODULE_JS_API.
+  // These run on the thread that aborted, before `Module.onAbort` since that
+  // may not return, and are not consumed when called since abort() can be
+  // called more than once.
+  $onAborts: [],
+  $onAborts__internal: true,
+  $addOnAbort: (cb) => onAborts.push(cb),
 
   // We used to define these globals unconditionally in support code.
   // Instead, we now define them here so folks can pull it in explicitly, on
