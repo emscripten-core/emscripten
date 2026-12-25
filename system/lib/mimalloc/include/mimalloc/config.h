@@ -88,6 +88,21 @@ terms of the MIT license. A copy of the license can be found in the file
 #define MI_PROFILE  1
 #endif
 
+// Maximal number of profilers that can be attached to a heap at the same time
+// (keep small: the sample data of each co-sampling profiler is stored in front of a sampled block)
+#ifndef MI_PROFILERS_MAX
+#define MI_PROFILERS_MAX  4
+#endif
+
+// Enable USDT probes for sampled allocations; sampling starts once a tracer attaches (see `src/profile/usdt.c`)
+#ifndef MI_USDT
+#if MI_PROFILE && defined(__linux__) && defined(__GNUC__) && defined(__LP64__) && (defined(__x86_64__) || defined(__aarch64__))
+#define MI_USDT  1
+#else
+#define MI_USDT  0
+#endif
+#endif
+
 // Enable guard pages behind objects of a certain size (set by the MIMALLOC_GUARDED_MIN/MAX/SAMPLE_RATE options)
 #if !defined(MI_GUARDED) && MI_DEBUG && !defined(NDEBUG) && !MI_OPT_FREE_SMALL
 #define MI_GUARDED  1
@@ -153,7 +168,11 @@ terms of the MIT license. A copy of the license can be found in the file
 #if !MI_FREE_IS_CHECKED && !MI_FREE_USE_PAGEMAP && !MI_CHERI
 #if MI_PAGE_META_IS_SEPARATED
 #define MI_PAGE_META_IS_ALIGNED         1
-#define MI_PAGE_META_ALIGNED_CHUNKS     MI_SIZE_SIZE
+#if MI_LIMITED_VA || (MI_SIZE_SIZE <= 4)
+#define MI_PAGE_META_ALIGNED_CHUNKS     1               // 32 MiB alignment (8 MiB on 32-bit) to not exhaust the virtual address space
+#else
+#define MI_PAGE_META_ALIGNED_CHUNKS     MI_SIZE_SIZE    // 256 MiB alignment
+#endif
 #else
 #warning "cannot optimize free with alignment since the page meta data is not separated"
 #endif
@@ -167,7 +186,7 @@ terms of the MIT license. A copy of the license can be found in the file
 // on CHERI we cannot derive the page from a (bounded) user pointer
 #if (defined(MI_OPT_FREE_SMALL) && MI_OPT_FREE_SMALL==0) || MI_SECURE || MI_GUARDED || MI_CHERI
 #define MI_PAGE_META_SMALL_IS_ALIGNED   0
-#elif (MI_OPT_FREE_SMALL || MI_PAGE_META_IS_ALIGNED)
+#elif MI_OPT_FREE_SMALL // || MI_PAGE_META_IS_ALIGNED
 #define MI_PAGE_META_SMALL_IS_ALIGNED   1
 #else
 #define MI_PAGE_META_SMALL_IS_ALIGNED   0
@@ -246,10 +265,10 @@ terms of the MIT license. A copy of the license can be found in the file
 
 
 // Maximum number of size classes. (spaced exponentially in 12.5% increments)
-#if MI_BIN_HUGE != 73U
+#if MI_BIN_SINGLETON != 73U
 #error "mimalloc internal: expecting 73 bins"
 #endif
-#define MI_BIN_FULL  (MI_BIN_HUGE+1)
+#define MI_BIN_FULL  (MI_BIN_SINGLETON+1)
 #define MI_BIN_COUNT (MI_BIN_FULL+1)
 
 // We never allocate more than PTRDIFF_MAX (see also <https://sourceware.org/ml/libc-announce/2019/msg00001.html>)
@@ -276,7 +295,7 @@ terms of the MIT license. A copy of the license can be found in the file
 
 #if MI_PAGE_META_IS_ALIGNED
 #define MI_PAGE_META_ALIGNED_COUNT    (MI_PAGE_META_ALIGNED_CHUNKS * MI_BCHUNK_BITS)
-#define MI_PAGE_META_ALIGNMENT        (MI_PAGE_META_ALIGNED_COUNT * MI_ARENA_SLICE_SIZE)  // 256 MiB (32 MiB on 32-bit)
+#define MI_PAGE_META_ALIGNMENT        (MI_PAGE_META_ALIGNED_COUNT * MI_ARENA_SLICE_SIZE)  // 256 MiB (32 MiB with limited VA, 8 MiB on 32-bit)
 #define MI_PAGE_META_ALIGNED_OFFSET   (MI_ARENA_GUARD_SLICES * MI_ARENA_SLICE_SIZE)       // offset of the page meta data in an aligned area
 #define MI_ARENA_ALIGNMENT            MI_PAGE_META_ALIGNMENT
 #else
@@ -285,7 +304,11 @@ terms of the MIT license. A copy of the license can be found in the file
 
 // spread the page meta entries of adjacent slices over the cache lines (within aligned areas or arena bitmap chunks)
 #if !defined(MI_PAGE_META_IDX_MUL)
+#if defined(__APPLE__) && MI_ARCH_ARM64
 #define MI_PAGE_META_IDX_MUL          5    // must be odd; use 1 for a direct mapping; 9 or 33 work also well.
+#else
+#define MI_PAGE_META_IDX_MUL          1
+#endif
 #endif
 #if (MI_PAGE_META_IDX_MUL % 2) == 0        // (gcd(MI_PAGE_META_ALIGNED_COUNT, MI_PAGE_META_IDX_MUL)==1) => one-to-one mapping
 #error "MI_PAGE_META_IDX_MUL must be odd to map slices one-to-one onto the page meta entries"
@@ -310,7 +333,9 @@ terms of the MIT license. A copy of the license can be found in the file
 #define MI_PAGE_LARGE_CACHE_OFFSET_MAX    (MI_PAGE_OSPAGE_BLOCK_ALIGN2 - MI_PAGE_LARGE_CACHE_OFFSET_UNIT) // maximal offset (32 possible offsets)
 // Offset the first block in pages with small blocks
 #define MI_PAGE_SMALL_CACHE_OFFSET_UNIT   (64)
-#define MI_PAGE_SMALL_CACHE_OFFSET_MAX    (7*MI_PAGE_SMALL_CACHE_OFFSET_UNIT)  // up to 512B (7+1 offsets) (using 15+1 offsets upto 1KiB works well too)
+#if !defined(MI_PAGE_SMALL_CACHE_OFFSET_MAX)
+#define MI_PAGE_SMALL_CACHE_OFFSET_MAX    (3*MI_PAGE_SMALL_CACHE_OFFSET_UNIT)  // 3+1 offsets
+#endif
 
 // The max object sizes are intended to not waste more than ~ 12.5% internally over the page sizes.
 #define MI_SMALL_MAX_OBJ_SIZE             ((MI_SMALL_PAGE_SIZE-MI_PAGE_OSPAGE_BLOCK_ALIGN2)/6)   // = 10 KiB
@@ -335,7 +360,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #elif (MI_LARGE_MAX_OBJ_WSIZE <= 65536)  // 512KiB
 #define MI_MAX_SINGLETON_BIN   (60)
 #else
-#define MI_MAX_SINGLETON_BIN   MI_BIN_HUGE
+#define MI_MAX_SINGLETON_BIN   MI_BIN_SINGLETON
 #endif
 
 // The small object max size must be larger than twice the small size max minus one,
@@ -369,7 +394,7 @@ terms of the MIT license. A copy of the license can be found in the file
 
 // In secure mode, delay the reuse of blocks freed in a page until at least `capacity / MI_SECURE_REUSE_DELAY` blocks are free
 #if !defined(MI_SECURE_REUSE_DELAY)
-#if MI_SECURE>=2
+#if MI_SECURE>=4
 #define MI_SECURE_REUSE_DELAY       8
 #else
 #define MI_SECURE_REUSE_DELAY       0
@@ -383,7 +408,7 @@ terms of the MIT license. A copy of the license can be found in the file
 
 // In secure mode, when freed blocks become available for reuse again, hold back a random number (between 1 and
 // `MI_SECURE_HOLD_BACK`) of the most recently freed ones until the next time (if `MI_SECURE_HOLD_BACK > 0`).
-#if !defined(MI_SECURE_HOLD_BACK) && MI_SECURE>=2
+#if !defined(MI_SECURE_HOLD_BACK) && MI_SECURE>=4
 #define MI_SECURE_HOLD_BACK         16
 #endif
 

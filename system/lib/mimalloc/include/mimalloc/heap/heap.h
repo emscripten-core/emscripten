@@ -35,7 +35,7 @@ static inline mi_addr_t mi_handle_cookie(const void* p, size_t tag) {
   // already keyed (by `pacga` or the process key); passing the process key as the salt would cancel it in weak mode
   return mi_keyed_mac(mi_addr(p), mi_salt_of(tag));
   #else
-  return mi_mul_xor64(mi_addr(p), mi_process_get_sealed_once()->process_key ^ mi_salt_of(tag));
+  return (mi_addr_t)mi_mul_xor64(mi_addr(p), mi_process_get_sealed_once()->process_key ^ mi_salt_of(tag));
   #endif
 }
 
@@ -71,6 +71,12 @@ static inline bool mi_heap_qsbr_is_enabled(const mi_heap_t* heap) {
 
 static inline long mi_heap_reclaim_on_free(mi_heap_t* heap) {
   return heap->reclaim_on_free;
+}
+
+// preferred numa node of the heap, or -1 if there is no affinity (see `mi_heap_set_numa_affinity`)
+static inline int mi_heap_numa_node(mi_heap_t* heap) {
+  const size_t numa_node = mi_atomic_load_relaxed(&heap->numa_node);
+  return (numa_node == SIZE_MAX ? -1 : (int)numa_node);
 }
 
 static inline mi_heap_t* mi_heap_get_heap_main(const mi_heap_t* heap) {

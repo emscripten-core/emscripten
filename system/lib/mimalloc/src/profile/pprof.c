@@ -27,7 +27,6 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/profile/pprof.h"
 #include "mimalloc/profile/sample-profile.h"  // MI_SAMPLE_RATE_MAX
 #include "mimalloc/heap/process.h"  // mi_process_get_sealed()->profile_env_profiler
-#include "mimalloc/prim/os.h"       // _mi_os_is_elevated
 #include "pprof.h"
 
 // ---------------------------------------------------------------------------
@@ -59,9 +58,9 @@ void _mi_pprof_profiler_init(void) {
   #if MI_PROFILE
   char fname[1024];
   if (_mi_getenv(MI_ENV_OPTION_PREFIX "PROFILE", fname, sizeof(fname)) != 0 || fname[0] == 0) return;  // `MIMALLOC_PROFILE` not set
-  if (MI_SECURE_ENV || MI_SECURE > 0 || _mi_os_is_elevated()) {
-    _mi_warning_message(MI_ENV_OPTION_PREFIX "PROFILE is ignored in %s\n",
-                        (MI_SECURE_ENV ? "secure environment mode" : (MI_SECURE > 0 ? "secure mode" : "an elevated process")));
+  const char* const disallowed = _mi_profile_auto_disallowed();
+  if (disallowed != NULL) {
+    _mi_warning_message(MI_ENV_OPTION_PREFIX "PROFILE is ignored in %s\n", disallowed);
     return;
   }
   const size_t sample_rate   = mi_option_get_size(mi_option_profile_sample_rate);           // 512 KiB by default
@@ -90,7 +89,7 @@ void _mi_pprof_profiler_done(void) {
   mi_profiler_stop(profiler);
   _mi_verbose_message("pprof profiler done\n");
   mi_profiler_snapshot(profiler);    // final snapshot so short-lived processes still get a complete profile
-  mi_profile(NULL);                  // detach from the main sub-process
+  mi_profile_detach(profiler);       // detach from the main sub-process
   // note: we do not delete the profiler as other threads may still be running and concurrently call `on_free`
   #endif
 }
@@ -98,6 +97,10 @@ void _mi_pprof_profiler_done(void) {
 #else
 
 void _mi_pprof_profiler_init(void) {
+  char fname[1024];
+  if (_mi_getenv(MI_ENV_OPTION_PREFIX "PROFILE", fname, sizeof(fname)) == 0 && fname[0] != 0) {
+    _mi_warning_message(MI_ENV_OPTION_PREFIX "PROFILE is ignored as this build has no builtin profiler support\n");
+  }
 }
 
 void _mi_pprof_profiler_done(void) {
@@ -123,27 +126,6 @@ static mi_decl_noinline mi_location_t* mi_location_get(mi_pprof_profiler_t* prof
 // ---------------------------------------------------------------------------
 // Profiler callbacks and initialization
 // ---------------------------------------------------------------------------
-
-// Draws an integer approximating Exp(scale) to give a poisson distribution,
-// instead of a fixed period, which avoids sampling bias from allocation
-// patterns that happen to align with a constant period
-static size_t mi_exp_sample(mi_theap_t* theap, size_t scale) {
-  if (scale == 0) return 0;                                     // keep 0
-  #if MI_PROFILE==2
-  if (scale == 1) return 1;                                     // keep 1 as is (to allow sampling every allocation)
-  #endif
-  const size_t r  = _mi_theap_random_next(theap) | 1;
-  const size_t lz = mi_clz(r);
-  // with `r = 2^(MI_SIZE_BITS-1-lz) * m` (for `1 <= m < 2`), we have `-log2(U) = lz + 1 - log2(m)` (for `U = r/2^MI_SIZE_BITS`)
-  const size_t frac_q8  = (lz >= MI_SIZE_BITS - 1 ? 0 : (r << (lz + 1)) >> (MI_SIZE_BITS - 8));  // `m-1` in Q8
-  const size_t log2m_q8 = frac_q8 + ((frac_q8 * (256 - frac_q8) * 89) >> 16);  // `log2(1+x) ~ x + 0.347*x*(1-x)`
-  const size_t bits_q8  = ((lz + 1) << 8) - log2m_q8;  // -log2(U) in Q8
-  size_t ln_q8 = (bits_q8 * 45426) >> 16;             // -ln(U) = -log2(U)*ln(2)
-  if (ln_q8 > (32 << 8)) { ln_q8 = (32 << 8); }       // clamp the (rare) long tail at 32 times the mean
-  size_t next;
-  if (mi_mul_overflow(scale >> 8, ln_q8, &next) || next > MI_SAMPLE_RATE_MAX) return MI_SAMPLE_RATE_MAX;
-  return next + (((scale & 0xFF) * ln_q8) >> 8) + 1;  // `scale*ln_q8/256`; +1 avoids a zero threshold
-}
 
 // Check if the sampled bytes accumulated so far (batched per-thread) should trigger a shared
 // countdown decrement, and if so, whether that decrement crosses zero (triggering a snapshot and
@@ -213,7 +195,6 @@ static size_t mi_cdecl on_alloc(mi_profiler_t* profiler, mi_profiler_sample_data
   mi_pprof_profiler_t* prof = downcast(profiler);
   mi_theap_t* theap = _mi_heap_theap(heap);
   mi_location_t* loc = mi_location_get(prof);  // nested allocations (e.g. by `backtrace`) are not sampled (see `mi_profiler_on_alloc`)
-  const size_t new_threshold = mi_exp_sample(theap, prof->sample_threshold);  // randomized (Poisson) next sample threshold
   const size_t alloc_size = requested_size;            // or mi_heap_usable_size(heap,ptr) ?
 
   if (data!=NULL) {
@@ -224,9 +205,9 @@ static size_t mi_cdecl on_alloc(mi_profiler_t* profiler, mi_profiler_sample_data
   }
   if (loc!=NULL) {
     // `on_alloc` for a given location only ever runs on its one owning (allocating)
-    // thread, so plain increments are safe here (no concurrent writers possible).
-    loc->alloc_bytes += (int64_t)alloc_size;
-    loc->alloc_count += 1;
+    // thread, but a snapshot can read these concurrently on any thread.
+    mi_atomic_addi64_relaxed(&loc->alloc_bytes, (int64_t)alloc_size);
+    mi_atomic_addi64_relaxed(&loc->alloc_count, (int64_t)1);
     // `inuse_count`/`inuse_bytes` can be decremented concurrently by `on_free` on any
     // thread, so these updates must be atomic.
     mi_atomic_add_relaxed(&loc->inuse_bytes, alloc_size);
@@ -234,8 +215,9 @@ static size_t mi_cdecl on_alloc(mi_profiler_t* profiler, mi_profiler_sample_data
   }
 
   if (prof->alloc_interval_size > 0) { // interval-based profiling enabled
-    mi_ssize_t* pinterval_pending = (mi_ssize_t*)&theap->profiler_reserved1;
-    if (mi_interval_update(bytes_since_last_sample, prof->alloc_interval_size, &prof->alloc_interval_countdown, pinterval_pending)) {
+    mi_ssize_t* pinterval_pending = (mi_ssize_t*)mi_theap_profiler_reserved(theap, profiler);
+    mi_assert_internal(pinterval_pending!=NULL);  // `on_alloc` is only called for a profiler with a sampling state in the theap
+    if (pinterval_pending!=NULL && mi_interval_update(bytes_since_last_sample, prof->alloc_interval_size, &prof->alloc_interval_countdown, pinterval_pending)) {
       mi_profiler_snapshot(profiler);
     }
   }
@@ -250,7 +232,7 @@ static size_t mi_cdecl on_alloc(mi_profiler_t* profiler, mi_profiler_sample_data
       mi_profiler_snapshot(profiler);
     }
   }
-  return new_threshold;
+  return prof->sample_threshold;
 }
 
 // Sample free event and update profiling data accordingly
@@ -284,6 +266,10 @@ static void mi_cdecl on_snapshot(mi_profiler_t* profiler) {
 // (the actual snapshot files always get their own `.<seq>.heap`/`.<seq>.pb` extension, see `_mi_pprof_profiler_snapshot`).
 // Any other extension (or none) keeps the default (protobuf) snapshot format and is left untouched.
 mi_profiler_t* mi_pprof_profiler_new(size_t initial_threshold, const char* base_file_name, size_t alloc_interval_size, size_t inuse_interval_size, size_t time_interval_secs) {
+  #if MI_PROFILE_USE_BUILTIN && !MI_PPROF_HAS_BACKTRACE
+  _mi_warning_message("cannot create a pprof profiler as this build has no backtrace support (define MI_HAS_EXECINFOH=1 or MI_HAS_UNWINDH=1)\n");
+  return NULL;
+  #endif
   // heap just for the profiler itself
   mi_heap_t* heap = mi_heap_new();
   if (heap == NULL) return NULL;
@@ -315,7 +301,7 @@ mi_profiler_t* mi_pprof_profiler_new(size_t initial_threshold, const char* base_
   mi_atomic_storess_relaxed(&prof->alloc_interval_countdown, (mi_ssize_t)prof->alloc_interval_size);  // 0 if disabled: `on_alloc` never decrements/checks in that case
   prof->inuse_interval_size = inuse_interval_size;
   mi_atomic_store_relaxed(&prof->inuse_interval_threshold, prof->inuse_interval_size);  // 0 if disabled (`inuse_interval_size` defaults to 0): `on_alloc` never checks in that case
-  prof->time_interval_secs = time_interval_secs;
+  prof->time_interval_secs = (time_interval_secs > MI_PPROF_TIME_INTERVAL_MAX_SECS ? MI_PPROF_TIME_INTERVAL_MAX_SECS : time_interval_secs);  // cap so the deadline in msecs cannot overflow
   prof->start_time_secs = _mi_pprof_time_secs();
   prof->start_clock = _mi_clock_now();
   mi_atomic_storei64_relaxed(&prof->time_interval_deadline, prof->start_clock + (mi_msecs_t)prof->time_interval_secs * 1000);  // deadline stays unreachable (now, i.e. always due) if disabled, but `on_alloc` never checks in that case
@@ -326,6 +312,8 @@ mi_profiler_t* mi_pprof_profiler_new(size_t initial_threshold, const char* base_
     mi_heap_destroy(heap);
     return NULL;
   }
+  prof->profiler.version = MI_PROFILE_VERSION;
+  prof->profiler.name = "pprof";
   prof->profiler.initial_sample_rate = initial_threshold;
   prof->profiler.sample_data_size = 2*sizeof(void*);  // we store the location and the allocation size in the sample data
   prof->profiler.on_alloc = &on_alloc;
@@ -336,6 +324,10 @@ mi_profiler_t* mi_pprof_profiler_new(size_t initial_threshold, const char* base_
 
 void mi_pprof_profiler_delete(mi_profiler_t* profiler) {
   if (profiler == NULL) return;
+  if (profiler->on_alloc != &on_alloc) {
+    _mi_warning_message("mi_pprof_profiler_delete: cannot delete a profiler that is not a pprof profiler\n");
+    return;
+  }
   mi_pprof_profiler_t* prof = downcast(profiler);
   mi_heap_t* heap = prof->profile_heap;
   mi_locations_done(heap, &prof->locations);
@@ -358,7 +350,9 @@ void mi_pprof_profiler_delete(mi_profiler_t* profiler) {
 // since the hash (and thus the location itself) is derived from the calling
 // thread's own id, a location is only ever looked up by the same thread
 // that creates it, so there is never a concurrent insert race for the
-// same location.
+// same location. Locations are published with a release CAS, so every
+// traversal (including the snapshot writers) loads the bucket heads and
+// `next` links with acquire to see the initialized fields.
 // ---------------------------------------------------------------------------
 
 // A reasonably large prime bucket count to keep collision chains short
@@ -414,7 +408,7 @@ static bool mi_location_matches(const mi_location_t* loc, size_t hash, mi_thread
 // a fresh, zero-initialized one (with `hash` and identifying fields filled in)
 // if none exists yet. Returns NULL only on allocation failure.
 // Thread-safe (see the note above): the common case (an existing location)
-// is a lock-free, read-only traversal using relaxed loads; only inserting a
+// is a lock-free, read-only traversal using acquire loads; only inserting a
 // genuinely new location uses a CAS (and even then, only ever races against
 // other threads inserting *different* locations into the same bucket).
 static mi_location_t* mi_locations_find_or_insert(mi_heap_t* heap, mi_locations_t* locations, mi_thread_id_t thread_id, const mi_callstack_t* callstack, size_t callstack_hash) {
@@ -424,8 +418,8 @@ static mi_location_t* mi_locations_find_or_insert(mi_heap_t* heap, mi_locations_
   _Atomic(mi_location_t*)* bucket = &locations->buckets[idx];
 
   // fast path: lock-free, read-only lookup in the (possibly concurrently growing) chain
-  for (mi_location_t* loc = mi_atomic_load_ptr_relaxed(mi_location_t, bucket); loc != NULL;
-       loc = mi_atomic_load_ptr_relaxed(mi_location_t, &loc->next))
+  for (mi_location_t* loc = mi_atomic_load_ptr_acquire(mi_location_t, bucket); loc != NULL;
+       loc = mi_atomic_load_ptr_acquire(mi_location_t, &loc->next))
   {
     if (mi_location_matches(loc, hash, thread_id, callstack)) return loc;
   }

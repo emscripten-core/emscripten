@@ -103,9 +103,12 @@ size_t mi_arena_min_size(void) {
 
 // fixed limit for the maximum object size in an arena
 static size_t mi_arena_max_fixed_object_size(void) {
-  #if MI_PAGE_META_IS_ALIGNED
+  #if MI_PAGE_META_IS_ALIGNED && (MI_PAGE_META_ALIGNED_CHUNKS > 1)
   // Huge allocations require fully free chunks; the first chunk of each aligned area contains metadata.
   return ((MI_PAGE_META_ALIGNED_CHUNKS - 1) * MI_ARENA_CHUNK_SIZE);
+  #elif MI_PAGE_META_IS_ALIGNED
+  // With a single chunk per aligned area, objects must fit next to the metadata.
+  return (MI_ARENA_CHUNK_SIZE - _mi_size_of_slices(mi_arena_page_meta_aligned_slice_count()));
   #else
   return (MI_ARENA_MAX_SIZE - MI_ARENA_CHUNK_SIZE); // minus an initial chunk to accommodate meta info
   #endif
@@ -371,19 +374,30 @@ bool mi_arena_contains(mi_arena_id_t arena_id, const void* p) {
   Remove an arena.
 ----------------------------------------------------------- */
 
+static size_t mi_arena_used_slices(mi_arena_t* arena);
+
 // destroy owned arenas; this is unsafe and should only be done using `mi_option_destroy_on_exit`
 // for dynamic libraries that are unloaded and need to release all their allocated memory.
 static void mi_arenas_unsafe_destroy(mi_subproc_t* subproc) {
   mi_assert_internal(subproc != NULL);
   const size_t arena_count = mi_arenas_get_count(subproc);
+  // first unregister all arenas and remove the ones that do not own OS memory: sub-arenas live
+  // inside the OS memory of their parent arena and cannot be read once the parent is freed
   for (size_t i = 0; i < arena_count; i++) {
     mi_arena_t* arena = mi_arena_from_index(subproc, i);
     if (arena != NULL) {
-      // mi_lock_done(&arena->abandoned_visit_lock);
-      mi_atomic_store_ptr_release(mi_arena_t, &subproc->arenas[i], NULL);
-      if (mi_memkind_is_os(arena->memid.memkind)) {
-        _mi_os_free_ex(subproc, mi_arena_start(arena), mi_arena_size(arena), true, arena->memid);
+      _mi_page_map_unregister_range(mi_arena_start(arena), _mi_size_of_slices(mi_arena_used_slices(arena)));  // the page map is global and can outlive a sub-process
+      if (!mi_memkind_is_os(arena->memid.memkind)) {
+        mi_atomic_store_ptr_release(mi_arena_t, &subproc->arenas[i], NULL);
       }
+    }
+  }
+  // then remove and free the arenas that own OS memory
+  for (size_t i = 0; i < arena_count; i++) {
+    mi_arena_t* arena = mi_arena_from_index(subproc, i);
+    if (arena != NULL) {
+      mi_atomic_store_ptr_release(mi_arena_t, &subproc->arenas[i], NULL);
+      _mi_os_free_ex(subproc, mi_arena_start(arena), mi_arena_size(arena), true, arena->memid);
     }
   }
   // try to lower the max arena.
@@ -585,6 +599,11 @@ static mi_arena_t* mi_arena_initialize(mi_subproc_t* subproc, void* start,
   arena->commit_fun_arg = commit_fun_arg;
   arena->parent = parent;
   arena->total_size = total_size;
+  // only allow guard marks in memory we allocated ourselves (sub arena's have no memid of their own)
+  const mi_memid_t backing = (parent != NULL ? parent->memid : memid);
+  const bool allow_marks = (mi_memid_is_os(backing) && !backing.is_os_huge);
+  arena->guard_state.used_mark = 0;
+  arena->guard_state.used_protect = (allow_marks ? 0 : 1);
 
   // init bitmaps
   uint8_t* base = mi_arena_start(arena) + bitmap_base;
@@ -839,10 +858,13 @@ static void mi_debug_color(char* buf, size_t* k, mi_ansi_color_t color) {
   *k += _mi_snprintf(buf + *k, 32, "\x1B[%dm", (int)color);
 }
 
+// reads the fields directly as the page may be updated concurrently (and the page accessors assert)
 static int mi_page_commit_usage(mi_page_t* page) {
-  const size_t committed_size = mi_page_committed(page);
-  const size_t used_size = mi_page_used(page) * mi_page_block_size(page);
-  return (int)(used_size * 100 / committed_size);
+  const size_t block_size = mi_atomic_load_relaxed(&page->block_size);
+  const size_t slice_committed = mi_page_slice_committed(page);
+  const size_t committed_size = (slice_committed == 0 ? block_size * page->reserved : slice_committed - mi_page_slice_offset_of(page,0));
+  if (committed_size == 0) return 0;
+  return (int)(mi_page_used(page) * block_size * 100 / committed_size);
 }
 
 static size_t mi_debug_show_page_bfield(char* buf, size_t* k, mi_arena_t* arena, size_t slice_index, long* pbit_of_page, mi_ansi_color_t* pcolor_of_page ) {
@@ -862,7 +884,7 @@ static size_t mi_debug_show_page_bfield(char* buf, size_t* k, mi_arena_t* arena,
       color = MI_GRAY;
       if (_mi_meta_is_meta_page(arena->subproc,page))  { c = 'm'; }
       else if (mi_page_is_singleton(page)) { c = 's'; }
-      else if (mi_page_is_full(page)) { c = 'f'; }
+      else if (page->reserved == mi_page_used(page)) { c = 'f'; }  // not `mi_page_is_full` as it asserts
       if (!mi_page_is_abandoned(page)) { c = _mi_toupper(c); }
       int commit_usage = mi_page_commit_usage(page);
       if (commit_usage < 25) { color = MI_MAROON; }
@@ -1023,7 +1045,11 @@ static void mi_debug_show_arenas_ex(mi_heap_t* heap, bool show_pages, bool narro
 }
 
 void mi_debug_show_arenas(void) mi_attr_noexcept {
+  // pause all purging so the page meta data we read is not decommitted concurrently (see `mi_arena_purge_on_free`)
+  size_t expected = 0;
+  while (!mi_atomic_cas_strong_acq_rel(&_mi_process.arena_purge_guard, &expected, MI_ARENA_PURGE_PAUSED)) { expected = 0; _mi_prim_thread_yield(); }
   mi_debug_show_arenas_ex(mi_heap_main(), true /* show pages */, true /* narrow? */);
+  mi_atomic_store_release(&_mi_process.arena_purge_guard, (size_t)0);
 }
 
 void mi_arenas_print(void) mi_attr_noexcept {
@@ -1094,7 +1120,10 @@ int mi_reserve_huge_os_pages(size_t pages, double max_secs, size_t* pages_reserv
   MI_UNUSED(max_secs);
   _mi_warning_message("mi_reserve_huge_os_pages is deprecated: use mi_reserve_huge_os_pages_interleave/at instead\n");
   if (pages_reserved != NULL) *pages_reserved = 0;
-  int err = mi_reserve_huge_os_pages_interleave(pages, 0, (size_t)(max_secs * 1000.0));
+  // avoid float conversion overflow (UB); NaN, negative, or too large values mean no timeout
+  const double msecs = max_secs * 1000.0;
+  const size_t timeout_msecs = (msecs > 0.0 && msecs < (double)PTRDIFF_MAX ? (size_t)msecs : 0);
+  int err = mi_reserve_huge_os_pages_interleave(pages, 0, timeout_msecs);
   if (err==0 && pages_reserved!=NULL) *pages_reserved = pages;
   return err;
 }

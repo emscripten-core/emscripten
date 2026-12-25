@@ -87,14 +87,19 @@ terms of the MIT license. A copy of the license can be found in the file
   #if !defined(TARGET_OS_OSX) || TARGET_OS_OSX || MI_MTE  // see issue #879 (on iOS only included for memory tagging)
   #include <mach/vm_statistics.h>    // VM_MAKE_TAG, VM_FLAGS_SUPERPAGE_SIZE_2MB, VM_FLAGS_MTE, etc.
   #endif
+  #if !defined(TARGET_OS_OSX) || TARGET_OS_OSX
+  #include <mach/mach.h>
+  #include <mach/vm_map.h>            // vm_remap
+  #define MI_UNIX_MACH_REMAP  1
+  #endif
   #if !defined(MAC_OS_X_VERSION_10_7)
   #define MAC_OS_X_VERSION_10_7   1070
   #endif
   #include <sys/sysctl.h>
+  #include <mach/mach.h>               // task_info
   #if MI_MTE && defined(VM_FLAGS_MTE) && defined(__has_include)
   #if __has_include(<os/security_config.h>)
   #include <os/security_config.h>   // os_security_config_get
-  #include <mach/mach.h>
   #include <mach/vm_map.h>          // vm_map (as `mach/mach_vm.h` is not supported on iOS)
   #define MI_UNIX_MACH_MTE  1
   #endif
@@ -111,6 +116,10 @@ terms of the MIT license. A copy of the license can be found in the file
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(__FreeBSD__)
   #define MI_HAS_SYSCALL_H
   #include <sys/syscall.h>
+#endif
+
+#if defined(__linux__) && defined(MI_HAS_SYSCALL_H) && defined(SYS_mremap)
+  #define MI_UNIX_LINUX_REMAP  1
 #endif
 
 // MSan does not intercept raw syscalls, so memory they write must be marked as initialized
@@ -200,7 +209,7 @@ static bool unix_detect_overcommit(void) {
     int val = 0;
     size_t olen = sizeof(val);
     if (sysctlbyname("vm.overcommit", &val, &olen, NULL, 0) == 0) {
-      os_overcommit = (val != 0);
+      os_overcommit = ((val & 1) == 0);  // bit 0 enables strict swap accounting (see `man 7 tuning`)
     }
   #else
     // default: overcommit is true
@@ -256,8 +265,17 @@ static size_t unix_detect_large_page_size(void) {
   return large_page_size;
 }
 
-// Detect the virtual address bits (currently Linux/RISC-V only)
+// Detect the virtual address bits (currently Linux/RISC-V and Apple only)
 static size_t unix_detect_virtual_address_bits(void) {
+  #if defined(__APPLE__) && defined(TASK_VM_INFO_REV2_COUNT) && (MI_SIZE_SIZE >= 8)
+    // the address space can be much smaller than 47 bits (e.g. on iOS without extended virtual addressing)
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) == KERN_SUCCESS &&
+        count >= TASK_VM_INFO_REV2_COUNT && info.max_address > 0) {
+      return mi_min(MI_MAX_VABITS, MI_SIZE_BITS - mi_clz((size_t)(info.max_address - 1)));
+    }
+  #endif
   #if defined(__riscv) || defined(_M_RISCV)
     #if defined(RISCV_HWPROBE_KEY_HIGHEST_VIRT_ADDRESS)
       struct riscv_hwprobe probe = { .key = RISCV_HWPROBE_KEY_HIGHEST_VIRT_ADDRESS, };
@@ -410,6 +428,9 @@ void _mi_prim_mem_init( mi_os_mem_config_t* config )
   #if defined(MAP_ALIGNED) || defined(MAP_ALIGN)
   config->has_aligned_alloc = true;   // see `unix_mmap_prim_aligned`
   #endif
+  #if (MI_UNIX_LINUX_REMAP || MI_UNIX_MACH_REMAP) && MI_INTPTR_SIZE >= 8
+  config->has_remap = true;           // see `_mi_prim_remap_move` (not on 32-bit, where qemu-user makes `src` inaccessible after a remap)
+  #endif
   config->large_page_size = unix_detect_large_page_size();
   config->has_transparent_huge_pages = (config->large_page_size <= MI_UNIX_MAX_THP_PAGE_SIZE) && unix_detect_thp();
   config->has_overcommit = unix_detect_overcommit();
@@ -420,6 +441,9 @@ void _mi_prim_mem_init( mi_os_mem_config_t* config )
   }
   #endif
   config->has_memtag = (mi_option_is_enabled(mi_option_mte) && unix_detect_memtag(config));
+  #if MI_UNIX_LINUX_REMAP && MI_UNIX_LINUX_MTE
+  if (config->has_memtag) { config->has_remap = false; }  // qemu-user makes `src` inaccessible after a remap with memory tagging
+  #endif
   #if MI_PAC >= 2
   config->has_pac = unix_detect_pac_cpu();
   #endif
@@ -555,19 +579,19 @@ static int unix_mmap_fd(void) {
 #endif
 
 #if MI_UNIX_MACH_MTE
-// Allocate memory that supports memory tagging (as `mmap` has no MTE flag on macOS/iOS)
-static void* unix_mmap_memtag(size_t size, size_t try_alignment, int protect_flags, int fd) {
+// Allocate memory that supports memory tagging (as `mmap` has no MTE flag on macOS/iOS); `addr` is a hint where to start searching
+static void* unix_mmap_memtag(void* addr, size_t size, size_t try_alignment, int protect_flags, int fd) {
   const vm_offset_t mask = (mi_is_power_of_two(try_alignment) && try_alignment <= MI_GiB ? try_alignment - 1 : 0);
   const vm_prot_t prot = ((protect_flags & PROT_WRITE) != 0 ? VM_PROT_READ | VM_PROT_WRITE : VM_PROT_NONE);
-  vm_address_t addr = 0;
-  const kern_return_t err = vm_map(mach_task_self(), &addr, size, mask, VM_FLAGS_ANYWHERE | VM_FLAGS_MTE | (fd != -1 ? fd : 0),
+  vm_address_t p = (vm_address_t)addr;
+  const kern_return_t err = vm_map(mach_task_self(), &p, size, mask, VM_FLAGS_ANYWHERE | VM_FLAGS_MTE | (fd != -1 ? fd : 0),
                                    MEMORY_OBJECT_NULL, 0, FALSE, prot, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_DEFAULT);
   if (err != KERN_SUCCESS) {
     _mi_trace_message("unable to allocate memory tagged OS memory (error: %d, size: 0x%zx bytes, alignment: 0x%zx)\n", err, size, try_alignment);
     errno = ENOMEM;
     return NULL;
   }
-  return (void*)addr;
+  return (void*)p;
 }
 #endif
 
@@ -634,7 +658,7 @@ static void* unix_mmap(void* addr, size_t size, size_t try_alignment, int protec
     *is_large = false;
     if (large_only) return NULL;
     #if MI_UNIX_MACH_MTE
-    return unix_mmap_memtag(size, try_alignment, protect_flags, fd);
+    return unix_mmap_memtag(addr, size, try_alignment, protect_flags, fd);
     #else
     allow_huge = false;
     protect_flags |= PROT_MTE;  // also on `PROT_NONE` reservations as it is sticky with later `mprotect` calls
@@ -642,6 +666,9 @@ static void* unix_mmap(void* addr, size_t size, size_t try_alignment, int protec
   }
   #endif
   int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+  #if defined(MAP_EXCL)
+  if (addr != NULL) { flags |= MAP_FIXED | MAP_EXCL; }  // BSD: ASLR randomizes a hint, so request exactly `addr` (failing if it is in use)
+  #endif
   if (_mi_os_has_overcommit()) {
     flags |= MAP_NORESERVE;
   }
@@ -780,8 +807,13 @@ static int unix_madvise_release(void* start, size_t size) {
   #endif
 }
 
-int _mi_prim_decommit(void* start, size_t size, bool* needs_recommit) {
+int _mi_prim_decommit(void* start, size_t size, bool* needs_recommit, bool* is_zero) {
   int err = unix_madvise_release(start, size);
+  #if defined(__linux__)
+    *is_zero = (err == 0);  // MADV_DONTNEED on private anonymous memory reads as zero afterwards
+  #else
+    *is_zero = false;
+  #endif
   #if MI_DEBUG || MI_SECURE>=4
     *needs_recommit = true;
     if (mprotect(start, size, PROT_NONE) != 0 && err == 0) { err = errno; }
@@ -841,6 +873,54 @@ int _mi_prim_protect(void* addr, size_t size, mi_protect_t protect) {
   return err;
 }
 
+#if MI_UNIX_LINUX_REMAP
+#ifndef MREMAP_MAYMOVE
+#define MREMAP_MAYMOVE    1
+#endif
+#ifndef MREMAP_FIXED
+#define MREMAP_FIXED      2
+#endif
+#ifndef MREMAP_DONTUNMAP
+#define MREMAP_DONTUNMAP  4
+#endif
+int _mi_prim_remap_move(void* src, void* dst, size_t size) {
+  // use the syscall as `mremap` is only declared with `_GNU_SOURCE`; `MREMAP_DONTUNMAP` (Linux 5.7+) keeps `src` mapped with fresh pages
+  const long res = syscall(SYS_mremap, src, size, size, MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP, dst);
+  if (res != -1) {
+    mi_assert_internal((void*)res == dst);
+    mi_msan_unpoison(dst, size);
+    return 0;
+  }
+  const int err = errno;
+  // kernels before 6.17 unmap `dst` before failing on a `src` that spans multiple mappings, so map it again if needed
+  if (msync(dst, size, MS_ASYNC) != 0) {
+    void* const p = unix_mmap_prim(dst, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, unix_mmap_fd());
+    if (p != dst) { _mi_fatal_error("unable to restore memory at %p after a failed remap (size: 0x%zx bytes)\n", dst, size); }
+  }
+  return err;
+}
+#elif MI_UNIX_MACH_REMAP
+int _mi_prim_remap_move(void* src, void* dst, size_t size) {
+  vm_address_t target = (vm_address_t)dst;
+  vm_prot_t cur_prot;
+  vm_prot_t max_prot;
+  const kern_return_t kerr = vm_remap(mach_task_self(), &target, size, 0 /* mask */, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
+                                      mach_task_self(), (vm_address_t)src, FALSE /* share instead of copy */,
+                                      &cur_prot, &max_prot, VM_INHERIT_DEFAULT);
+  if (kerr != KERN_SUCCESS) return ENOMEM;
+  mi_assert_internal(target == (vm_address_t)dst);
+  // the pages are now shared, so map fresh pages at `src` to make `dst` their only mapping
+  void* const p = unix_mmap_prim(src, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, unix_mmap_fd());
+  if (p != src) { _mi_fatal_error("unable to unshare memory at %p after a remap (size: 0x%zx bytes)\n", src, size); }
+  return 0;
+}
+#else
+int _mi_prim_remap_move(void* src, void* dst, size_t size) {
+  MI_UNUSED(src); MI_UNUSED(dst); MI_UNUSED(size);
+  return ENOTSUP;
+}
+#endif
+
 int _mi_prim_guard(void* start, size_t size, bool set_guard, bool is_committed) {
   if (set_guard) {
     // `mprotect` also works on reserved memory, so committed or not, we release the physical memory and protect
@@ -855,6 +935,27 @@ int _mi_prim_guard(void* start, size_t size, bool set_guard, bool is_committed) 
     return 0;  // stays inaccessible until committed
   }
 }
+
+#if MI_OS_HAS_GUARD_MARKS
+#ifndef MADV_GUARD_INSTALL
+#define MADV_GUARD_INSTALL  102
+#define MADV_GUARD_REMOVE   103
+#endif
+
+int _mi_prim_guard_mark(void* start, size_t size, bool set_mark) {
+  int err;
+  while ((err = unix_madvise(start, size, (set_mark ? MADV_GUARD_INSTALL : MADV_GUARD_REMOVE))) == EAGAIN) { /* try again */ };
+  return err;
+}
+
+// Emulators like `qemu-user` may ignore unknown advice (returning success), making guard marks ineffective.
+int _mi_prim_guard_mark_verify(void* start, size_t size) {
+  const int saved_errno = errno;
+  const int err = unix_madvise(start, size, -1 /* invalid advice */);
+  errno = saved_errno;
+  return (err == 0 ? ENOTSUP : 0);
+}
+#endif
 
 
 
@@ -1034,10 +1135,6 @@ mi_msecs_t _mi_prim_clock_now(void) {
 #if defined(__unix__) || defined(__unix) || defined(unix) || defined(__APPLE__) || defined(__HAIKU__)
 #include <stdio.h>
 #include <sys/resource.h>
-
-#if defined(__APPLE__)
-#include <mach/mach.h>
-#endif
 
 #if defined(__HAIKU__)
 #include <kernel/OS.h>

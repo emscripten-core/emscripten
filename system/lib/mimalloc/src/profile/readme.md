@@ -5,4 +5,5 @@
 - [`pprof.c`](pprof.c): Default heap profiler implementation with stack traces and pprof-compatible text or protobuf snapshots.
 - [`pprof-os.c`](pprof-os.c): OS specific primitives of the profiler: backtraces, wall-clock time, snapshot files, and loaded modules.
 - [`pprof-write.c`](pprof-write.c): Writing profiler snapshots in the pprof text or protobuf format.
+- [`usdt.c`](usdt.c): Profiler that fires USDT probes on sampled allocations (for eBPF based tools).
 - [`pprof.h`](pprof.h): Private declarations shared by the profiler modules.

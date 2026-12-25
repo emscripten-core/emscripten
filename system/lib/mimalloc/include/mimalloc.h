@@ -8,7 +8,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #ifndef MIMALLOC_H
 #define MIMALLOC_H
 
-#define MI_MALLOC_VERSION 30702   // major + 2 digits minor + 2 digits patch
+#define MI_MALLOC_VERSION 30703   // major + 2 digits minor + 2 digits patch
 
 // ------------------------------------------------------
 // Compiler specific attributes
@@ -133,6 +133,10 @@ mi_decl_nodiscard mi_decl_export mi_decl_restrict char* mi_realpath(const char* 
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_malloc_small(size_t size) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(1);
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_zalloc_small(size_t size) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(1);
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_zalloc(size_t size)       mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(1);
+
+// Allocate a block that `mi_realloc` can grow in place up to `reserve` bytes (if possible).
+mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_malloc_reserve(size_t size, size_t reserve) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(1);
+mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_zalloc_reserve(size_t size, size_t reserve) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(1);
 
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_mallocn(size_t count, size_t size) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size2(1,2);
 mi_decl_nodiscard mi_decl_export void* mi_reallocn(void* p, size_t count, size_t size)        mi_attr_noexcept mi_attr_alloc_size2(2,3);
@@ -274,6 +278,8 @@ mi_decl_nodiscard mi_decl_export bool       mi_any_heap_contains(const void* p);
 
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_malloc(mi_heap_t* theap, size_t size) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(2);
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_zalloc(mi_heap_t* heap, size_t size)  mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(2);
+mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_malloc_reserve(mi_heap_t* heap, size_t size, size_t reserve) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(2);
+mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_zalloc_reserve(mi_heap_t* heap, size_t size, size_t reserve) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(2);
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_calloc(mi_heap_t* heap, size_t count, size_t size)  mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size2(2, 3);
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_mallocn(mi_heap_t* heap, size_t count, size_t size) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size2(2, 3);
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_malloc_small(mi_heap_t* heap, size_t size) mi_attr_noexcept mi_attr_malloc mi_attr_alloc_size(2);
@@ -369,8 +375,8 @@ mi_decl_export int    mi_reserve_huge_os_pages_at(size_t pages, int numa_node, s
 mi_decl_export int    mi_reserve_os_memory(size_t size, bool commit, bool allow_large) mi_attr_noexcept;
 mi_decl_export bool   mi_manage_os_memory(void* start, size_t size, bool is_committed, bool is_pinned /* cannot decommit/reset? */, bool is_zero, int numa_node) mi_attr_noexcept;
 
-mi_decl_export void   mi_debug_show_arenas(void) mi_attr_noexcept;
-mi_decl_export void   mi_arenas_print(void) mi_attr_noexcept;
+mi_decl_export void   mi_debug_show_arenas(void) mi_attr_noexcept;  // debugging aid: not synchronized with other threads (the output may be inconsistent if other threads use mimalloc concurrently)
+mi_decl_export void   mi_arenas_print(void) mi_attr_noexcept;       // same as mi_debug_show_arenas
 mi_decl_export void   mi_arenas_purge(void) mi_attr_noexcept;
 mi_decl_export size_t mi_arena_min_alignment(void);
 mi_decl_export size_t mi_arena_min_size(void);
@@ -577,6 +583,8 @@ typedef enum mi_option_e {
   mi_option_stats_merge_threshold,      // on a page stats update, merge theap stats into the parent heap if N bytes were freed/allocated; 0 disables (=4 MiB)
   mi_option_arena_purge_immediate_size, // ranges above this size are purged immediately
   mi_option_mte,                        // use memory tagging (MTE) if available (and mimalloc is built with `MI_MTE=PREFER` or `ON`) (=1); on Linux, 2=sync, 3=async, 4=preferred tag check mode
+  mi_option_remap_threshold,            // reallocating a block at or above this size moves it to OS memory reserving twice the size to grow in place (in KiB) (=32 MiB on 64-bit); 0 disables
+  mi_option_os_extend,                  // grow OS memory in place by reserving the adjacent virtual range if available (=1)
   _mi_option_last,
   // legacy option names
   mi_option_large_os_pages = mi_option_allow_large_os_pages,
@@ -640,6 +648,8 @@ mi_decl_nodiscard mi_decl_export mi_decl_restrict unsigned char* mi_mbsdup(const
 // The `mi_new` wrappers implement C++ semantics on out-of-memory
 // instead of directly returning `NULL`. (and call `std::get_new_handler`
 // and potentially raise a `std::bad_alloc` exception).
+// With MSVC, callers that catch `std::bad_alloc` need `/EHs` (not `/EHsc`)
+// as `/EHsc` assumes `extern "C"` functions never throw.
 // --------------------------------------------------------
 
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_new(size_t size)                   mi_attr_malloc mi_attr_alloc_size(1);

@@ -74,6 +74,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "profile/pprof.c"
 #include "profile/pprof-os.c"
 #include "profile/pprof-write.c"
+#include "profile/usdt.c"
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop

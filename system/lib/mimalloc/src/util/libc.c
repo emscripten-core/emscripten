@@ -396,7 +396,7 @@ static void mi_out_fill(char fill, size_t len, char** out, char* end) {
 
 static void mi_out_alignright(char fill, char* start, size_t len, size_t extra, char* end) {
   if (len == 0 || extra == 0) return;
-  if (start + len + extra > end) return;
+  if (len + extra > (size_t)(end - start)) return;  // (`start + len + extra` may point beyond the buffer)
   // move `len` characters to the right (in reverse since it can overlap)
   for (size_t i = 1; i <= len; i++) {
     start[len + extra - i] = start[len - i];

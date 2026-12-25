@@ -19,6 +19,38 @@ typedef struct mi_page_guards_s {
   size_t end;     // size of the guard page right after the blocks (or 0)
 } mi_page_guards_t;
 
+// The profiler in slot `i` of `heap` if it has an `on_page` callback (or NULL)
+static inline mi_profiler_t* mi_heap_page_profiler_at(mi_heap_t* heap, size_t i) {
+  mi_profiler_t* const profiler = mi_atomic_load_ptr_acquire(mi_profiler_t, &heap->profilers[i]);
+  return (profiler != NULL && profiler->on_page != NULL ? profiler : NULL);
+}
+
+static inline bool mi_heap_has_page_profiler(mi_heap_t* heap) {
+  for (size_t i = 0; i < MI_PROFILERS_MAX; i++) {
+    if (mi_heap_page_profiler_at(heap, i) != NULL) return true;
+  }
+  return false;
+}
+
+// Report a page of `size` bytes that is reserved, acquired, or released (`event`) to the page profilers of `heap` in slot order.
+// If `can_veto` and a profiler rejects a reservation or acquisition we return `false`; for an acquisition, the profilers
+// that accepted it are released again (reservations are not cancelled). Otherwise the return values of the callbacks are ignored.
+static inline bool mi_heap_page_notify(mi_on_page_event_t event, bool can_veto, size_t size, size_t block_size, const mi_page_t* page, mi_heap_t* heap) {
+  for (size_t i = 0; i < MI_PROFILERS_MAX; i++) {
+    mi_profiler_t* const profiler = mi_heap_page_profiler_at(heap, i);
+    if (profiler == NULL) continue;
+    if (!profiler->on_page(profiler, event, size, block_size, page, heap) && event != MI_ON_PAGE_RELEASE && can_veto) {
+      while (event == MI_ON_PAGE_ACQUIRE && i > 0) {
+        i--;
+        mi_profiler_t* const accepted = mi_heap_page_profiler_at(heap, i);
+        if (accepted != NULL) { accepted->on_page(accepted, MI_ON_PAGE_RELEASE, size, block_size, page, heap); }
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
 
 /* -----------------------------------------------------------
   Arena pages and page meta data
@@ -42,9 +74,10 @@ mi_arena_t*       _mi_page_arena_pages(mi_page_t* page, size_t* slice_index, siz
 mi_page_t*        mi_arena_page_at_slice(mi_arena_t* arena, size_t slice_index);
 mi_page_t*        _mi_arenas_page_try_find_abandoned(mi_theap_t* theap, size_t slice_count, size_t block_size, mi_page_guards_t guards);
 mi_arena_pages_t* _mi_heap_ensure_arena_pages(mi_heap_t* heap, mi_arena_t* arena);
-bool              _mi_abandoned_page_unown(mi_page_t* page, mi_theap_t* current_theapx);
 
 // defined in `arena-page-alloc.c`
+size_t            _mi_page_full_size(mi_page_t* page);
+size_t            _mi_page_notify_size(mi_page_t* page);
 void              _mi_arenas_page_free_prim(mi_page_t* page);  // free a page without modifying page_bin stats
 
 #endif

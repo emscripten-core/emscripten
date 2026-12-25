@@ -19,6 +19,15 @@ terms of the MIT license. A copy of the license can be found in the file
 #define MI_PROFILE_USE_BUILTIN  (MI_PROFILE)
 #endif
 
+// Can the builtin profiler capture backtraces? (see `_mi_pprof_backtrace` in `pprof-os.c`)
+#if defined(_WIN32) || MI_HAS_EXECINFOH || MI_HAS_UNWINDH
+#define MI_PPROF_HAS_BACKTRACE  1
+#else
+#define MI_PPROF_HAS_BACKTRACE  0
+#endif
+
+#define MI_PPROF_TIME_INTERVAL_MAX_SECS  ((size_t)100*365*24*60*60)  // 100 years (fits in 32 bits)
+
 typedef struct mi_location_s  mi_location_t;
 typedef struct mi_locations_s mi_locations_t;
 typedef struct mi_callstack_s mi_callstack_t;
@@ -51,8 +60,8 @@ struct mi_location_s {
   mi_thread_id_t     thread_id;
   mi_callstack_t    callstack;
   size_t            hash;         // hash of the thread_id and callstack
-  int64_t           alloc_count;  // only ever written by the single (allocating) owning thread: not atomic
-  int64_t           alloc_bytes;
+  _Atomic(int64_t)  alloc_count;  // only written by the owning (allocating) thread, but read concurrently by snapshots
+  _Atomic(int64_t)  alloc_bytes;
   _Atomic(size_t)   inuse_count;  // currently in-use (allocated but not yet freed) objects/bytes for this location;
   _Atomic(size_t)   inuse_bytes;  // incremented in `on_alloc` and decremented in `on_free`, both possibly on any thread
 };
@@ -80,7 +89,7 @@ typedef struct {
   size_t               inuse_interval_size;       // if >0, automatically snapshot every time (sampled) in-use bytes grow by `inuse_interval_size` bytes
   _Atomic(size_t)      inuse_bytes;               // running total of (sampled) in-use bytes across all locations (can never exceed the address space); incremented in `on_alloc`, decremented in `on_free`, both possibly on any thread
   _Atomic(size_t)      inuse_interval_threshold;  // next `inuse_bytes` total that triggers a snapshot; advanced (monotonically increasing) whenever reached in `on_alloc`
-  size_t               time_interval_secs;        // if >0, automatically snapshot every `time_interval_secs` seconds (checked from `on_alloc`)
+  size_t               time_interval_secs;        // if >0, automatically snapshot every `time_interval_secs` seconds (checked from `on_alloc`), at most `MI_PPROF_TIME_INTERVAL_MAX_SECS`
   _Atomic(mi_msecs_t)  time_interval_deadline;    // next `_mi_clock_now()` value that triggers a snapshot; advanced (monotonically increasing) whenever reached in `on_alloc`
   int64_t              start_time_secs;           // wall-clock time at creation (seconds since the Unix epoch)
   mi_msecs_t           start_clock;               // `_mi_clock_now()` at creation (monotonic, so snapshot times are `start_time_secs` + elapsed clock)

@@ -34,7 +34,11 @@ terms of the MIT license. A copy of the license can be found in the file
 #if !defined(MI_PRIM_HAS_PROCESS_ATTACH)
 #if defined(__GNUC__) || defined(__clang__)
   // gcc,clang: use the constructor/destructor attribute with the highest user priority (<=100 is reserved for the compiler itself)
-  #if defined(__clang__) || (__GNUC__ >= 5 && !defined(__APPLE__))  // gcc has support since 4.2 but not on macOS (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=119435)
+  #if defined(__wasi__)
+    // wasi: initialize before the wasi-libc constructors (at priority 50) that can allocate within `cabi_realloc`
+    #define mi_attr_constructor __attribute__((constructor(40)))
+    #define mi_attr_destructor  __attribute__((destructor(101)))
+  #elif defined(__clang__) || (__GNUC__ >= 5 && !defined(__APPLE__))  // gcc has support since 4.2 but not on macOS (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=119435)
     #define mi_attr_constructor __attribute__((constructor(101)))
     #define mi_attr_destructor  __attribute__((destructor(101)))
   #else

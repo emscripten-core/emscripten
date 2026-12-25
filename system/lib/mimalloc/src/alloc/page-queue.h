@@ -13,8 +13,9 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/types.h"
 #include "mimalloc/alloc/page.h"
 
-#if (MI_DEBUG>1)
 bool mi_page_queue_contains(mi_page_queue_t* queue, const mi_page_t* page);
+
+#if (MI_DEBUG>1)
 
 static inline bool mi_theap_contains_queue(const mi_theap_t* theap, const mi_page_queue_t* pq) {
   return (pq >= &theap->pages[0] && pq <= &theap->pages[MI_BIN_FULL]);
@@ -32,15 +33,16 @@ void mi_page_queue_move_to_back(mi_theap_t* theap, mi_page_queue_t* queue, mi_pa
 void mi_page_queue_rotate_to(mi_page_queue_t* queue, mi_page_t* page);
 
 
-static inline bool mi_page_queue_is_huge(const mi_page_queue_t* pq) {
+static inline bool mi_page_queue_is_singleton(const mi_page_queue_t* pq) {
   return (pq->block_size == (MI_LARGE_MAX_OBJ_SIZE+sizeof(size_t)));
 }
 
+// The full queue excludes singletons so singleton allocation can collect remote frees without scanning other full pages.
 static inline bool mi_page_queue_is_full(const mi_page_queue_t* pq) {
   return (pq->block_size == (MI_LARGE_MAX_OBJ_SIZE+(2*sizeof(size_t))));
 }
 
-static inline bool mi_page_queue_is_special(const mi_page_queue_t* pq) {
+static inline bool mi_page_queue_is_singleton_or_full(const mi_page_queue_t* pq) {
   return (pq->block_size > MI_LARGE_MAX_OBJ_SIZE);
 }
 

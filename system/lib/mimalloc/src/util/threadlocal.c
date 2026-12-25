@@ -41,22 +41,36 @@ static const mi_thread_locals_t mi_thread_locals_empty = mi_init_struct_zero;
 
 /* -----------------------------------------------------------
   We have 2 thread local variables which we implement with either
-  a C thread local declaration or using pthread keys.
+  a C thread local declaration, or using pthread keys or Win32 TLS indices.
   - mi_thread_locals: points to an array of thread locals for most keys
   - mi_slot_fast: a single dedicated thread local for slightly faster access. (used for the main heap's theap)
   The values are signed with `MI_PAC` (see `mi_tls_sign` in `prim/prim-tls.h`) and are
   initially `NULL` (where `name_get` returns the `initval` instead).
 ----------------------------------------------------------- */
 
-#if MI_USE_PTHREADS && (MI_TLS_MODEL_PTHREADS || defined(__APPLE__))   // macOS has fast pthreads
-// Use pthreads
-#define mi_define_thread_local(tp,name,initval,tag) \
-  static pthread_key_t __##name##_key = MI_PTHREAD_KEY_INVALID; \
-  static inline tp   name##_peek(void)    { return (tp)mi_tls_auth(mi_ptr_signed_from_ptr(void,mi_pthread_key_get(__##name##_key)),tag); } \
-  static inline tp   name##_get(void)     { tp result = name##_peek(); return (result!=NULL ? result : initval); } \
-  static inline bool name##_set(tp val)   { return mi_pthread_key_set(&__##name##_key,mi_ptr_signed_as_ptr(void,mi_tls_sign(val,tag))); } \
-  static inline void name##_delete(void)  { mi_pthread_key_delete(&__##name##_key); }
+#if MI_USE_PTHREADS && (MI_TLS_MODEL_PTHREADS || MI_TLS_MODEL_FIXED || defined(__APPLE__))   // macOS has fast pthreads; the fixed model avoids `__thread` (e.g. when embedded in a libc)
+#define MI_USE_OS_KEYS          1
+typedef pthread_key_t           mi_os_key_t;
+#define MI_OS_KEY_INVALID       MI_PTHREAD_KEY_INVALID
+#define mi_os_key_get(key)      mi_pthread_key_get(key)
+#define mi_os_key_set(pkey,val) mi_pthread_key_set(pkey,val)
+#define mi_os_key_delete(pkey)  mi_pthread_key_delete(pkey)
+#elif MI_TLS_MODEL_WIN32        // as `__thread` may be emulated (MinGW) and freed before the thread detach callback
+#define MI_USE_OS_KEYS          1
+typedef DWORD                   mi_os_key_t;
+#define MI_OS_KEY_INVALID       MI_WIN_TLS_KEY_INVALID
+#define mi_os_key_get(key)      mi_win_tls_key_get(key)
+#define mi_os_key_set(pkey,val) mi_win_tls_key_set(pkey,val)
+#define mi_os_key_delete(pkey)  _mi_win_tls_key_delete(pkey)
+#endif
 
+#if MI_USE_OS_KEYS
+#define mi_define_thread_local(tp,name,initval,tag) \
+  static mi_os_key_t __##name##_key = MI_OS_KEY_INVALID; \
+  static inline tp   name##_peek(void)    { return (tp)mi_tls_auth(mi_ptr_signed_from_ptr(void,mi_os_key_get(__##name##_key)),tag); } \
+  static inline tp   name##_get(void)     { tp result = name##_peek(); return (result!=NULL ? result : initval); } \
+  static inline bool name##_set(tp val)   { return mi_os_key_set(&__##name##_key,mi_ptr_signed_as_ptr(void,mi_tls_sign(val,tag))); } \
+  static inline void name##_delete(void)  { mi_os_key_delete(&__##name##_key); }
 #else
 // Direct thread locals
 #define mi_define_thread_local(tp,name,initval,tag) \

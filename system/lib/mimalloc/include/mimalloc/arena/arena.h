@@ -28,6 +28,12 @@ static inline mi_arena_t* mi_memid_arena(mi_memid_t memid) {
   return (memid.memkind == MI_MEM_ARENA ? (mi_arena_t*)mi_ptr_auth(memid.mem.arena.arena, mi_memid_arena_salt(&memid.mem.arena)) : NULL);
 }
 
+// The guard state of an arena memid (or `NULL` if not in an arena so guards always use memory protection)
+static inline mi_guard_state_t* mi_memid_guard_state(mi_memid_t memid) {
+  mi_arena_t* const arena = mi_memid_arena(memid);
+  return (arena != NULL ? &arena->guard_state : NULL);
+}
+
 // Start of the arena memory area
 static inline uint8_t* mi_arena_start(mi_arena_t* arena) {
   return (uint8_t*)arena->start;

@@ -16,16 +16,4 @@ mi_decl_restrict void* _mi_theap_malloc_guarded(mi_theap_t* theap, size_t size, 
 void          _mi_page_block_unguard(mi_page_t* page, mi_block_t* block, void* p);
 void          _mi_theap_guarded_init(mi_theap_t* theap);
 
-#define MI_BLOCK_TAG_GUARDED   (~MI_BLOCK_TAG_ALIGNED)
-
-static inline bool mi_block_ptr_is_guarded(const mi_block_t* block, const void* p) {
-#if MI_GUARDED
-  const ptrdiff_t offset = (uint8_t*)p - (uint8_t*)block;
-  return (offset >= (ptrdiff_t)(sizeof(mi_block_t)) && mi_atomic_load_relaxed(&block->next) == MI_BLOCK_TAG_GUARDED);
-#else
-  MI_UNUSED(block); MI_UNUSED(p);
-  return false;
-#endif
-}
-
 #endif

@@ -134,17 +134,17 @@ static bool mi_pprof_snapshot_text(mi_pprof_profiler_t* prof, const char* fname)
 
   // first pass: compute the totals over all locations
   // (sampling may continue concurrently so the totals are only approximately consistent;
-  // `inuse_count`/`inuse_bytes` are `_Atomic` fields so we use a relaxed load for those)
+  // the counters are `_Atomic` fields so we use relaxed loads for those)
   uint64_t total_inuse_objects = 0;
   uint64_t total_inuse_bytes   = 0;
   uint64_t total_alloc_objects = 0;
   uint64_t total_alloc_bytes   = 0;
   for (size_t i = 0; i < locations->bucket_count; i++) {
-    for (mi_location_t* loc = mi_atomic_load_ptr_relaxed(mi_location_t, &locations->buckets[i]); loc != NULL; loc = mi_atomic_load_ptr_relaxed(mi_location_t, &loc->next)) {
+    for (mi_location_t* loc = mi_atomic_load_ptr_acquire(mi_location_t, &locations->buckets[i]); loc != NULL; loc = mi_atomic_load_ptr_acquire(mi_location_t, &loc->next)) {
       total_inuse_objects += (uint64_t)mi_atomic_load_relaxed(&loc->inuse_count);
       total_inuse_bytes   += (uint64_t)mi_atomic_load_relaxed(&loc->inuse_bytes);
-      total_alloc_objects += (uint64_t)loc->alloc_count;
-      total_alloc_bytes   += (uint64_t)loc->alloc_bytes;
+      total_alloc_objects += (uint64_t)mi_atomic_loadi64_relaxed(&loc->alloc_count);
+      total_alloc_bytes   += (uint64_t)mi_atomic_loadi64_relaxed(&loc->alloc_bytes);
     }
   }
 
@@ -154,12 +154,12 @@ static bool mi_pprof_snapshot_text(mi_pprof_profiler_t* prof, const char* fname)
 
   // second pass: write one line per unique call location
   for (size_t i = 0; i < locations->bucket_count; i++) {
-    for (mi_location_t* loc = mi_atomic_load_ptr_relaxed(mi_location_t, &locations->buckets[i]); loc != NULL; loc = mi_atomic_load_ptr_relaxed(mi_location_t, &loc->next)) {
+    for (mi_location_t* loc = mi_atomic_load_ptr_acquire(mi_location_t, &locations->buckets[i]); loc != NULL; loc = mi_atomic_load_ptr_acquire(mi_location_t, &loc->next)) {
       const size_t inuse_count = mi_atomic_load_relaxed(&loc->inuse_count);
       const size_t inuse_bytes = mi_atomic_load_relaxed(&loc->inuse_bytes);
       _mi_pprof_fprintf(f, "%6l8d: %8l8d [%6l8d: %8l8d] @",
                  (uint64_t)inuse_count, (uint64_t)inuse_bytes,
-                 (uint64_t)loc->alloc_count, (uint64_t)loc->alloc_bytes);
+                 (uint64_t)mi_atomic_loadi64_relaxed(&loc->alloc_count), (uint64_t)mi_atomic_loadi64_relaxed(&loc->alloc_bytes));
       for (size_t j = 0; j < loc->callstack.count; j++) {
         _mi_pprof_fprintf(f, " 0x%tx", (size_t)(uintptr_t)loc->callstack.frames[j]);
       }
@@ -495,7 +495,7 @@ static bool mi_pprof_build_proto(mi_pprof_profiler_t* prof, mi_pb_buf_t* profile
   uint64_t next_location_id = 1;
 
   for (size_t i = 0; i < locations->bucket_count; i++) {
-    for (mi_location_t* loc = mi_atomic_load_ptr_relaxed(mi_location_t, &locations->buckets[i]); loc != NULL; loc = mi_atomic_load_ptr_relaxed(mi_location_t, &loc->next)) {
+    for (mi_location_t* loc = mi_atomic_load_ptr_acquire(mi_location_t, &locations->buckets[i]); loc != NULL; loc = mi_atomic_load_ptr_acquire(mi_location_t, &loc->next)) {
       const size_t inuse_count = mi_atomic_load_relaxed(&loc->inuse_count);
       const size_t inuse_bytes = mi_atomic_load_relaxed(&loc->inuse_bytes);
 
@@ -523,7 +523,7 @@ static bool mi_pprof_build_proto(mi_pprof_profiler_t* prof, mi_pb_buf_t* profile
       mi_pb_init(&sample, heap);
       mi_pb_packed_uint64_field(&sample, 1, location_ids, frame_count);  // location_id (leaf-first, matching our capture order)
       int64_t values[4] = {
-        loc->alloc_count, loc->alloc_bytes,
+        mi_atomic_loadi64_relaxed(&loc->alloc_count), mi_atomic_loadi64_relaxed(&loc->alloc_bytes),
         (int64_t)inuse_count, (int64_t)inuse_bytes
       };
       mi_pprof_unsample(&values[0], &values[1], prof->sample_threshold);
@@ -558,7 +558,7 @@ static bool mi_pprof_build_proto(mi_pprof_profiler_t* prof, mi_pb_buf_t* profile
   }
   mi_pb_int64_field(profile, 12, (int64_t)prof->sample_threshold);      // period
   const int64_t elapsed_nanos = (int64_t)(_mi_clock_now() - prof->start_clock) * 1000000LL;  // clock is in milli-secs
-  mi_pb_int64_field(profile, 9, prof->start_time_secs * 1000000000LL + elapsed_nanos);  // time_nanos
+  mi_pb_uint64_field(profile, 9, (uint64_t)prof->start_time_secs * 1000000000ULL + (uint64_t)elapsed_nanos);  // time_nanos (unsigned to avoid UB after the year 2262)
   mi_pb_int64_field(profile, 10, elapsed_nanos);                                       // duration_nanos
 
   // the string table (Profile.string_table = 6) can only be finalized now,
