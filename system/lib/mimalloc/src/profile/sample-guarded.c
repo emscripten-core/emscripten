@@ -7,7 +7,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc.h"
 #include "mimalloc/prim/prim-tls.h"
 #include "mimalloc/util/stats.h"
-#include "mimalloc/alloc/page.h"
+#include "mimalloc/alloc/alloc.h"
 #include "mimalloc/profile/sample-guarded.h"
 
 static void mi_theap_guarded_set_sample_rate_ex(mi_theap_t* theap, size_t sample_rate, size_t seed) {
@@ -82,7 +82,7 @@ static void* mi_block_ptr_set_guarded(mi_block_t* block, size_t obj_size, size_t
   mi_assert_internal(mi_is_aligned(block, os_page_size));
   mi_assert_internal(mi_is_aligned(guard_page, os_page_size));
   if (!page->memid.is_pinned && mi_is_aligned(guard_page, os_page_size)) {
-    const bool ok = _mi_os_guard(guard_page, os_page_size, true /* committed */);
+    const bool ok = _mi_os_guard(guard_page, os_page_size, true /* committed */, mi_memid_guard_state(page->memid));
     if mi_unlikely(!ok) {
       _mi_warning_message("failed to set a guard page behind an object (object %p of size %zu)\n", block, block_size);
     }
@@ -93,7 +93,7 @@ static void* mi_block_ptr_set_guarded(mi_block_t* block, size_t obj_size, size_t
 
   // align pointer just in front of the guard page
   size_t offset = block_size - os_page_size - obj_size;
-  mi_assert_internal(offset > sizeof(mi_block_t));
+  mi_assert_internal(offset >= sizeof(mi_block_t));
   if (offset > MI_PAGE_MAX_OVERALLOC_ALIGN) {
     // give up to place it right in front of the guard page if the offset is too large for unalignment
     offset = MI_PAGE_MAX_OVERALLOC_ALIGN;
@@ -124,7 +124,7 @@ mi_decl_restrict void* _mi_theap_malloc_guarded(mi_theap_t* theap, size_t size, 
   const size_t bsize    = mi_align_up(mi_align_up(obj_size, MI_MAX_ALIGN_SIZE) + sizeof(mi_block_t), MI_MAX_ALIGN_SIZE);
   const size_t req_size = mi_align_up(bsize + os_page_size, os_page_size);
   // const size_t threshold = mi_theap_disable_profiler(theap);
-  mi_block_t* const block = (mi_block_t*)_mi_malloc_generic_no_sample(theap, req_size, false /* don't zero */, ppage);
+  mi_block_t* const block = (mi_block_t*)_mi_malloc_generic_no_sample(theap, req_size, mi_singleton_align_none(false, false), ppage);
   // mi_theap_enable_profiler(theap,threshold);
   if (block==NULL) return NULL;
   size_t usable_size = 0;
@@ -175,7 +175,7 @@ void _mi_page_block_unguard(mi_page_t* page, mi_block_t* block, void* p) {
   if (page->memid.is_pinned) return;  // no guard page was set (see `mi_block_ptr_set_guarded`)
   void* gpage = mi_page_vmem_ptr(page, (uint8_t*)block + bsize - psize);
   mi_assert_internal(mi_is_aligned(gpage, psize));
-  _mi_os_unguard(gpage, psize, true /* committed */);
+  _mi_os_unguard(gpage, psize, true /* committed */, mi_memid_guard_state(page->memid));
 }
 
 // unguard a whole page (called from `mi_heap_destroy`)
@@ -183,7 +183,7 @@ void _mi_page_unguard_all(mi_page_t* page) {
   if mi_likely(!mi_page_has_interior_pointers(page) || page->memid.is_pinned) return;
   uint8_t* const start = (uint8_t*)mi_page_vmem_ptr(page, mi_page_start(page));
   const size_t psize = mi_page_committed(page);
-  _mi_os_unguard(start, psize, true /* committed */);  // unguard all at once as we cannot know which blocks are guarded
+  _mi_os_unguard(start, psize, true /* committed */, mi_memid_guard_state(page->memid));  // unguard all at once as we cannot know which blocks are guarded
 }
 #else
 void _mi_page_block_unguard(mi_page_t* page, mi_block_t* block, void* p) {

@@ -39,6 +39,7 @@ typedef struct mi_fork_state_s {
   size_t              epoch;                    // incremented in the child at every fork
   _Atomic(size_t)     pending;                  // set in the child until the dead theaps are abandoned
   bool                torn;                     // set in a child that may have a torn snapshot of memory (on macOS)
+  bool                suspended;                // set in the child until the pthread child handler runs (on macOS)
   mi_heap_t*          suspended_heap;           // heap with suspended abandoned reclaim (on macOS)
   size_t              suspended_count[MI_BIN_COUNT];  // and its abandoned counts
 } mi_fork_state_t;
@@ -108,6 +109,8 @@ typedef struct mi_process_sealed_s {
   mi_bitmap_t*        thread_locals_free;       // bitmap of free thread local slots (1=free, 0=in-use) without memory tag (written under `_mi_process.thread_locals_lock`)
   mi_memid_t          thread_locals_memid;      // provenance of `thread_locals_free` (a malloc base is stored without memory tag)
   mi_profiler_t*      profile_env_profiler;     // the pprof profiler if `MIMALLOC_PROFILE` was set, without memory tag (see `profile/pprof.c`)
+  mi_profiler_t*      profile_auto_profiler;    // the profiler for auto activation, without memory tag (allocated on demand and released at process termination, see `profile/usdt.c`)
+  bool                profile_auto_disabled;    // set once a profiler is used explicitly instead (see `mi_usdt_profiler_new`)
 } mi_process_sealed_t;
 
 
@@ -176,7 +179,7 @@ typedef struct mi_process_s {
   #endif
 
   bool                process_is_initialized;   // set to `true` in `mi_process_init`
-  bool                libc_is_initialized;      // `true` once the C runtime is initialized (and `false` again after process done)
+  _Atomic(size_t)     libc_is_initialized;      // `1` once the C runtime is initialized (and `0` again after process done; atomic as other threads may still run)
   bool                malloc_is_redirected;     // `true` if malloc is redirected to mimalloc (on Windows with `mimalloc-redirect.dll`)
   _Atomic(size_t)     process_done_is_called;   // set once `mi_process_done` is called
   _Atomic(size_t)     subprocs_created_count;   // total number of sub-processes created (used for `subproc_seq`)
@@ -192,6 +195,7 @@ typedef struct mi_process_s {
   mi_fork_state_t     fork;                     // fork state (see `heap/subproc.c`)
   mi_lock_t           subprocs_lock;            // initialized in `_mi_subproc_main_init` (as a zero lock is invalid on some platforms)
   mi_atomic_guard_t   profile_snapshot_guard;   // allow only one thread at a time to take a profile snapshot
+  mi_atomic_guard_t   profile_auto_guard;       // allow only one thread at a time to auto (de)activate a profiler
   mi_atomic_guard_t   arena_purge_guard;        // allow only one thread at a time to purge arenas
 
   // arrays last
@@ -267,10 +271,11 @@ static inline bool _mi_theap_is_unavailable(const mi_theap_t* theap) {
 // Make the sealed process data writable (and take a lock); must be followed by `_mi_process_seal`.
 mi_process_sealed_t* _mi_process_unseal(void);
 void                 _mi_process_seal(void);
+mi_lock_t*           _mi_process_get_sealed_lock(void);  // held across a fork
 
 // Set or get a callback function and argument pair in the sealed process data (as a consistent pair).
-void  _mi_process_set_callback(const _Atomic(void*)* pfun, const _Atomic(void*)* parg, void* fun, void* arg);
-void* _mi_process_get_callback(const _Atomic(void*)* pfun, const _Atomic(void*)* parg, void** arg);
+void  _mi_process_set_callback(_Atomic(void*) const* pfun, _Atomic(void*) const* parg, void* fun, void* arg);
+void* _mi_process_get_callback(_Atomic(void*) const* pfun, _Atomic(void*) const* parg, void** arg);
 
 // Write the sealed-once process data (and take a lock); must be followed by `_mi_process_seal_once`.
 // This is only allowed during process initialization (and is a fatal error afterwards).

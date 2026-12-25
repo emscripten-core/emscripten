@@ -13,12 +13,14 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/util/stats.h"
 #include "mimalloc/util/memid.h"
 #include "mimalloc/alloc/page.h"
+#include "mimalloc/alloc/free.h"
 #include "mimalloc/arena/arena-alloc.h"
 #include "mimalloc/arena/arena-page.h"   // _mi_heap_qsbr_collect_delayed
 #include "mimalloc/profile/sample-guarded.h"
 #include "mimalloc/profile/sample-profile.h"
 #include "mimalloc/heap/heap.h"
 #include "mimalloc/heap/theap.h"
+#include "mimalloc/heap/subproc.h"
 
 #if defined(_MSC_VER) && (_MSC_VER < 1920)
 #pragma warning(disable:4204)  // non-constant aggregate initializer
@@ -139,7 +141,9 @@ static void mi_theap_collect_ex(mi_theap_t* theap, mi_collect_t collect)
   const bool force = (collect >= MI_FORCE);
   if (collect != MI_ABANDON) {     // skip on thread shutdown to avoid running user-code after process exit (issue #1377)
     _mi_deferred_free(theap, force);
+    _mi_fork_child_try_collect();  // in a forked child, abandon the theaps of dead threads
   }
+  _mi_theap_free_batch_collect(theap);
 
   // python/cpython#112532: we may be called from a thread that is not the owner of the theap
   // const bool is_main_thread = (_mi_is_main_thread() && theap->thread_id == _mi_thread_id());
@@ -154,7 +158,7 @@ static void mi_theap_collect_ex(mi_theap_t* theap, mi_collect_t collect)
   //mi_atomic_storei64_release(&theap->tld->subproc->purge_expire, 1);
   if (collect != MI_ABANDON) {
     _mi_heap_qsbr_collect_delayed(theap->heap);  // skip on thread shutdown as QSBR polling may call into the embedder
-    _mi_arenas_collect(collect == MI_FORCE /* force purge? */, collect >= MI_FORCE /* visit all? */, theap->tld);
+    _mi_arenas_collect(collect == MI_FORCE /* force purge? */, collect >= MI_FORCE /* visit all? */, mi_theap_tld(theap));
   }
 
   // merge statistics
@@ -170,8 +174,10 @@ void _mi_theap_collect_abandon(mi_theap_t* theap) {
 // Abandon all owned pages of a valid but detached theap (`tld==NULL`) into the heap-wide registries.
 void _mi_theap_abandon_owned_pages(mi_theap_t* theap) {
   mi_assert_internal(theap!=NULL);
-  mi_assert_internal(theap->tld == NULL);  // should be detached as we may access from another thread
+  mi_assert_internal(mi_theap_tld(theap) == NULL);  // should be detached as we may access from another thread
   if (theap==NULL) return;
+  theap->free_batch.enabled = false;
+  _mi_theap_free_batch_collect(theap);
   for (size_t bin = 0; bin <= MI_BIN_FULL; bin++) {
     mi_page_queue_t* const pq = &theap->pages[bin];
     mi_page_t* page = pq->first;
@@ -203,8 +209,15 @@ void mi_collect(bool force) mi_attr_noexcept {
 }
 
 void mi_heap_collect(mi_heap_t* heap, bool force) {
-  // cannot really collect a heap, just a theap..
-  mi_theap_collect(_mi_heap_theap(heap), force);
+  // only collect an existing theap; otherwise collect heap-wide without creating one (which would require a `mi_thread_heap_release` before `mi_heap_delete`)
+  mi_theap_t* const theap = _mi_heap_theap_peek(heap);
+  if (theap != NULL) {
+    mi_theap_collect(theap, force);
+  }
+  else {
+    _mi_heap_qsbr_collect_delayed(heap);
+    mi_collect(force);
+  }
 }
 
 /* -----------------------------------------------------------
@@ -245,7 +258,16 @@ static void mi_theap_options_init(mi_theap_t* theap, mi_heap_t* heap) {
   theap->allow_page_reclaim = (mi_heap_reclaim_on_free(heap) >= 0);
   theap->allow_page_abandon = (mi_option_get(mi_option_page_full_retain) >= 0); // nowadays qsbr pages can be abandoned: && !mi_heap_qsbr_is_enabled(heap));
   theap->page_full_retain = mi_option_get_clamp(mi_option_page_full_retain, -1, 32);
-  theap->is_detached = (theap->tld->thread_id == MI_THREAD_ID_DETACHED);
+  theap->is_detached = (mi_theap_tld(theap)->thread_id == MI_THREAD_ID_DETACHED);
+}
+
+// If we run as part of a thread pool it is better to not arbitrarily reclaim abandoned pages into our theap
+// (this is checked in `alloc/free.c:mi_free_try_collect_mt`), but abandoning is good in this case:
+// quarter the full page retain (possibly to 0) so blocked threads do not hold on to too much memory.
+void _mi_theap_set_in_threadpool(mi_theap_t* theap) {
+  if (theap->page_full_retain > 0) {
+    theap->page_full_retain = theap->page_full_retain / 4;
+  }
 }
 
 static void mi_theap_detach_from_tld(mi_theap_t* theap);
@@ -281,7 +303,7 @@ bool _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld)
   mi_memcpy_aligned(theap, &_mi_theap_empty, sizeof(mi_theap_t));
   theap->memid = memid;
   theap->cookie = mi_theap_cookie(theap);
-  theap->tld   = tld;  // avoid reading the thread-local tld during initialization
+  mi_theap_tld_set(theap, tld);  // avoid reading the thread-local tld during initialization
   theap->profile_never = false;  // only set for the empty, meta, and detached theaps (see `mi_theap_profile_never`)
   mi_atomic_store_release(&theap->refcount,1);
   mi_atomic_store_ptr_release(mi_subproc_t,&theap->subproc,heap->subproc);
@@ -290,27 +312,22 @@ bool _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld)
   theap->guard_front = false;
   theap->guard_end = (MI_SECURE >= 5);  // 5 = guard page at the end of each page
 
-  if (theap->tld->is_in_threadpool) {
-    // if we run as part of a thread pool it is better to not arbitrarily reclaim abandoned pages into our theap.
-    // this is checked in `alloc/free.c:mi_free_try_collect_mt`
-    // .. but abandoning is good in this case: quarter the full page retain (possibly to 0)
-    // (so blocked threads do not hold on to too much memory)
-    if (theap->page_full_retain > 0) {
-      theap->page_full_retain = theap->page_full_retain / 4;
-    }
+  if (tld->is_in_threadpool) {
+    _mi_theap_set_in_threadpool(theap);
   }
 
   // push on the thread local theaps list
   mi_theap_t* head = NULL;
-  mi_random_ctx_t head_random;
-  mi_lock(&theap->tld->theaps_lock) {
-    head = theap->tld->theaps;
+  mi_lock(&tld->theaps_lock) {
+    head = tld->theaps;
     theap->tprev = NULL;
     theap->tnext = head;
-    theap->tld->theaps = theap;
+    tld->theaps = theap;
     if (head!=NULL) {
       head->tprev = theap;
-      head_random = head->random;
+      // split in place so `head->random` is initialized only once per thread
+      // (but not for detached theaps as their head may be in use by another thread; these initialize lazily)
+      if (!theap->is_detached) { _mi_random_split(&head->random, &theap->random); }
     }
   }
 
@@ -329,9 +346,6 @@ bool _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld)
     // }
 
   }
-  else {
-    _mi_random_split(&head_random, &theap->random); // &theap->random is used as nonce so it is ok if threads capture the same head->random
-  }
   // theap->cookie = _mi_theap_random_next(theap) | 1;
   _mi_theap_guarded_init(theap); // needs theap->random
   if (!theap->is_detached) {
@@ -345,6 +359,7 @@ bool _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld)
     mi_lock(&tld->theaps_lock) { mi_theap_detach_from_tld(theap); }
     return false;
   }
+  theap->free_batch.enabled = (!theap->is_detached && !mi_heap_qsbr_is_enabled(heap) && tld->subproc == heap->subproc);
   return true;
 }
 
@@ -372,7 +387,7 @@ mi_theap_t* _mi_theap_alloc(mi_heap_t* heap, mi_tld_t* tld) {
   mi_theap_t* theap;
 
   if (heap->exclusive_arena == NULL) {
-    theap = (mi_theap_t*)_mi_meta_zalloc(heap->subproc, sizeof(mi_theap_t), &memid);
+    theap = (mi_theap_t*)_mi_meta_malloc(heap->subproc, sizeof(mi_theap_t), &memid);  // no need to zero as `_mi_theap_init` initializes all fields
   }
   else {
     // theaps associated with a specific arena are allocated in that arena
@@ -407,6 +422,7 @@ size_t _mi_theap_random_next(mi_theap_t* theap) {
 
 static void mi_theap_free_mem(mi_theap_t* theap) {
   if (theap!=NULL) {
+    mi_assert_internal(theap->free_batch.batched_total == 0);
     #if MI_QSBR
     mi_assert_internal(theap->qsbr_delayed == NULL && theap->qsbr_delayed_last == NULL);
     #endif
@@ -444,13 +460,13 @@ void _mi_theap_decref(mi_theap_t* theap) {
 
 // Both the heap and tld list locks must be held.
 static void mi_theap_detach_from_tld(mi_theap_t* theap) {
-  mi_tld_t* const tld = theap->tld;
+  mi_tld_t* const tld = mi_theap_tld(theap);
   mi_list_unlink_check(theap, tprev, tnext, tld->theaps, NULL);
   if (theap->tnext != NULL) { theap->tnext->tprev = theap->tprev; }
   if (theap->tprev != NULL) { theap->tprev->tnext = theap->tnext; }
                       else { mi_assert_internal(tld->theaps == theap); tld->theaps = theap->tnext; }
   theap->tnext = theap->tprev = NULL;
-  theap->tld = NULL;
+  mi_theap_tld_set(theap, NULL);
 }
 
 static void mi_theap_detach_from_heap(mi_theap_t* theap) {
@@ -472,8 +488,8 @@ void _mi_heap_detach_theaps( mi_heap_t* heap ) {
       mi_theap_t* theap = heap->theaps;
       while (theap != NULL) {
         mi_theap_t* next = theap->hnext;
-        mi_tld_t* tld = theap->tld;
-        if (tld != NULL) {
+        mi_tld_t* tld = mi_theap_tld(theap);
+        if (tld != NULL && !_mi_fork_theap_abandon_dead(heap, theap)) {  // a dead thread in a forked child may hold its tld lock
           if (mi_lock_try_acquire(&tld->theaps_lock)) {
             mi_theap_detach_from_tld(theap);
             mi_lock_release(&tld->theaps_lock);
@@ -552,7 +568,7 @@ void _mi_theap_release(mi_theap_t* theap, mi_theap_t* slot_theap) {
     _mi_warning_message("cannot delete a theap on an uninitialized thread\n");
     return;
   }
-  mi_tld_t* const tld = main_theap->tld;
+  mi_tld_t* const tld = mi_theap_tld(main_theap);
   if (_mi_theap_default() == theap) {
     _mi_theap_default_set(main_theap, tld);
   }
@@ -598,15 +614,17 @@ void mi_theap_delete(mi_theap_t* theap) mi_attr_noexcept {
 
 void mi_theap_quiescent_abandon(mi_theap_t* theap) mi_attr_noexcept {
   if (theap==NULL || !mi_theap_is_initialized(theap) || !mi_theap_handle_is_valid(theap)) return;
-  mi_tld_t* const tld = theap->tld;
+  mi_tld_t* const tld = mi_theap_tld(theap);
   mi_heap_t* const heap = mi_theap_heap(theap);
   mi_lock_maybe(&tld->theaps_lock, tld!=NULL) {
     mi_lock(&heap->theaps_lock) {
       // Temporarily detach for foreign-thread page cleanup, without changing any TLS references.
-      theap->tld = NULL;
+      const bool batch_enabled = theap->free_batch.enabled;
+      mi_theap_tld_set(theap, NULL);
       _mi_theap_abandon_owned_pages(theap);
-      theap->tld = tld;
+      mi_theap_tld_set(theap, tld);
       _mi_theap_merge_stats(theap);
+      theap->free_batch.enabled = batch_enabled;
     }
   }
 }
@@ -632,7 +650,7 @@ void mi_theap_unload(mi_theap_t* theap) {
   mi_theap_free(theap, false); // but don't actually free the memory
 
   // disassociate from the current thread-local and static state
-  theap->tld = NULL;
+  mi_theap_tld_set(theap, NULL);
   return;
 }
 
@@ -643,7 +661,7 @@ bool mi_theap_reload(mi_theap_t* theap, mi_arena_id_t arena_id) {
     _mi_warning_message("cannot reload theaps that were not associated with an exclusive arena\n");
     return false;
   }
-  if (theap->tld != NULL) {
+  if (mi_theap_tld(theap) != NULL) {
     _mi_warning_message("cannot reload theaps that were not unloaded first\n");
     return false;
   }
@@ -656,7 +674,8 @@ bool mi_theap_reload(mi_theap_t* theap, mi_arena_id_t arena_id) {
   mi_assert_internal(theap->page_count==0);
 
   // re-associate with the current thread-local and static state
-  theap->tld = mi_theap_get_default()->tld;
+  mi_tld_t* const tld = mi_theap_tld(mi_theap_get_default());
+  mi_theap_tld_set(theap, tld);
   theap->cookie = mi_theap_cookie(theap);  // the process key may differ
 
   // reinit direct pages (as we may be in a different process)
@@ -666,11 +685,11 @@ bool mi_theap_reload(mi_theap_t* theap, mi_arena_id_t arena_id) {
   }
 
   // push on the thread local theaps list
-  mi_lock(&theap->tld->theaps_lock) {
+  mi_lock(&tld->theaps_lock) {
     theap->tprev = NULL;
-    theap->tnext = theap->tld->theaps;
+    theap->tnext = tld->theaps;
     if (theap->tnext != NULL) { theap->tnext->tprev = theap; }
-    theap->tld->theaps = theap;
+    tld->theaps = theap;
   }
   return true;
 }
@@ -760,7 +779,7 @@ static void mi_visit_free_map_save(mi_visit_free_map_t* vf) {
   vf->used        = mi_page_used(vf->page);
   vf->free        = vf->page->free;
   vf->local_free  = vf->page->local_free;
-  vf->thread_free = mi_page_thread_free(vf->page);
+  vf->thread_free = mi_page_thread_free_acquire(vf->page);
 }
 
 static void mi_visit_free_map_build(mi_visit_free_map_t* vf) {
@@ -786,7 +805,7 @@ static void mi_visit_free_map_build(mi_visit_free_map_t* vf) {
 // Update the free map after a visit; returns `false` if the page was freed (or reused for another heap or size).
 static bool mi_visit_free_map_update(mi_visit_free_map_t* vf) {
   mi_page_t* const page = vf->page;
-  if (!mi_page_ref_is_live(vf->ref) || mi_page_heap(page) != vf->heap || mi_page_block_size(page) != vf->bsize) return false;
+  if (!_mi_page_ref_is_live(&vf->ref) || mi_page_heap(page) != vf->heap || mi_page_block_size(page) != vf->bsize) return false;
   if (page->free == vf->free && page->local_free == vf->local_free && mi_page_thread_free(page) == vf->thread_free &&
       mi_page_used(page) == vf->used) {
     return true;
@@ -794,7 +813,7 @@ static bool mi_visit_free_map_update(mi_visit_free_map_t* vf) {
   // usually the visitor only freed blocks which are pushed on the local or thread free list; otherwise we rebuild
   const size_t local_count = (page->free != vf->free ? SIZE_MAX : mi_visit_mark_free(vf, page->local_free, vf->local_free, false));
   if (local_count == SIZE_MAX || vf->used != mi_page_used(page) + local_count ||
-      mi_visit_mark_free(vf, mi_page_thread_free(page), vf->thread_free, false) == SIZE_MAX) {
+      mi_visit_mark_free(vf, mi_page_thread_free_acquire(page), vf->thread_free, false) == SIZE_MAX) {
     mi_visit_free_map_build(vf);
   }
   else {
@@ -831,7 +850,7 @@ bool _mi_theap_area_visit_blocks(const mi_heap_area_t* area, mi_page_t* page, mi
 
   mi_visit_free_map_t vf;
   vf.page     = page;
-  vf.ref      = mi_page_ref(page);
+  vf.ref      = _mi_page_ref(page);
   vf.heap     = heap;
   vf.pstart   = pstart;
   vf.bsize    = bsize;
@@ -874,9 +893,9 @@ static bool mi_theap_visit_page(mi_page_t* page, void* arg) {
   _mi_page_free_collect(page, true);  // collect cross-thread free'd blocks so `area.used` is precise
   mi_heap_area_t area;
   _mi_heap_area_init(&area, page);
-  const mi_page_ref_t ref = mi_page_ref(page);
+  mi_page_ref_t ref = _mi_page_ref(page);
   if (!vinfo->visitor(mi_page_heap(page), &area, NULL, area.block_size, vinfo->arg)) return false;
-  if (vinfo->visit_blocks && mi_page_ref_is_live(ref)) {
+  if (vinfo->visit_blocks && _mi_page_ref_is_live(&ref)) {
     return _mi_theap_area_visit_blocks(&area, page, vinfo->visitor, vinfo->arg);
   }
   return true;

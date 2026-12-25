@@ -20,6 +20,8 @@ static void mi_page_map_cannot_commit(void) {
 
 // A 2-level page map
 #define MI_PAGE_MAP_SUB_SIZE          (sizeof(mi_page_submap_t))
+#define MI_PAGE_MAP_COUNT             (MI_ZU(1) << MI_PAGE_MAP_SHIFT)        // maximal entry count
+#define MI_PAGE_MAP_HDR_SIZE          offsetof(mi_page_map_t, submaps)       // size before the entries
 
 // Set a (signed) sub map pointer in the page map
 static void mi_page_map_set_at(mi_page_map_t* pmap, size_t idx, mi_page_submap_t* sub) {
@@ -27,11 +29,12 @@ static void mi_page_map_set_at(mi_page_map_t* pmap, size_t idx, mi_page_submap_t
 }
 
 static size_t mi_page_map_count_of_size(size_t size) {
-  return (size < sizeof(mi_page_map_t) ? 0 : 1 + (size - sizeof(mi_page_map_t))/sizeof(mi_ptr_signed_t));
+  const size_t count = (size < MI_PAGE_MAP_HDR_SIZE ? 0 : (size - MI_PAGE_MAP_HDR_SIZE)/sizeof(mi_ptr_signed_t));
+  return (count > MI_PAGE_MAP_COUNT ? MI_PAGE_MAP_COUNT : count);  // the reserved size is aligned up
 }
 
 static size_t mi_page_map_size_of_count(size_t count) {
-  return (count == 0 ? 0 : sizeof(mi_page_map_t) + (count - 1)*sizeof(mi_ptr_signed_t));
+  return (count == 0 ? 0 : MI_PAGE_MAP_HDR_SIZE + count*sizeof(mi_ptr_signed_t));
 }
 
 // With memory tagging, the page map and its sub maps get a random tag (and are only accessed through the tagged pointers).
@@ -62,7 +65,7 @@ mi_decl_nodiscard static mi_decl_noinline bool mi_page_map_commit_entries(mi_pag
     mi_page_map_cannot_commit();
     return false;
   }
-  size_t commit_size = mi_align_up( sizeof(mi_page_map_t) + (required_idx * sizeof(mi_ptr_signed_t)), MI_ARENA_SLICE_SIZE );
+  size_t commit_size = mi_align_up( mi_page_map_size_of_count(required_idx + 1), MI_ARENA_SLICE_SIZE );
   if (pmap->reserved_size < commit_size) { commit_size = pmap->reserved_size; }
   const size_t commit_count = mi_page_map_count_of_size(commit_size);
   mi_assert_internal(commit_count > required_idx);
@@ -95,7 +98,7 @@ mi_decl_nodiscard static bool mi_page_map_ensure_committed(mi_page_map_t* pmap, 
     // commit under the lock so the committed count only increases
     bool ok = true;
     mi_lock(&pmap->lock) {
-      if (idx >= mi_atomic_load_acquire(&mi_process_get_sealed()->page_map_committed)) {
+      if (idx >= mi_page_map_committed()) {
         ok = mi_page_map_commit_entries(pmap,idx);
       }
     }
@@ -130,7 +133,7 @@ static bool mi_page_map_init_once(void) {
   mi_assert(MI_MIN_VABITS <= vbits);
   const size_t reserve_count    = (MI_ZU(1) << (vbits - MI_PAGE_MAP_SUB_SHIFT - MI_ARENA_SLICE_SHIFT));
   const size_t os_page_size  = _mi_os_page_size();
-  const size_t reserve_size  = mi_align_up( sizeof(mi_page_map_t) + ((reserve_count - 1) * sizeof(mi_ptr_signed_t)), os_page_size);
+  const size_t reserve_size  = mi_align_up( mi_page_map_size_of_count(reserve_count), os_page_size);
   const size_t submap_size   = MI_PAGE_MAP_SUB_SIZE;
   const size_t extra_reserve_size  = reserve_size + submap_size;
   const bool commit = (vbits == MI_MIN_VABITS) || (reserve_size <= 64*MI_KiB) || // 42 virtual address bits
@@ -325,15 +328,25 @@ static bool mi_page_map_set_range(mi_page_map_t* pmap, mi_page_t* page, size_t i
   return true;
 }
 
-static size_t mi_page_map_get_idx(mi_page_t* page, size_t* sub_idx, size_t* slice_count) {
-  size_t page_size;
-  uint8_t* page_start = mi_page_area(page, &page_size);
+static size_t mi_page_map_end_slice(const mi_page_t* page, size_t page_size) {
   if (page_size > MI_LARGE_PAGE_SIZE) { page_size = MI_LARGE_PAGE_SIZE - MI_ARENA_SLICE_SIZE; }  // furthest interior pointer
   mi_assert_internal(page_size > 0);
-  // count the slices spanned by `[page_start, page_start + page_size)` exactly
-  const mi_addr_t start = mi_addr(page_start);
-  *slice_count = ((start + page_size - 1) / MI_ARENA_SLICE_SIZE) - (start / MI_ARENA_SLICE_SIZE) + 1;
+  return ((mi_addr(mi_page_start(page)) + page_size - 1) / MI_ARENA_SLICE_SIZE) + 1;
+}
+
+static size_t mi_page_map_get_idx(mi_page_t* page, size_t* sub_idx, size_t* slice_count) {
+  uint8_t* const page_start = mi_page_start(page);
+  *slice_count = mi_page_map_end_slice(page, mi_page_size(page)) - mi_addr(page_start) / MI_ARENA_SLICE_SIZE;
   return mi_page_map_index(page_start, sub_idx);
+}
+
+bool _mi_page_map_resize(mi_page_t* page, size_t new_size) {
+  const size_t old_end = mi_page_map_end_slice(page, mi_page_size(page));
+  const size_t new_end = mi_page_map_end_slice(page, new_size);
+  if (new_end == old_end) return true;
+  const size_t start = mi_min(old_end,new_end);
+  return mi_page_map_set_range(mi_page_map(), (new_end > old_end ? page : NULL),
+                               start / MI_PAGE_MAP_SUB_COUNT, start % MI_PAGE_MAP_SUB_COUNT, mi_max(old_end,new_end) - start);
 }
 
 bool _mi_page_map_register(mi_page_t* page) {

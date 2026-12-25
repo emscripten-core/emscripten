@@ -13,6 +13,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/arena/arena-page.h"
 #include "mimalloc/arena/arena.h"
 #include "mimalloc/heap/heap.h"
+#include "mimalloc/profile/sample-profile.h"  // _mi_thread_in_profiler
 
 
 /* -----------------------------------------------------------
@@ -37,7 +38,7 @@ mi_theap_t* mi_heap_theap(mi_heap_t* heap) {
 void mi_heap_set_numa_affinity(mi_heap_t* heap, int numa_node) {
   // if (heap==NULL) { heap = mi_heap_main(); }
   if (!mi_heap_handle_is_valid(heap)) return;
-  heap->numa_node = (numa_node < 0 ? -1 : numa_node % _mi_os_numa_node_count());
+  mi_atomic_store_relaxed(&heap->numa_node, (numa_node < 0 ? SIZE_MAX : (size_t)(numa_node % _mi_os_numa_node_count())));
 }
 
 void mi_heap_set_debug_fill_preserve(mi_heap_t* heap, size_t preserve) {
@@ -97,10 +98,16 @@ static mi_decl_noinline mi_theap_t* mi_heap_init_theap(const mi_heap_t* const_he
 
   // create a fresh theap?
   if (theap==NULL) {
-    // allocate a fresh theap (fails on out-of-memory or if the heap is deleted)
+    // allocate a fresh theap
     theap = _mi_theap_create(heap, NULL); // sets the theap thread local
-    if (theap==NULL) return NULL;
-    _mi_heap_theap_set(heap, theap);
+    if (theap==NULL) {
+      _mi_error_message(EFAULT, "unable to allocate memory for a thread local heap\n");
+      return NULL;
+    }
+    if (!_mi_heap_theap_set(heap, theap)) {
+      mi_theap_delete(theap);
+      return NULL;
+    }
     mi_assert_internal(theap == (mi_theap_t*)_mi_thread_local_get(heap->theap));
   }
   return theap;
@@ -131,7 +138,7 @@ mi_decl_cold mi_theap_t* _mi_heap_theap_get_or_init(const mi_heap_t* heap)
   else if mi_unlikely(_mi_theap_is_unavailable(theap)) {
     return mi_theap_failed();  // released by this thread (see `mi_thread_heap_release`)
   }
-  mi_tld_t* const tld = theap->tld;
+  mi_tld_t* const tld = mi_theap_tld(theap);
   if (tld!=NULL) { _mi_theap_cached_set(theap, tld); }  // don't cache if detached by a concurrent heap delete
   return theap;
 }
@@ -145,7 +152,7 @@ void _mi_heap_init(mi_heap_t* heap, mi_thread_local_t theap_slot, mi_subproc_t* 
   heap->subproc = subproc;
   heap->exclusive_arena = _mi_arena_from_id(exclusive_arena_id);
   heap->reclaim_on_free = mi_option_get(mi_option_page_reclaim_on_free);
-  heap->numa_node = -1; // no initial affinity
+  mi_atomic_store_relaxed(&heap->numa_node, SIZE_MAX); // no initial affinity
   heap->is_deleted = false;
   #if MI_QSBR
   heap->qsbr_enabled = use_qsbr;
@@ -160,24 +167,24 @@ void _mi_heap_init(mi_heap_t* heap, mi_thread_local_t theap_slot, mi_subproc_t* 
   mi_assert_internal(!use_qsbr);
   MI_UNUSED(use_qsbr);
   #endif
-  mi_atomic_store_ptr_relaxed(mi_profiler_t, &heap->profiler, NULL);  // set when the heap is linked into the subprocess
   mi_stats_header_init(&heap->stats);
   mi_lock_init(&heap->theaps_lock);
   mi_lock_init(&heap->os_abandoned_pages_lock);
-  mi_lock_init(&heap->arena_pages_lock);
 
   // push onto the subproc heaps (so the list is ordered by decreasing `heap_seq`, see `mi_subproc_visit_heaps`)
   mi_lock(&heap->subproc->heaps_lock) {
     heap->heap_seq = mi_atomic_increment_relaxed(&subproc->heap_total_count);
-    // inherit the profiler under the lock so a concurrent `mi_subproc_profile` either sees this heap or we see its profiler
-    mi_atomic_store_ptr_relaxed(mi_profiler_t, &heap->profiler, mi_atomic_load_ptr_acquire(mi_profiler_t,&subproc->profiler));
+    // inherit the profilers under the lock so a concurrent `mi_subproc_profile` either sees this heap or we see its profiler
+    for (size_t i = 0; i < MI_PROFILERS_MAX; i++) {
+      mi_atomic_store_ptr_relaxed(mi_profiler_t, &heap->profilers[i], mi_atomic_load_ptr_acquire(mi_profiler_t,&subproc->profilers[i]));
+    }
     mi_heap_t* head = heap->subproc->heaps;
     heap->prev = NULL;
     heap->next = head;
     if (head!=NULL) { head->prev = heap;  }
     heap->subproc->heaps = heap;
+    mi_atomic_increment_relaxed(&subproc->heap_count);  // under the lock as `mi_subproc_visit_heaps` uses it to detect list changes
   }
-  mi_atomic_increment_relaxed(&subproc->heap_count);
   mi_subproc_stat_increase(subproc, heaps, 1);
   mi_assert_internal(mi_is_heap_main(heap) ? heap->theap == mi_thread_local_key_fast : heap->theap != 0);
 }
@@ -259,13 +266,16 @@ static void mi_heap_free_theaps(mi_heap_t* heap) {
   mi_lock(&heap->theaps_lock) { // paranoia
     mi_theap_t* theap = heap->theaps;
     heap->theaps = NULL;
+    // Keep all theaps alive until their batches and owned pages have been processed.
+    for (mi_theap_t* current = theap; current != NULL; current = current->hnext) {
+      mi_assert_internal(mi_theap_tld(current) == NULL);
+      _mi_theap_abandon_owned_pages(current);
+    }
     while(theap != NULL) {
       mi_theap_t* next = theap->hnext;
       theap->hnext = NULL;
       theap->hprev = NULL;
-      mi_assert_internal(theap->tld==NULL);
-      // abandon any owned pages into the heap-wide registries so heap delete/destroy can visit them
-      _mi_theap_abandon_owned_pages(theap);
+      mi_assert_internal(mi_theap_tld(theap)==NULL);
       // clear the heap so a stale `_mi_theap_cached` entry in another thread no longer matches
       // (a new heap can be allocated at the same address and would otherwise pick up this freed theap)
       mi_atomic_store_ptr_release(mi_heap_t, &theap->heap, NULL);
@@ -285,21 +295,16 @@ static void mi_heap_free(mi_heap_t* heap, bool acquire_heaps_lock) {
   // free all arena pages infos
   const bool is_main = mi_is_heap_main(heap);
   if (!is_main) {  // pages for the main heap are pre-allocated in the arenas
-    mi_lock(&heap->arena_pages_lock) {
-      for (size_t i = 0; i < MI_MAX_ARENAS; i++) {
-        mi_arena_pages_t* arena_pages = mi_atomic_load_ptr_relaxed(mi_arena_pages_t, &heap->arena_pages[i]);
-        if (arena_pages!=NULL) {
-          mi_atomic_store_ptr_relaxed(mi_arena_pages_t, &heap->arena_pages[i], NULL);
-          _mi_free_subproc_safe(arena_pages);
-        }
-      }
+    for (size_t i = 0; i < MI_MAX_ARENAS; i++) {
+      mi_arena_pages_t* const arena_pages = mi_atomic_exchange_ptr_acq_rel(mi_arena_pages_t, &heap->arena_pages[i], NULL);
+      if (arena_pages!=NULL) { _mi_free_subproc_safe(arena_pages); }
     }
   }
 
   // remove the heap from the subproc
-  mi_atomic_decrement_relaxed(&heap->subproc->heap_count);
   mi_subproc_stat_decrease(heap->subproc, heaps, 1);
   mi_lock_maybe(&heap->subproc->heaps_lock, acquire_heaps_lock) {
+    mi_atomic_decrement_relaxed(&heap->subproc->heap_count);  // under the lock (see `_mi_heap_init`)
     if (!is_main) {
       mi_heap_stats_merge_to_main(heap);
     }
@@ -314,7 +319,6 @@ static void mi_heap_free(mi_heap_t* heap, bool acquire_heaps_lock) {
 
   mi_lock_done(&heap->theaps_lock);
   mi_lock_done(&heap->os_abandoned_pages_lock);
-  mi_lock_done(&heap->arena_pages_lock);
   #if MI_QSBR
   mi_assert_internal(mi_atomic_load_ptr_relaxed(mi_page_t, &heap->qsbr_delayed) == NULL);
   mi_lock_done(&heap->qsbr_delayed_lock);
@@ -372,6 +376,10 @@ static bool mi_heap_can_delete(mi_heap_t* heap) {
   }
   if mi_unlikely(_mi_thread_in_callback() && mi_theap_is_initialized(_mi_heap_theap_peek(heap))) {
     _mi_error_message(EINVAL, "cannot delete or destroy a heap used by this thread from within a callback (heap %p)\n", heap);
+    return false;
+  }
+  if mi_unlikely(_mi_thread_in_profiler()) {  // it would wait for concurrent `on_free` calls, including its own (see `_mi_profile_frees_wait`)
+    _mi_error_message(EINVAL, "cannot delete or destroy a heap from within a profiler callback (heap %p)\n", heap);
     return false;
   }
   return true;

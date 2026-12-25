@@ -47,8 +47,9 @@ void          _mi_theap_tls_check(void);                                    // r
 
 
 static inline bool mi_theap_matches_thread(mi_theap_t* theap) {
-  const mi_thread_id_t tid = _mi_thread_id();
-  return (theap==NULL || theap->tld==NULL || theap->tld->thread_id == tid || mi_theap_is_detached(theap));
+  if (theap==NULL) return true;
+  const mi_tld_t* const tld = mi_theap_tld(theap);  // read once: a concurrent heap delete can detach the theap
+  return (tld==NULL || tld->thread_id == _mi_thread_id() || tld->thread_id == MI_THREAD_ID_DETACHED);
 }
 
 
@@ -281,6 +282,10 @@ We have 4 models:
     on a first access to a thread local (and recurse in the MI_TLS_MODEL_LOCAL).
     This goes wrong though if the OS or a library uses the same fixed slot, and also
     prevents multiple instances of mimalloc in the same process.
+    On pthreads platforms this model does not use `__thread`, so it can be used
+    when mimalloc is embedded in a libc: define `MI_PRIM_THREAD_POINTER()` to return the
+    thread structure, and `MI_TLS_MODEL_FIXED_DEFAULT`/`_CACHED` as the indices of two
+    pointer fields in it (that must be `NULL` when a thread starts).
 
 - MI_TLS_MODEL_WIN32: use a dynamically allocated slot with TlsAlloc. (default on Windows)
     We use TlsAlloc'd slot. First tries to use one of the "direct" first 64 slots which
@@ -364,10 +369,36 @@ static inline mi_ptr_signed(mi_theap_t) mi_prim_theap_cached_raw(void) {
 // We try to use direct slots (64 available), but can also use the expansion slots (upto 1024 extra available)
 // See <https://www.geoffchappell.com/studies/windows/km/ntoskrnl/inc/api/pebteb/teb/index.htm> for the offsets.
 #if MI_SIZE_SIZE==4
+#define MI_TLS_DIRECT_FIRST      (0x0E10 / MI_SIZE_SIZE)
 #define MI_TLS_EXPANSION_SLOT    (0x0F94 / MI_SIZE_SIZE)
 #else
+#define MI_TLS_DIRECT_FIRST      (0x1480 / MI_SIZE_SIZE)
 #define MI_TLS_EXPANSION_SLOT    (0x1780 / MI_SIZE_SIZE)
 #endif
+#define MI_TLS_DIRECT_SLOTS      (64)
+#define MI_TLS_EXPANSION_SLOTS   (1024)
+
+// Win32 TLS keys for `util/threadlocal.c`; with MinGW `__thread` is emulated and can be unavailable
+// in the thread detach callback (issue #1538). Created lazily, like `mi_pthread_key_set`.
+#define MI_WIN_TLS_KEY_INVALID   TLS_OUT_OF_INDEXES
+
+mi_decl_noinline bool _mi_win_tls_key_create(DWORD* pkey, void* init);
+void _mi_win_tls_key_delete(DWORD* pkey);
+
+// read the TEB directly as `TlsGetValue` resets the last error
+static inline void* mi_win_tls_key_get(DWORD key) {
+  if mi_likely(key < MI_TLS_DIRECT_SLOTS) return mi_prim_tls_slot(MI_TLS_DIRECT_FIRST + key);
+  void** const eslots = (void**)mi_prim_tls_slot(MI_TLS_EXPANSION_SLOT);  // allocated on the first `TlsSetValue` in this thread
+  if mi_unlikely(key == MI_WIN_TLS_KEY_INVALID) return NULL;
+  if mi_unlikely(eslots==NULL) return NULL;
+  return eslots[key - MI_TLS_DIRECT_SLOTS];
+}
+
+static inline bool mi_win_tls_key_set(DWORD* pkey, void* val) {
+  if mi_likely(*pkey!=MI_WIN_TLS_KEY_INVALID) { return (TlsSetValue(*pkey,val) != 0); }
+  else if (val!=NULL) { return _mi_win_tls_key_create(pkey,val); }
+  else return true;
+}
 
 extern mi_decl_hidden _Atomic(size_t) _mi_theap_default_slot;
 extern mi_decl_hidden _Atomic(size_t) _mi_theap_cached_slot;
@@ -487,6 +518,23 @@ static inline bool _mi_thread_is_initialized(void) {
   return mi_theap_is_initialized(_mi_theap_default());
 }
 
+// The unavailable theap can also indicate a failed theap creation on a live thread.
+static inline bool mi_theap_is_thread_done(const mi_theap_t* theap) {
+  return (_mi_theap_is_unavailable(theap) && _mi_thread_is_done());
+}
+
+// Return a valid initialized theap, or NULL. Only a live thread's default theap initializes it implicitly.
+static inline mi_theap_t* mi_theap_init(mi_theap_t* theap) {
+  if mi_likely(mi_theap_is_initialized(theap)) {
+    return (mi_theap_handle_is_valid(theap) ? theap : NULL);
+  }
+  else {
+    if (theap != _mi_theap_default() || _mi_theap_is_unavailable(theap)) return NULL;
+    theap = _mi_thread_init();
+    return (mi_theap_is_initialized(theap) ? theap : NULL);
+  }
+}
+
 // Get (and possible create) the theap belonging to a heap
 // We cache the last accessed theap in `_mi_theap_cached` for better performance.
 static inline mi_theap_t* _mi_heap_theap(mi_heap_t* heap) {
@@ -535,7 +583,7 @@ static inline mi_theap_t* _mi_heap_theap_peek(const mi_heap_t* heap) {
 static inline mi_theap_t* _mi_page_associated_theap_peek(const mi_page_t* page) {
   mi_heap_t* const heap = page->heap;
   mi_theap_t* const theap = (mi_theap_t*)_mi_thread_local_get(heap->theap);
-  if (theap==NULL || theap->tld==NULL /* heap destroy */) return NULL;
+  if (theap==NULL || mi_theap_tld(theap)==NULL /* heap destroy */) return NULL;
   if (theap->heap != heap) return NULL; // should never happen, but can happen for a free across subprocesses, which can happen during pthread tls storage deallocation
   mi_assert_internal(!_mi_is_empty_theap(theap) && mi_theap_matches_thread(theap));
   // note: for pages allocated by a detached theap, the returned theap may not be detached

@@ -14,7 +14,7 @@ terms of the MIT license. A copy of the license can be found in the file
 bool       _mi_page_extend_free(mi_theap_t* theap, mi_page_t* page);
 bool       _mi_page_local_free_to_free(mi_page_t* page);
 void       _mi_page_local_free_to_free_now(mi_page_t* page);
-mi_page_t* _mi_page_fresh_alloc(mi_theap_t* theap, mi_page_queue_t* pq, size_t block_size, size_t page_alignment);
+mi_page_t* _mi_page_fresh_alloc(mi_theap_t* theap, mi_page_queue_t* pq, size_t block_size, size_t page_alignment, mi_singleton_align_t singleton_align);
 mi_page_t* _mi_page_fresh(mi_theap_t* theap, mi_page_queue_t* pq);
 void       _mi_page_to_full(mi_page_t* page, mi_page_queue_t* pq);
 void       _mi_page_update_sample_countdown(mi_page_t* page);

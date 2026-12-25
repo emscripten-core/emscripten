@@ -17,22 +17,24 @@ terms of the MIT license. A copy of the license can be found in the file
 //---------------------------------------------------------------------------
 
 #define MI_PROFILE_SAMPLE_DATA_MAX_SIZE  (1024)
+#define MI_PROFILE_VERSION   2  // increased on every backward incompatible change
 
 // User defined profiler; see `test_profile.c` for an example.
 typedef struct mi_profiler_s mi_profiler_t;
 
+// An (opaque) page of a heap
+typedef struct mi_page_s mi_page_t;
+
 // Profiler data is stored together with each sampled allocation (unless the `on_free` field in the profiler is NULL.)
 typedef struct mi_profiler_sample_data_s {
-  size_t user_data_size;      // size of the user_data (should be the `mi_profiler_t.sample_data_size`)
-  void*  user_data[1];        // default, but can be less or more (up to 1KiB), depending on `sample_data_size`
+  size_t user_data_size;        // size of the user_data (should be the `mi_profiler_t.sample_data_size`)
+  void*  user_data[MI_PROFILE_SAMPLE_DATA_MAX_SIZE/sizeof(void*)];  // only the first `user_data_size` bytes are available
 } mi_profiler_sample_data_t;
 
 // Profiling callback invoked on each sampled allocation.
-// If `profiler_data!=NULL` (i.e. when `on_free` is not NULL), then `profiler_data->requested_size == requested_size`.
+// A reallocation is sampled as a free followed by an allocation of the new size (but an unsampled allocation that shrinks in place is not sampled).
+// Returns the (mean) sample rate in bytes for the next sample (or 0 to keep the current one).
 typedef size_t (mi_cdecl mi_profiler_on_alloc_fun)(mi_profiler_t* profiler, mi_profiler_sample_data_t* profiler_data, void* ptr, size_t requested_size, size_t bytes_sample_rate, uint64_t bytes_since_last_sample, mi_heap_t* heap);
-
-// Profiling callback invoked on each sampled in-place re-allocation.
-typedef size_t (mi_cdecl mi_profiler_on_realloc_inplace_fun)(mi_profiler_t* profiler, mi_profiler_sample_data_t* profiler_data, void* ptr, size_t old_size, mi_heap_t* heap);
 
 // Profiling callback invoked on a previously sampled allocation.
 typedef void   (mi_cdecl mi_profiler_on_free_fun)(mi_profiler_t* profiler, mi_profiler_sample_data_t* profiler_data, void* ptr, mi_heap_t* heap);
@@ -40,16 +42,39 @@ typedef void   (mi_cdecl mi_profiler_on_free_fun)(mi_profiler_t* profiler, mi_pr
 // Profiling callback invoked on mi_profiler_snapshot()
 typedef void   (mi_cdecl mi_profiler_on_snapshot_fun)(mi_profiler_t* profiler);
 
+// The `on_page` event
+typedef enum mi_on_page_event_e {
+  MI_ON_PAGE_RESERVE,   // a fresh page will be allocated (`page` is NULL and `page_full_size` is the requested size)
+  MI_ON_PAGE_ACQUIRE,   // a page is acquired for the heap
+  MI_ON_PAGE_RELEASE    // a page is released from the heap
+} mi_on_page_event_t;
+
+// Called on page events of an attached heap (even while sampling is stopped, possibly concurrently).
+// To balance, only count acquisitions and releases. Returning `false` on a reserve or acquire vetoes the page (as out-of-memory).
+// The `page_full_size` of an acquire or release excludes uncommitted reserved memory; a page that grows in place
+// is reported as a release of the old size followed by an acquire of the new size (which cannot be vetoed).
+// The callback must not allocate from or free to the profiled heap on the calling thread (as it can be called during
+// internal page queue traversals); using other heaps is fine. Note: when profiling `mi_heap_main()` this includes `malloc`/`free`.
+// See `mi_heap_profile` for the lifetime rules.
+typedef bool (mi_cdecl mi_profiler_on_page_fun)(mi_profiler_t* profiler, mi_on_page_event_t event, size_t page_full_size, size_t block_size, const mi_page_t* page, mi_heap_t* heap);
+
 // A profiler
-// All fields are considered immutable such that they can be copied and accessed concurrently. All fields can be NULL/0.
+// All fields are considered immutable such that they can be copied and accessed concurrently. All fields except `version` can be NULL/0.
 struct mi_profiler_s {
-  void*                         reserved;           // opaque; reserved by mimalloc
-  size_t                        sample_data_size;   // size of required profiler data for each sampled allocation (or zero for no data)
-  size_t                        initial_sample_rate;// initial sample rate in bytes (set to at least 1 or higher) (can be adjusted by `on_alloc`)
-  mi_profiler_on_alloc_fun*     on_alloc;           // called on a sampled allocation (may be called concurrently)
-  mi_profiler_on_free_fun*      on_free;            // called when an allocation, sampled by this profiler since it was last attached, is freed (may be called concurrently)
-  mi_profiler_on_realloc_inplace_fun* on_realloc_inplace;  // (as yet unused) called on in-place reallocation of a previous sampled allocation (may be called concurrently)
-  mi_profiler_on_snapshot_fun*  on_snapshot;        // called on mi_profiler_snapshot() (only one thread at a time)
+  size_t                              version;               // must be `MI_PROFILE_VERSION` (or the profiler cannot be attached)
+  const char*                         name;                  // name of the profiler (used in messages)
+  void*                               reserved;              // opaque; reserved by mimalloc
+
+  size_t                              sample_data_size;      // size of required profiler data for each sampled allocation (or zero for no data)
+  size_t                              initial_sample_rate;   // initial sample rate in bytes, or 0 to use `MIMALLOC_PROFILE_SAMPLE_RATE` (512 KiB by default) (can be adjusted by `on_alloc`)
+  bool                                use_fixed_sample_rate; // use the sample rate as is instead of a randomized (Poisson) rate with that mean (except for a rate of 1 which is always fixed)
+
+  mi_profiler_on_alloc_fun*           on_alloc;              // called on a sampled allocation (may be called concurrently)
+  mi_profiler_on_free_fun*            on_free;               // called when an allocation, sampled by this profiler since it was last attached, is freed (may be called concurrently; `mi_heap_delete` waits for such calls, and deleting or destroying a heap from a profiler callback is an error)
+  void*                               reserved1;             // reserved by mimalloc
+  mi_profiler_on_snapshot_fun*        on_snapshot;           // called on mi_profiler_snapshot() (only one thread at a time)
+  mi_profiler_on_page_fun*            on_page;               // called when a page is acquired for or released from a heap the profiler is attached to (even while sampling is stopped)
+  void*                               reserved3;             // reserved by mimalloc
   // ... more user fields allowed
 };
 
@@ -59,9 +84,17 @@ extern "C" {
 #endif
 
 // attach a profiler to a particular heap only (this stops the profiler; use `mi_profiler_start` to start sampling).
+// Multiple profilers (up to 4 by default) can be attached at the same time where each samples at its own rate.
+// Fails if the profiler is already attached, or if no more profilers can be attached. Use NULL to detach all profilers.
 // `on_free` is only called for allocations sampled by the profiler after it was (last) attached;
 // this makes it safe to switch profilers, or to re-attach a profiler after re-initializing its state.
+// A profiler with `on_page` must be attached before the heap allocates and stay attached until the heap is deleted
+// or destroyed; otherwise acquisitions and releases do not balance.
+// All releases are reported before `mi_heap_delete` or `mi_heap_destroy` returns, including those of concurrent frees.
 mi_decl_export bool mi_heap_profile(mi_heap_t* heap, mi_profiler_t* profiler);
+
+// detach a profiler from a particular heap (or all profilers if `profiler` is NULL); returns `true` if it was attached (or if `profiler` is NULL).
+mi_decl_export bool mi_heap_profile_detach(mi_heap_t* heap, mi_profiler_t* profiler);
 
 // disable profiling for a particular heap; useful for a heap that the profiler uses itself for metadata.
 mi_decl_export void mi_heap_profile_disable(mi_heap_t* heap);
@@ -69,8 +102,14 @@ mi_decl_export void mi_heap_profile_disable(mi_heap_t* heap);
 // attach a profiler to any (current and future) heaps in a sub-process (unless those heaps disabled profiling) (see `mi_heap_profile`)
 mi_decl_export bool mi_subproc_profile(mi_subproc_id_t subproc_id, mi_profiler_t* profiler);
 
-// attach a profiler to any heaps in the main sub-process (use NULL to detach)
+// detach a profiler from a sub-process and its heaps (or all profilers if `profiler` is NULL); returns `true` if it was attached (or if `profiler` is NULL).
+mi_decl_export bool mi_subproc_profile_detach(mi_subproc_id_t subproc_id, mi_profiler_t* profiler);
+
+// attach a profiler to any heaps in the main sub-process (use NULL to detach all profilers)
 mi_decl_export bool mi_profile(mi_profiler_t* profiler);
+
+// detach a profiler from the main sub-process (or all profilers if `profiler` is NULL); returns `true` if it was attached (or if `profiler` is NULL).
+mi_decl_export bool mi_profile_detach(mi_profiler_t* profiler);
 
 // start sampling; returns whether the profiler was already running (not a success flag)
 mi_decl_export bool mi_profiler_start(mi_profiler_t* profiler);
@@ -102,7 +141,6 @@ mi_decl_export void mi_profiler_snapshot(mi_profiler_t* profiler);
 //   if (prof == NULL) return 1;
 //
 //   if (!mi_profile(prof)) {
-//     mi_profile(NULL);
 //     mi_pprof_profiler_delete(prof);
 //     return 1;
 //   }
@@ -112,7 +150,7 @@ mi_decl_export void mi_profiler_snapshot(mi_profiler_t* profiler);
 //
 //   mi_profiler_stop(prof);
 //   mi_profiler_snapshot(prof);
-//   mi_profile(NULL);                 // detach before deleting
+//   mi_profile_detach(prof);          // detach before deleting
 //   mi_pprof_profiler_delete(prof);
 //   return 0;
 // }
@@ -125,6 +163,39 @@ mi_decl_export void mi_profiler_snapshot(mi_profiler_t* profiler);
 // `time_interval_secs`, if >0, automatically snapshots every that many seconds (checked from allocation events).
 mi_decl_export mi_profiler_t* mi_pprof_profiler_new(size_t initial_threshold, const char* base_file_name, size_t alloc_interval_size, size_t inuse_interval_size, size_t time_interval_secs);
 mi_decl_export void mi_pprof_profiler_delete(mi_profiler_t* profiler);
+
+// builtin USDT profiler (on Linux x64 and arm64)
+//
+// Fires the `mimalloc:sample_alloc(ptr,size,weight)` and `mimalloc:sample_free(ptr,size,weight)` USDT probes on
+// sampled allocations for tracers like `bpftrace`. Sampling starts automatically when a tracer attaches to one of the
+// probes (and stops when it detaches), except in secure mode or elevated processes.
+//
+// Calling `mi_usdt_profiler_new` creates a new USDT profiler (with a mean `sample_rate` in bytes, or 0 to use the
+// `MIMALLOC_PROFILE_SAMPLE_RATE` option) and disables automatic activation (ending an automatically started session)
+// such that the profiler can be attached to the process (or a specific heap using `mi_heap_profile`) and started explicitly:
+// ```c
+// #include <mimalloc.h>
+// #include <mimalloc-profile.h>
+//
+// int main(void) {
+//   mi_profiler_t* prof = mi_usdt_profiler_new(0);  // 0: use `MIMALLOC_PROFILE_SAMPLE_RATE` (512 KiB by default)
+//   if (prof == NULL) return 1;                     // USDT probes are not supported
+//   if (!mi_profile(prof)) {                        // fails if no more profilers can be attached
+//     mi_usdt_profiler_delete(prof);
+//     return 1;
+//   }
+//   mi_profiler_start(prof);
+//
+//   // Run your workload here; join worker threads before cleanup.
+//
+//   mi_profiler_stop(prof);
+//   mi_profile_detach(prof);                        // detach before deleting
+//   mi_usdt_profiler_delete(prof);
+//   return 0;
+// }
+// ```
+mi_decl_export mi_profiler_t* mi_usdt_profiler_new(size_t sample_rate);
+mi_decl_export void mi_usdt_profiler_delete(mi_profiler_t* profiler);
 
 
 #ifdef __cplusplus

@@ -14,6 +14,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/util/stats.h"
 #include "mimalloc/util/memid.h"
 #include "mimalloc/heap/page-map.h"
+#include "mimalloc/alloc/free.h"
 #include "mimalloc/profile/pprof.h"
 #include "mimalloc/profile/sample-profile.h"
 
@@ -22,19 +23,19 @@ terms of the MIT license. A copy of the license can be found in the file
 
 // Empty page used to initialize the small free pages array
 static const mi_page_t mi_page_empty = {
+  MI_ATOMIC_VAR_INIT(0),  // xthread_id
+  NULL,                   // page_start
+  NULL,                   // free
+  NULL,                   // local_free
+  MI_ATOMIC_VAR_INIT(0),  // block_size
+  #if MI_SIZE_SIZE >= 8
+  {0},                    // xused
+  #else
+  {0,0,0},                // xused
+  #endif
   #if MI_PAGE_META_IS_ALIGNED
   MI_ATOMIC_VAR_INIT(NULL),  // self
   #endif
-  MI_ATOMIC_VAR_INIT(0),  // xthread_id
-  NULL,                   // free
-  NULL,                   // local_free
-  0,                      // block_size
-  {0},                    // xused
-  #if MI_SIZE_SIZE < 8
-  0,                      // xlast_used
-  0,                      // xlast_alloc
-  #endif
-  NULL,                   // page_start
   #if MI_FREE_IS_CHECKED
   MI_ATOMIC_VAR_INIT(0),  // capacity_size
   #endif
@@ -84,7 +85,7 @@ static const mi_page_t mi_page_empty = {
 
 
 // Empty page queues for every bin
-#define QNULL(sz)  { NULL, NULL, 0, (sz)*sizeof(size_t), 0 }
+#define QNULL(sz)  { NULL, NULL, 0, (uint32_t)((sz)*sizeof(size_t)) }
 #define MI_PAGE_QUEUES_EMPTY \
   { QNULL(1), \
     QNULL(     1), QNULL(     2), QNULL(     3), QNULL(     4), QNULL(     5), QNULL(     6), QNULL(     7), QNULL(     8), /* 8 */ \
@@ -96,7 +97,7 @@ static const mi_page_t mi_page_empty = {
     QNULL( 10240), QNULL( 12288), QNULL( 14336), QNULL( 16384), QNULL( 20480), QNULL( 24576), QNULL( 28672), QNULL( 32768), /* 56 */ \
     QNULL( 40960), QNULL( 49152), QNULL( 57344), QNULL( 65536), QNULL( 81920), QNULL( 98304), QNULL(114688), QNULL(131072), /* 64 */ \
     QNULL(163840), QNULL(196608), QNULL(229376), QNULL(262144), QNULL(327680), QNULL(393216), QNULL(458752), QNULL(524288), /* 72 */ \
-    QNULL(MI_LARGE_MAX_OBJ_WSIZE + 1  /* 655360, Huge queue */), \
+    QNULL(MI_LARGE_MAX_OBJ_WSIZE + 1  /* Singleton queue */), \
     QNULL(MI_LARGE_MAX_OBJ_WSIZE + 2) /* Full queue */ }
 
 #define MI_STAT_COUNT_NULL()  {0,0,0}
@@ -139,7 +140,8 @@ static mi_decl_cache_align const mi_tld_t mi_tld_empty = {
   0,                      // recurse
   false,                  // in_profiler
   false,                  // is_in_threadpool
-  MI_MEMID_STATIC         // memid
+  true,                   // free_batch_disabled
+  MI_MEMID_STATIC,        // memid
 };
 
 #ifdef __cplusplus
@@ -160,19 +162,21 @@ mi_decl_hidden mi_decl_cache_align const mi_theap_t _mi_theap_empty = {
   false, false,           // guard_front, guard_end
   ~MI_ZU(0),              // sample countdown: "-1" (with a sample rate of 0, so we won't write to the empty theap with MI_SAMPLE==2)
   0, 0,                   // sample rate, requested
-  0, 0,                   // profile rate, countdown
   0, 0, 0, 0,             // guarded rate, countdown, min, max
-  0, 0,                   // profiler_reserved1, profiler_reserved2
+  { { NULL, 0, 0, 0 } },  // profilers
+  NULL,                   // profile_alloc_info
   0,                      // heartbeat
   { {0}, {0}, 0, true },  // random
-  0, 0,                   // page count, OS page count
+  0, 0, 0,                // page count, OS page count, page remove count
   MI_BIN_FULL, 0,         // page retired min/max
   0,                      // pages_full_size
   0, 0,                   // generic count
   NULL, NULL,             // tnext, tprev
   NULL, NULL,             // hnext, hprev
   MI_PAGE_QUEUES_EMPTY,
+  { 0 },                  // xcollect_score
   MI_MEMID_STATIC,
+  { 0, false, false, { { NULL, NULL, NULL, 0 } } },
   MI_STATS_NULL,          // stats
   #if MI_QSBR
   NULL, NULL,            // qsbr_delayed, qsbr_delayed_last
@@ -188,6 +192,10 @@ mi_decl_hidden mi_decl_process_align mi_process_t _mi_process = mi_init_struct_z
 
 // The sealed lock is static as it can be used before process initialization (and a zero lock is invalid on some platforms)
 static mi_lock_t mi_sealed_lock = MI_LOCK_INITIALIZER;
+
+mi_lock_t* _mi_process_get_sealed_lock(void) {
+  return &mi_sealed_lock;
+}
 
 // Make the sealed process data writable; this takes the sealed lock until `_mi_process_seal`.
 mi_process_sealed_t* _mi_process_unseal(void) {
@@ -213,7 +221,7 @@ void _mi_process_seal(void) {
 
 // Set a callback `fun` with `arg` in the sealed fields `pfun` and `parg` (using a seqlock so readers always see a consistent pair).
 // The fields must be in the sealed process data (and are writable once unsealed).
-void _mi_process_set_callback(const _Atomic(void*)* pfun, const _Atomic(void*)* parg, void* fun, void* arg) {
+void _mi_process_set_callback(_Atomic(void*) const* pfun, _Atomic(void*) const* parg, void* fun, void* arg) {
   mi_process_sealed_t* const sealed = _mi_process_unseal();
   const size_t seq = mi_atomic_load_relaxed(&sealed->callbacks_seq);
   mi_atomic_store_relaxed(&sealed->callbacks_seq, seq + 1);           // odd while updating
@@ -224,7 +232,7 @@ void _mi_process_set_callback(const _Atomic(void*)* pfun, const _Atomic(void*)* 
 }
 
 // Get a consistent callback pair from the sealed fields `pfun` and `parg`.
-void* _mi_process_get_callback(const _Atomic(void*)* pfun, const _Atomic(void*)* parg, void** arg) {
+void* _mi_process_get_callback(_Atomic(void*) const* pfun, _Atomic(void*) const* parg, void** arg) {
   const mi_process_sealed_t* const sealed = mi_process_get_sealed();
   size_t seq;
   void* fun;
@@ -311,7 +319,11 @@ mi_decl_noinline mi_process_metadata_t* _mi_process_metadata_init(void) {
     mi_memid_t memid;
     mi_process_metadata_t* metadata = (mi_process_metadata_t*)_mi_os_alloc_with_guards(NULL /* bootstrap stats */, sizeof(mi_process_metadata_t), true /* commit */, false /* allow large */, &memid);
     if (metadata == NULL) {
+      #if defined(__wasi__)
+      _mi_fatal_error("unable to allocate the process meta data (%zu bytes) (maybe you need to link with `-Wl,--max-memory=1073741824`?)\n", sizeof(mi_process_metadata_t));
+      #else
       _mi_fatal_error("unable to allocate the process meta data (%zu bytes)\n", sizeof(mi_process_metadata_t));
+      #endif
     }
     if (!memid.initially_zero) { mi_memzero_aligned(metadata, sizeof(mi_process_metadata_t)); }
     if (mi_memtag_use_for_meta(!memid.is_pinned)) {  // all non-large OS memory supports tagging
@@ -441,15 +453,16 @@ mi_theap_t* _mi_theap_default_or_main(void) {
 mi_tld_t* _mi_thread_tld(void) {
   mi_theap_t* const theap = _mi_theap_default();
   if (theap==NULL || _mi_is_empty_theap(theap)) return NULL;
-  mi_tld_t* const tld = (mi_theap_is_initialized(theap) ? theap->tld : NULL);
+  mi_tld_t* const tld = (mi_theap_is_initialized(theap) ? mi_theap_tld(theap) : NULL);
   if (tld!=NULL) return tld;
   mi_theap_t* const theap_main = _mi_theap_main();
-  return (mi_theap_is_initialized(theap_main) ? theap_main->tld : NULL);
+  return (mi_theap_is_initialized(theap_main) ? mi_theap_tld(theap_main) : NULL);
 }
 
 static mi_tld_t* mi_tld_init(mi_tld_t* tld, size_t tseq, mi_subproc_t* subproc) {
   tld->subproc = subproc;
   tld->theaps = NULL;
+  tld->free_batch_disabled = (tld->thread_id == MI_THREAD_ID_DETACHED);
   tld->theap_default = NULL;
   tld->theap_cached = NULL;
   mi_lock_init(&tld->theaps_lock);
@@ -509,7 +522,8 @@ static mi_theap_t* mi_heap_check_for_existing_theap(mi_heap_t* heap) {
   mi_theap_t* thread_theap = NULL;
   mi_lock(&heap->theaps_lock) {
     for(mi_theap_t* theap = heap->theaps; theap != NULL; theap = theap->hnext ) {
-      if (theap->tld->thread_id == tid && theap->tld->fork_epoch == _mi_fork_epoch()) {  // a dead theap in a forked child can have the same id
+      const mi_tld_t* const tld = mi_theap_tld(theap);
+      if (tld->thread_id == tid && tld->fork_epoch == _mi_fork_epoch()) {  // a dead theap in a forked child can have the same id
         thread_theap = theap;
         break;
       }
@@ -532,7 +546,7 @@ mi_theap_t* _mi_thread_init_with_heap(mi_heap_t* heap_main)
   // if the default theap is detached, restore the main theap (instead of initializing the thread again)
   theap = _mi_theap_default_or_main();
   if (mi_theap_is_initialized(theap)) {
-    _mi_theap_default_set(theap, theap->tld);
+    _mi_theap_default_set(theap, mi_theap_tld(theap));
     return theap;
   }
 
@@ -576,7 +590,7 @@ mi_theap_t* _mi_thread_init_with_heap(mi_heap_t* heap_main)
   }
 
   // now initialize the thread
-  _mi_theap_default_set(theap, theap->tld);
+  _mi_theap_default_set(theap, mi_theap_tld(theap));
   // and only then set the heap_theap field as that accesses thread locals
   _mi_heap_theap_set(heap_main, theap);  // todo: can fail!
 
@@ -642,7 +656,7 @@ static void mi_thread_theaps_done(mi_tld_t* tld)
       mi_theap_t* next = theap->tnext;
       mi_assert_internal(theap->page_count==0);
       mi_assert_internal(mi_theap_heap_peek(theap)==NULL);
-      theap->tld = NULL;
+      mi_theap_tld_set(theap, NULL);
       theap->tnext = NULL;
       theap->tprev = NULL;
       mi_assert_internal(mi_atomic_load_relaxed(&theap->refcount) >= 1);  // a theap visit may hold a reference
@@ -679,7 +693,7 @@ static void mi_process_setup_auto_thread_done(void) {
     mi_theap_t* theap = _mi_theap_default();
     mi_assert_internal(mi_theap_is_initialized(theap));
     if (mi_theap_is_initialized(theap)) {
-      _mi_theap_default_set(theap, theap->tld);
+      _mi_theap_default_set(theap, mi_theap_tld(theap));
     }
   }
 }
@@ -708,7 +722,7 @@ void mi_thread_done(void) mi_attr_noexcept {
 // default theap: another thread can delete the heap of the default theap, and the delete can free that theap.
 static void mi_theap_default_reset(mi_theap_t* theap_main) {
   if (mi_theap_is_initialized(theap_main) && _mi_theap_default()!=theap_main) {
-    _mi_theap_default_set(theap_main, theap_main->tld);
+    _mi_theap_default_set(theap_main, mi_theap_tld(theap_main));
   }
 }
 
@@ -734,7 +748,7 @@ void _mi_thread_done(mi_ptr_signed(mi_theap_t) signed_theap_main)
   }
 
   // get the tld of the theap (of the current thread, except with `FlsFree` on Windows process exit, see below)
-  mi_tld_t* const tld = theap_main->tld;
+  mi_tld_t* const tld = mi_theap_tld(theap_main);
   mi_assert_internal(tld != NULL);    // main theaps are never detached
   if (tld == NULL) return;            // paranoia
 
@@ -747,6 +761,10 @@ void _mi_thread_done(mi_ptr_signed(mi_theap_t) signed_theap_main)
 
   // the code below reads the default theap (in `_mi_subproc()`), so reset it first
   mi_theap_default_reset(theap_main);
+
+  if (tld->thread_id == _mi_prim_thread_id()) {
+    _mi_tld_free_batch_collect(tld, true);
+  }
 
   // release dynamic thread_local's
   _mi_thread_locals_thread_done();
@@ -761,7 +779,14 @@ void _mi_thread_done(mi_ptr_signed(mi_theap_t) signed_theap_main)
 void mi_thread_set_in_threadpool(void) mi_attr_noexcept {
   mi_thread_init();
   mi_tld_t* const tld = _mi_thread_tld();
-  if (tld!=NULL) { tld->is_in_threadpool = true; }
+  if (tld==NULL || tld->is_in_threadpool) return;
+  tld->is_in_threadpool = true;
+  // update the theaps that were already created (at least the main theap by `mi_thread_init`)
+  mi_lock(&tld->theaps_lock) {
+    for (mi_theap_t* theap = tld->theaps; theap != NULL; theap = theap->tnext) {
+      _mi_theap_set_in_threadpool(theap);
+    }
+  }
 }
 
 
@@ -771,7 +796,7 @@ void mi_thread_set_in_threadpool(void) mi_attr_noexcept {
 
 // Returns true if this module has not been initialized; Don't use C runtime routines until it returns false.
 bool mi_decl_noinline _mi_preloading(void) {
-  return !_mi_process.libc_is_initialized;
+  return (mi_atomic_load_relaxed(&_mi_process.libc_is_initialized) == 0);
 }
 
 // Returns true if mimalloc was redirected
@@ -780,7 +805,7 @@ mi_decl_nodiscard bool mi_is_redirected(void) mi_attr_noexcept {
 }
 
 static void mi_auto_process_init_once(void) {
-  _mi_process.libc_is_initialized = true;
+  mi_atomic_store_relaxed(&_mi_process.libc_is_initialized, 1);
 
   mi_process_init();
 
@@ -794,15 +819,15 @@ static void mi_auto_process_init_once(void) {
     _mi_fputs(NULL,NULL,NULL,msg);
   }
 
-  // reseed random
+  // reseed random (the default theap is still the const empty theap if another thread initialized the process)
   mi_theap_t* theap = _mi_theap_default();
-  if (theap != NULL) {
+  if (mi_theap_is_initialized(theap)) {
     _mi_random_reinit_if_weak(&theap->random);
-    mi_subproc_t* subproc = mi_theap_subproc(theap);
-    if (subproc->theap_meta != NULL) {
-      mi_lock(&subproc->theap_meta_lock) {
-        _mi_random_reinit_if_weak(&subproc->theap_meta->random);
-      }
+  }
+  mi_subproc_t* subproc = _mi_subproc_main();
+  if (subproc->theap_meta != NULL) {
+    mi_lock(&subproc->theap_meta_lock) {
+      _mi_random_reinit_if_weak(&subproc->theap_meta->random);
     }
   }
 
@@ -828,6 +853,9 @@ static void mi_process_init_once(void) {
   __mi_thread_id_helper = NULL;
   #endif
   _mi_verbose_message("process init: 0x%zx\n", _mi_thread_id());
+  #if MI_SIZE_BITS >= 64
+  mi_assert_internal(sizeof(mi_theap_t) <= MI_SMALL_MAX_OBJ_SIZE);  // so theap records are allocated in small pages (on 32-bit they use medium pages)
+  #endif
 
   _mi_detect_cpu_features();
   _mi_options_init();        // read environment (if possible)
@@ -886,12 +914,18 @@ void mi_process_init(void) mi_attr_noexcept {
 // Called once on process exit (when the process/dll is exiting gracefully)
 static void mi_process_unwind_once(void)
 {
-  // stop the profiler
+  mi_theap_t* const theap = _mi_theap_main();
+  if (mi_theap_is_initialized(theap)) {
+    _mi_tld_free_batch_collect(mi_theap_tld(theap), true);
+  }
+  // stop the profilers
   _mi_pprof_profiler_done();
+  _mi_usdt_profiler_done();
 
   // decref any cached theap (through the main theap as the default theap may be deleted)
   mi_theap_t* const theap_main = _mi_theap_main();
-  if (theap_main!=NULL && theap_main->tld!=NULL) { _mi_theap_cached_set(_mi_theap_empty_get(), theap_main->tld); }
+  mi_tld_t* const tld_main = (theap_main!=NULL ? mi_theap_tld(theap_main) : NULL);
+  if (tld_main!=NULL) { _mi_theap_cached_set(_mi_theap_empty_get(), tld_main); }
 
   // reset the default theap first: the code below reads it, and the decref above can free it (if its heap was deleted)
   mi_theap_default_reset(theap_main);
@@ -916,7 +950,8 @@ static void mi_process_unwind_once(void)
   // or C-runtime termination code.
   mi_subproc_t* subproc_main = _mi_subproc_main();
   // other threads may still allocate after `exit` (until the OS terminates them) so we keep the process TLS keys (issue #1518)
-  const bool other_threads = (mi_atomic_load_acquire(&subproc_main->thread_count) > (_mi_thread_is_initialized() ? 1 : 0));
+  // count over all sub-processes as all their threads use the process thread locals (threads that never allocated are not counted though)
+  const bool other_threads = (_mi_subprocs_thread_count() > (size_t)(_mi_thread_is_initialized() ? 1 : 0));
   if (mi_option_is_enabled(mi_option_destroy_on_exit)) {
     _mi_subprocs_unsafe_destroy_all(); // destroys all mi_subprocs, arenas, thread locals, and the page_map!
   }
@@ -958,9 +993,8 @@ static void mi_process_done_once(void) {
     _mi_verbose_message("process done\n");
   }
 
-  _mi_subproc_main_done();
   _mi_allocator_done();
-  _mi_process.libc_is_initialized = false; // don't call the C runtime anymore
+  mi_atomic_store_relaxed(&_mi_process.libc_is_initialized, 0); // don't call the C runtime anymore
 }
 
 

@@ -121,9 +121,10 @@ int _mi_prim_commit(void* addr, size_t size, bool* is_zero) {
   return 0;
 }
 
-int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit) {
+int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit, bool* is_zero) {
   MI_UNUSED(addr); MI_UNUSED(size);
   *needs_recommit = false;
+  *is_zero = false;
   return 0;
 }
 
@@ -140,6 +141,11 @@ int _mi_prim_guard(void* addr, size_t size, bool set_guard, bool is_committed) {
 int _mi_prim_protect(void* addr, size_t size, mi_protect_t protect) {
   MI_UNUSED(addr); MI_UNUSED(size); MI_UNUSED(protect);
   return 0;
+}
+
+int _mi_prim_remap_move(void* src, void* dst, size_t size) {
+  MI_UNUSED(src); MI_UNUSED(dst); MI_UNUSED(size);
+  return ENOTSUP;
 }
 
 

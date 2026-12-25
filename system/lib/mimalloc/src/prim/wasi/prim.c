@@ -12,10 +12,23 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/prim/os.h"
 #include "mimalloc/util/libc.h"
 #include "mimalloc/heap/process.h"
+#include "mimalloc/util/options.h"
 
 #include <stdio.h>   // fputs
 #include <stdlib.h>  // getenv
+#include <string.h>  // memcpy
 #include <unistd.h>  // sbrk, sleep, getentropy
+#include <wasi/api.h>
+
+// With the malloc override on preview 2/3 we define `cabi_realloc` (see below). Within it, calling
+// imported functions traps; this is used to avoid such calls (output, clock, random).
+#if defined(MI_MALLOC_OVERRIDE) && (defined(__wasip2__) || defined(__wasip3__))
+#define MI_WASI_CABI  1
+static bool mi_wasi_in_cabi;  // = false
+#define mi_wasi_no_imports()  (mi_wasi_in_cabi)
+#else
+#define mi_wasi_no_imports()  (false)
+#endif
 
 //---------------------------------------------
 // Initialize
@@ -140,9 +153,10 @@ int _mi_prim_commit(void* addr, size_t size, bool* is_zero) {
   return 0;
 }
 
-int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit) {
+int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit, bool* is_zero) {
   MI_UNUSED(addr); MI_UNUSED(size);
   *needs_recommit = false;
+  *is_zero = false;
   return 0;
 }
 
@@ -159,6 +173,11 @@ int _mi_prim_guard(void* addr, size_t size, bool set_guard, bool is_committed) {
 int _mi_prim_protect(void* addr, size_t size, mi_protect_t protect) {
   MI_UNUSED(addr); MI_UNUSED(size); MI_UNUSED(protect);
   return 0;
+}
+
+int _mi_prim_remap_move(void* src, void* dst, size_t size) {
+  MI_UNUSED(src); MI_UNUSED(dst); MI_UNUSED(size);
+  return ENOTSUP;
 }
 
 
@@ -210,7 +229,7 @@ static mi_msecs_t mi_prim_clock_now_lowres(void) {
   #endif
 }
 
-mi_msecs_t _mi_prim_clock_now(void) {
+static mi_msecs_t mi_prim_clock_now(void) {
   #if defined(CLOCK_REALTIME) || defined(CLOCK_MONOTONIC)
     #ifdef CLOCK_MONOTONIC
     const clockid_t clockid = CLOCK_MONOTONIC;
@@ -223,6 +242,18 @@ mi_msecs_t _mi_prim_clock_now(void) {
     }
   #endif
   return mi_prim_clock_now_lowres();
+}
+
+mi_msecs_t _mi_prim_clock_now(void) {
+  #if MI_WASI_CABI
+  static mi_msecs_t last;  // returned when we cannot call the clock
+  if (!mi_wasi_no_imports()) {
+    last = mi_prim_clock_now();
+  }
+  return last;
+  #else
+  return mi_prim_clock_now();
+  #endif
 }
 
 
@@ -241,8 +272,30 @@ void _mi_prim_process_info(mi_process_info_t* pinfo)
 // Output
 //----------------------------------------------------------------
 
+// Write directly as `fputs` (and `write`) allocate on first use on preview 2 and later.
 void _mi_prim_out_stderr( const char* msg ) {
+  if (mi_wasi_no_imports()) return;  // output within `cabi_realloc` is dropped
+  #if defined(__WASI_ERRNO_SUCCESS)
+  __wasi_ciovec_t iov = { (const uint8_t*)msg, _mi_strlen(msg) };
+  __wasi_size_t written;
+  (void)__wasi_fd_write(2, &iov, 1, &written);
+  #elif defined(__wasip2__)
+  size_t len = _mi_strlen(msg);
+  stderr_own_output_stream_t out = stderr_get_stderr();
+  while (len > 0) {
+    const size_t n = (len > 4096 ? 4096 : len);  // max size of `blocking-write-and-flush`
+    wasip2_list_u8_t data = { (uint8_t*)msg, n };
+    streams_stream_error_t err;
+    if (!streams_method_output_stream_blocking_write_and_flush(streams_borrow_output_stream(out), &data, &err)) {
+      if (err.tag == STREAMS_STREAM_ERROR_LAST_OPERATION_FAILED) { io_error_error_drop_own(err.val.last_operation_failed); }
+      break;
+    }
+    msg += n; len -= n;
+  }
+  streams_output_stream_drop_own(out);
+  #else
   fputs(msg,stderr);
+  #endif
 }
 
 
@@ -250,7 +303,8 @@ void _mi_prim_out_stderr( const char* msg ) {
 // Environment
 //----------------------------------------------------------------
 
-#include <wasi/api.h>  // __wasi_environ_sizes_get, __wasi_environ_get
+#if defined(__WASI_ERRNO_SUCCESS)
+// WASI preview 1: `__wasi_environ_sizes_get` and `__wasi_environ_get` are available
 
 // Read the environment directly as `getenv` allocates on first use (which can recurse into the allocator).
 // A small environment is read into a stack buffer, while a large one is read once into memory from `memory.grow`.
@@ -281,6 +335,49 @@ bool _mi_prim_env_visit(mi_env_visit_fun* visit, void* arg) {
   return true;
 }
 
+#else
+// Later WASI versions: use the environment from wasi-libc (which reads it lazily on first use).
+#include <wasi/libc-environ.h>
+
+#if MI_WASI_CABI
+// With the malloc override, wasi-libc reads the environment through `cabi_realloc` (and thus allocates);
+// this is only possible once mimalloc is initialized: options read before that are pending and are
+// applied once the environment is ready (in a constructor that runs right after mimalloc is initialized).
+static bool mi_wasi_env_ready;  // = false
+
+__attribute__((constructor(41))) static void mi_wasi_env_init(void) {
+  __wasilibc_ensure_environ();
+  mi_wasi_env_ready = true;
+  _mi_options_init();
+  if (mi_option_is_enabled(mi_option_verbose)) { mi_options_print(); }
+}
+
+// We define `cabi_realloc` (overriding the weak one in wasi-libc) to know when we cannot call imports.
+__attribute__((__export_name__("cabi_realloc")))
+void* cabi_realloc(void* p, size_t old_size, size_t align, size_t new_size) {
+  MI_UNUSED(old_size);
+  if (new_size == 0) return (void*)align;
+  const bool in_cabi = mi_wasi_in_cabi;
+  mi_wasi_in_cabi = true;
+  void* q = realloc(p, new_size);
+  if (q == NULL) { _mi_fatal_error("out of memory in cabi_realloc (%zu bytes)\n", new_size); }  // returning NULL is not allowed
+  mi_wasi_in_cabi = in_cabi;
+  return q;
+}
+#else
+#define mi_wasi_env_ready  (true)
+#endif
+
+bool _mi_prim_env_visit(mi_env_visit_fun* visit, void* arg) {
+  if (!mi_wasi_env_ready) return false;  // try again later
+  char** env = __wasilibc_get_environ();
+  for (size_t i = 0; env != NULL && env[i] != NULL; i++) {  // (NULL after `clearenv`)
+    visit(env[i], arg);
+  }
+  return true;
+}
+#endif
+
 int _mi_prim_getenv(const char* name, char* result, size_t result_size) {
   return _mi_prim_getenv_by_visit(name, result, result_size);
 }
@@ -291,7 +388,16 @@ int _mi_prim_getenv(const char* name, char* result, size_t result_size) {
 //----------------------------------------------------------------
 
 bool _mi_prim_random_buf(void* buf, size_t buf_len) {
+  #if defined(__wasip2__) || defined(__wasip3__)  // `getentropy` allocates on preview 2/3 so use get_random_u64 instead
+  if (mi_wasi_no_imports()) return false;
+  for (size_t ofs = 0; ofs < buf_len; ofs += sizeof(uint64_t)) {
+    const uint64_t r = random_get_random_u64();
+    memcpy((uint8_t*)buf + ofs, &r, (buf_len - ofs < sizeof(r) ? buf_len - ofs : sizeof(r)));
+  }
+  return true;
+  #else
   return (getentropy(buf, buf_len) == 0);  // uses `random_get` (and buf_len <= 256)
+  #endif
 }
 
 

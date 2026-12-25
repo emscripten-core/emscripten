@@ -13,6 +13,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/util/stats.h"
 #include "mimalloc/arena/arena-page.h"
 #include "mimalloc/alloc/page.h"
+#include "mimalloc/alloc/alloc.h"     // mi_singleton_align_t
 #include "mimalloc/profile/sample-profile.h"
 #include "page-queue.h"
 #include "page.h"
@@ -91,7 +92,7 @@ static bool mi_page_is_valid_init(mi_page_t* page) {
   mi_assert_internal(page->heap!=NULL);
   mi_theap_t* const page_theap = _mi_heap_theap_peek(page->heap);
   mi_assert_internal(page_theap == NULL || mi_page_theap(page)==page_theap ||
-                     mi_page_theap(page)->tld == NULL || mi_page_theap(page)->tld->thread_id == MI_THREAD_ID_DETACHED);
+                     mi_theap_tld(mi_page_theap(page)) == NULL || mi_theap_tld(mi_page_theap(page))->thread_id == MI_THREAD_ID_DETACHED);
 
   // const size_t bsize = mi_page_block_size(page);
   // uint8_t* start = mi_page_start(page);
@@ -110,7 +111,7 @@ static bool mi_page_is_valid_init(mi_page_t* page) {
   #endif
 
   #if !MI_TRACK_ENABLED && !MI_TSAN
-  mi_block_t* tfree = mi_page_thread_free(page);
+  mi_block_t* tfree = mi_page_thread_free_acquire(page);
   mi_assert_internal(mi_page_list_is_valid(page, tfree));
   //size_t tfree_count = mi_page_list_count(page, tfree);
   //mi_assert_internal(tfree_count <= page->thread_freed + 1);
@@ -133,11 +134,11 @@ bool _mi_page_is_valid(mi_page_t* page) {
     mi_assert_internal(page->heap!=NULL);
     mi_theap_t* const page_theap = _mi_heap_theap_peek(page->heap);
     mi_assert_internal(page_theap == NULL || mi_page_theap(page)==page_theap ||
-                       mi_page_theap(page)->tld == NULL || mi_page_theap(page)->tld->thread_id == MI_THREAD_ID_DETACHED);
+                       mi_theap_tld(mi_page_theap(page)) == NULL || mi_theap_tld(mi_page_theap(page))->thread_id == MI_THREAD_ID_DETACHED);
     {
       mi_page_queue_t* pq = mi_page_queue_of(page);
       mi_assert_internal(mi_page_queue_contains(pq, page));
-      mi_assert_internal(pq->block_size==mi_page_block_size(page) || mi_page_is_huge(page) || mi_page_is_in_full(page));
+      mi_assert_internal(pq->block_size==mi_page_block_size(page) || mi_page_is_singleton(page) || mi_page_is_in_full(page));
       // mi_assert_internal(mi_theap_contains_queue(mi_page_theap(page),pq));
     }
   }
@@ -158,8 +159,8 @@ static void mi_page_reset_alloc_count(mi_page_t* page) {
   page->xused.used_alloc = (used << 32) | used;
   #else
   page->xused.used_alloc = used;
-  page->xlast_used = (uint16_t)used;
-  page->xlast_alloc = 0;
+  page->xused.last_used = (uint16_t)used;
+  page->xused.last_alloc = 0;
   #endif
   mi_assert_internal(mi_page_alloc_count(page) + mi_page_last_used(page) >= mi_page_used(page));
   mi_assert_internal(mi_page_alloc_count(page) >= mi_page_last_alloc(page));
@@ -172,7 +173,7 @@ static mi_theap_t* mi_theap_of_page(mi_page_t* page) {
   if mi_unlikely(mi_page_thread_id(page) != _mi_prim_thread_id()) {
     theap = _mi_page_associated_theap_peek(page);
   }
-  return (theap != NULL && theap->tld != NULL ? theap : NULL);
+  return (theap != NULL && mi_theap_tld(theap) != NULL ? theap : NULL);
 }
 #endif
 
@@ -202,7 +203,7 @@ static void mi_theap_adjust_sample_countdown(mi_theap_t* theap, mi_page_t* page,
 static void mi_theap_page_merge_stats(mi_theap_t* theapx, const mi_page_t* page, size_t alloc_count, size_t free_count ) {
   // get heap (as the theap might be NULL)
   mi_heap_t* const heap = mi_page_heap(page);
-  mi_assert_internal(theapx == NULL || (theapx->tld != NULL && _mi_thread_id() == theapx->tld->thread_id));
+  mi_assert_internal(theapx == NULL || (mi_theap_tld(theapx) != NULL && _mi_thread_id() == mi_theap_tld(theapx)->thread_id));
   mi_theapx_stat_counter_increase(heap,theapx,pages_stat_updates,1);
   mi_theapx_stat_counter_increase(heap,theapx,pages_stat_update_count, alloc_count + free_count);
 
@@ -214,18 +215,18 @@ static void mi_theap_page_merge_stats(mi_theap_t* theapx, const mi_page_t* page,
   mi_assert_internal(freed <= INT64_MAX);
 
   // adjust stats
-  const size_t bin = _mi_bin(bsize);
+  const size_t bin = _mi_page_stats_bin(page);  // (singletons are always counted as huge as they may grow in place)
   if (alloc_count > 0) {
     mi_theapx_stat_counter_increase(heap, theapx, malloc_count, alloc_count);
     mi_theapx_stat_increase(heap, theapx, allocated, allocated);
     if (MI_STATS) { mi_theapx_stat_increase(heap, theapx, malloc_bins[bin], alloc_count); }
-    if (bin==MI_BIN_HUGE) { mi_theapx_stat_increase(heap,theapx,malloc_huge,allocated); } // separate so we have a count and total
+    if (bin==MI_BIN_SINGLETON) { mi_theapx_stat_increase(heap,theapx,malloc_huge,allocated); } // separate so we have a count and total
     #if MI_STATS==1
     // use coarse total requested bytes (the usable block size, which already excludes the padding)
     mi_theapx_stat_counter_increase(heap, theapx, malloc_requested, allocated);
     #endif
     // deprecated
-    if (bin!=MI_BIN_HUGE) {
+    if (bin!=MI_BIN_SINGLETON) {
       mi_theapx_stat_counter_increase(heap, theapx, malloc_normal_count, alloc_count);
       mi_theapx_stat_increase(heap, theapx, malloc_normal, allocated);
     }
@@ -238,9 +239,9 @@ static void mi_theap_page_merge_stats(mi_theap_t* theapx, const mi_page_t* page,
     mi_theapx_stat_counter_increase(heap, theapx, freed, freed);
     mi_theapx_stat_decrease(heap, theapx, allocated, freed);
     if (MI_STATS) { mi_theapx_stat_decrease(heap, theapx, malloc_bins[bin], free_count); }
-    if (bin==MI_BIN_HUGE) { mi_theapx_stat_decrease(heap, theapx, malloc_huge, freed); }
+    if (bin==MI_BIN_SINGLETON) { mi_theapx_stat_decrease(heap, theapx, malloc_huge, freed); }
     // deprecated
-    if (bin!=MI_BIN_HUGE) { mi_theapx_stat_decrease(heap, theapx, malloc_normal, freed); }
+    if (bin!=MI_BIN_SINGLETON) { mi_theapx_stat_decrease(heap, theapx, malloc_normal, freed); }
   }
 
   // merge the theap stats into the heap once N bytes were allocated or freed since the last merge
@@ -320,7 +321,7 @@ void _mi_page_update_sample_countdown(mi_page_t* page)
     #if MI_SIZE_SIZE >= 8
       page->xused.used_alloc = (alloc_count << 48) | (page->xused.used_alloc & (~MI_ZU(0) >> 16));
     #else
-      page->xlast_alloc = (uint16_t)alloc_count;
+      page->xused.last_alloc = (uint16_t)alloc_count;
     #endif
     mi_assert_internal(mi_page_alloc_count(page) + mi_page_last_used(page) >= mi_page_used(page));
     mi_assert_internal(mi_page_alloc_count(page) >= mi_page_last_alloc(page));
@@ -578,22 +579,20 @@ void _mi_page_abandon(mi_page_t* page, mi_page_queue_t* pq, bool owner_done) {
   MI_UNUSED(owner_done);
   #endif
   mi_page_set_theap(page, NULL);
-  page->theap = theap; // don't actually set theap to NULL so we can reclaim_on_free within the same theap
+  mi_page_theap_store(page, theap); // don't actually set theap to NULL so we can reclaim_on_free within the same theap
   _mi_arenas_page_abandon(page, theap);
 }
 
 
 // allocate a fresh page from an arena
-mi_page_t* _mi_page_fresh_alloc(mi_theap_t* theap, mi_page_queue_t* pq, size_t block_size, size_t page_alignment) {
-  #if !MI_HUGE_PAGE_ABANDON
+mi_page_t* _mi_page_fresh_alloc(mi_theap_t* theap, mi_page_queue_t* pq, size_t block_size, size_t page_alignment, mi_singleton_align_t singleton_align) {
   mi_assert_internal(pq != NULL);
   mi_assert_internal(mi_theap_contains_queue(theap, pq));
-  mi_assert_internal(page_alignment > 0 || block_size > MI_LARGE_MAX_OBJ_SIZE || block_size == pq->block_size);
-  #endif
+  mi_assert_internal(page_alignment > 0 || block_size > MI_LARGE_MAX_OBJ_SIZE || block_size == pq->block_size || !mi_singleton_is_none(singleton_align));
   mi_page_t* page;
   bool reclaimed;
   do {
-    page = _mi_arenas_page_alloc(theap, block_size, page_alignment);
+    page = _mi_arenas_page_alloc(theap, block_size, page_alignment, singleton_align);
     if (page == NULL) {
       // out-of-memory
       return NULL;
@@ -618,10 +617,9 @@ mi_page_t* _mi_page_fresh_alloc(mi_theap_t* theap, mi_page_queue_t* pq, size_t b
       }
     }
   }
-  else if (pq != NULL) {
+  else {
     mi_page_queue_push(theap, pq, page);
   }
-  mi_assert_internal(pq!=NULL || mi_page_block_size(page) >= block_size);
   mi_assert_expensive(_mi_page_is_valid(page));
   return page;
 }
@@ -629,7 +627,7 @@ mi_page_t* _mi_page_fresh_alloc(mi_theap_t* theap, mi_page_queue_t* pq, size_t b
 // Get a fresh page to use
 mi_page_t* _mi_page_fresh(mi_theap_t* theap, mi_page_queue_t* pq) {
   mi_assert_internal(mi_theap_contains_queue(theap, pq));
-  mi_page_t* page = _mi_page_fresh_alloc(theap, pq, pq->block_size, 0);
+  mi_page_t* page = _mi_page_fresh_alloc(theap, pq, pq->block_size, 0, mi_singleton_align_none(false, false));
   if (page==NULL) return NULL;
   mi_assert_internal(pq->block_size==mi_page_block_size(page));
   mi_assert_internal(pq==mi_theap_page_queue_of(theap, page));
@@ -663,13 +661,13 @@ void _mi_page_to_full(mi_page_t* page, mi_page_queue_t* pq) {
   mi_assert_internal(!mi_page_is_in_full(page));
 
   mi_theap_t* theap = mi_page_theap(page);
-  if (theap->allow_page_abandon && !(mi_heap_qsbr_is_enabled(theap->heap) && mi_page_queue_is_huge(pq))) {
+  if (theap->allow_page_abandon && !(mi_heap_qsbr_is_enabled(theap->heap) && mi_page_queue_is_singleton(pq))) {
     // abandon full pages (this is the usual case in order to allow for sharing of memory between theaps)
     _mi_page_abandon(page, pq, false);
   }
-  else if (mi_page_queue_is_huge(pq)) {
-    // keep huge pages with their owner for QSBR or when abandonment is disabled;
-    // the huge queue is never searched for free blocks and is collected before each huge allocation
+  else if (mi_page_queue_is_singleton(pq)) {
+    // keep singleton pages with their owner for QSBR or when abandonment is disabled;
+    // the singleton queue is never searched for free blocks and is collected before each singleton allocation
     _mi_page_update_stats(page);
   }
   else if (!mi_page_is_in_full(page)) {
@@ -774,7 +772,7 @@ void _mi_page_retire(mi_page_t* page) mi_attr_noexcept {
   mi_page_queue_t* pq = mi_page_queue_of(page);
   #if MI_RETIRE_CYCLES > 0
   const size_t bsize = mi_page_block_size(page);
-  if mi_likely( pq->count <= MI_RETIRE_MAX_PAGES && !mi_page_queue_is_special(pq)) {  // not full or huge queue?
+  if mi_likely( pq->count <= MI_RETIRE_MAX_PAGES && !mi_page_queue_is_singleton_or_full(pq)) {
     // memory tagged pages retire up to larger sizes to reuse them with their current tags (instead of fresh random ones)
     if (pq->count==1 || bsize < MI_SMALL_SIZE_MAX || (mi_page_is_memtag(page) && bsize <= MI_SMALL_MAX_OBJ_SIZE)) {
       mi_theap_t* theap = mi_page_theap(page);
@@ -782,7 +780,7 @@ void _mi_page_retire(mi_page_t* page) mi_attr_noexcept {
       page->retire_expire = (bsize <= MI_SMALL_MAX_OBJ_SIZE || mi_page_is_memtag(page) ? MI_RETIRE_CYCLES : MI_RETIRE_CYCLES/4);
       mi_assert_internal(pq >= theap->pages);
       const size_t index = pq - theap->pages;
-      mi_assert_internal(index < MI_BIN_FULL && index < MI_BIN_HUGE);
+      mi_assert_internal(index < MI_BIN_FULL && index < MI_BIN_SINGLETON);
       if (index < theap->page_retired_min) theap->page_retired_min = index;
       if (index > theap->page_retired_max) theap->page_retired_max = index;
       mi_assert_internal(mi_page_all_free(page));
@@ -794,17 +792,17 @@ void _mi_page_retire(mi_page_t* page) mi_attr_noexcept {
 }
 
 
-#define MI_FULL_COLLECT_MAX_PAGES  (8)   /* visit at most N full (or huge) pages per collect (unless forced) */
+#define MI_FULL_COLLECT_MAX_PAGES  (8)   /* visit at most N full (or singleton) pages per collect (unless forced) */
 
-// Collect pages in the full or huge queue that had blocks freed by other threads.
+// Collect pages in the full or singleton queue that had blocks freed by other threads.
 // Visits at most MI_FULL_COLLECT_MAX_PAGES pages (unless forced) and rotates the queue so the next call continues after them.
 // Each freed or revived page extends the budget by MI_FULL_COLLECT_MAX_PAGES so we keep scanning while cross-thread
 // frees revive pages (but visit each page at most once per call). Full pages are only revived once they are no longer
 // mostly used, which avoids churning pages with just a few free blocks between the queues.
-// note: normally full and huge pages get immediately abandoned and these queues stay (almost) empty;
-// this is used if abandoning is disabled for the theap, or for QSBR-protected huge pages.
-static void mi_theap_collect_special_pages(mi_page_queue_t* pq, bool force) {
-  mi_assert_internal(mi_page_queue_is_special(pq));
+// note: normally full and singleton pages get immediately abandoned and these queues stay (almost) empty;
+// this is used if abandoning is disabled for the theap, or for QSBR-protected singleton pages.
+static void mi_theap_collect_singleton_or_full_pages(mi_page_queue_t* pq, bool force) {
+  mi_assert_internal(mi_page_queue_is_singleton_or_full(pq));
   mi_page_t* page = pq->first;
   size_t budget = MI_FULL_COLLECT_MAX_PAGES;
   for (size_t count = 0; page != NULL && (force || count < budget); count++) {
@@ -815,7 +813,7 @@ static void mi_theap_collect_special_pages(mi_page_queue_t* pq, bool force) {
       _mi_page_free(page, pq);
     }
     else if (!mi_page_is_mostly_used(page)) {
-      mi_assert_internal(mi_page_queue_is_full(pq));  // huge pages contain a single block
+      mi_assert_internal(mi_page_queue_is_full(pq));  // singletons cannot be partially used
       budget += MI_FULL_COLLECT_MAX_PAGES;
       _mi_page_unfull(page);
     }
@@ -824,11 +822,11 @@ static void mi_theap_collect_special_pages(mi_page_queue_t* pq, bool force) {
   if (page != NULL) { mi_page_queue_rotate_to(pq, page); }
 }
 
-// Before allocating a fresh huge page, free huge pages whose block was freed by another thread.
-void _mi_theap_collect_huge_pages(mi_theap_t* theap) {
+// Before allocating a fresh singleton, free singleton pages whose block was freed by another thread.
+void _mi_theap_collect_singleton_pages(mi_theap_t* theap) {
   _mi_heap_qsbr_collect_delayed(theap->heap);
-  if (theap->allow_page_abandon && !mi_heap_qsbr_is_enabled(theap->heap)) return;  // unprotected huge pages were abandoned
-  mi_theap_collect_special_pages(&theap->pages[MI_BIN_HUGE], false);
+  if (theap->allow_page_abandon && !mi_heap_qsbr_is_enabled(theap->heap)) return;  // unprotected singleton pages were abandoned
+  mi_theap_collect_singleton_or_full_pages(&theap->pages[MI_BIN_SINGLETON], false);
 }
 
 static void mi_page_try_retire(mi_page_queue_t* pq, mi_page_t* page, size_t bin, bool force, size_t* min, size_t* max) {
@@ -866,7 +864,7 @@ void _mi_theap_collect_retired(mi_theap_t* theap, bool force) {
   theap->page_retired_min = min;
   theap->page_retired_max = max;
   if (!theap->allow_page_abandon) {
-    mi_theap_collect_special_pages(&theap->pages[MI_BIN_FULL], force);
+    mi_theap_collect_singleton_or_full_pages(&theap->pages[MI_BIN_FULL], force);
   }
   _mi_theap_qsbr_collect_delayed(theap);
 }
@@ -1017,10 +1015,12 @@ bool _mi_page_extend_free(mi_theap_t* theap, mi_page_t* page) {
   const size_t min_extend = MI_MIN_EXTEND(bsize);
   size_t max_extend = min_extend;
   if (bsize < MI_MAX_EXTEND_SIZE) {
-    // extend up to an `MI_MAX_EXTEND_SIZE` aligned address (as the page start can be offset) to avoid touching an extra OS page
-    const mi_addr_t start = mi_addr(mi_page_block_at(page, bsize, page->capacity, false));
-    const mi_addr_t end = mi_align_down(start + MI_MAX_EXTEND_SIZE, MI_MAX_EXTEND_SIZE);
-    max_extend = (size_t)(end - start) / bsize;
+    max_extend = MI_MAX_EXTEND_SIZE / bsize;
+    if (page->capacity == max_extend) {
+      // randomize the second extend per page so the repeating pattern of fresh and reused blocks in later extends
+      // lands on different cache sets in each page (which matters with huge OS pages)
+      max_extend = 1 + (_mi_theap_random_next(theap) % max_extend);
+    }
     if (max_extend < min_extend) { max_extend = min_extend; }
   }
   mi_assert_internal(max_extend > 0);

@@ -43,7 +43,7 @@ terms of the MIT license. A copy of the license can be found in the file
 ----------------------------------------------------------- */
 
 // Return the bin for a given field size.
-// Returns MI_BIN_HUGE if the size is too large.
+// Returns MI_BIN_SINGLETON if the size is too large.
 // We use `wsize` for the size in "machine word sizes",
 // i.e. byte size == `wsize*sizeof(size_t)`.
 static size_t mi_bin(size_t size) {
@@ -62,7 +62,7 @@ static size_t mi_bin(size_t size) {
   }
   #endif
   else if mi_unlikely(wsize > MI_LARGE_MAX_OBJ_WSIZE) {
-    return MI_BIN_HUGE;
+    return MI_BIN_SINGLETON;
   }
   else {
     #if defined(MI_ALIGN4W)
@@ -75,7 +75,7 @@ static size_t mi_bin(size_t size) {
     // - adjust with 3 because we use do not round the first 8 sizes
     //   which each get an exact bin
     const size_t bin = ((b << 2) + ((wsize >> (b - 2)) & 0x03)) - 3;
-    mi_assert_internal(bin > 0 && bin < MI_BIN_HUGE);
+    mi_assert_internal(bin > 0 && bin < MI_BIN_SINGLETON);
     return bin;
   }
 }
@@ -91,11 +91,11 @@ size_t _mi_bin(size_t size) {
 }
 
 size_t _mi_bin_size(size_t bin) {
-  mi_assert_internal(bin <= MI_BIN_HUGE);
+  mi_assert_internal(bin <= MI_BIN_SINGLETON);
   return _mi_theap_empty.pages[bin].block_size;
 }
 
-// The block size (including padding) used for an allocation of `size` bytes (see `alloc-generic.c:mi_huge_page_alloc`)
+// The block size (including padding) used for an allocation of `size` bytes (see `alloc-generic.c:mi_singleton_page_alloc`)
 size_t _mi_block_size_of(size_t size) {
   if (size <= MI_LARGE_MAX_OBJ_SIZE - MI_PADDING_SIZE) {
     return _mi_bin_size(mi_bin(size + MI_PADDING_SIZE));
@@ -114,7 +114,6 @@ mi_decl_nodiscard mi_decl_export size_t mi_good_size(size_t size) mi_attr_noexce
   return _mi_block_size_of(size) - MI_PADDING_SIZE;
 }
 
-#if (MI_DEBUG>1)
 bool mi_page_queue_contains(mi_page_queue_t* queue, const mi_page_t* page) {
   mi_assert_internal(page != NULL);
   mi_page_t* list = queue->first;
@@ -127,8 +126,6 @@ bool mi_page_queue_contains(mi_page_queue_t* queue, const mi_page_t* page) {
   return (list == page);
 }
 
-#endif
-
 bool _mi_page_queue_is_valid(mi_theap_t* theap, const mi_page_queue_t* pq) {
   MI_UNUSED_RELEASE(theap);
   if (pq==NULL) return false;
@@ -139,7 +136,7 @@ bool _mi_page_queue_is_valid(mi_theap_t* theap, const mi_page_queue_t* pq) {
     if (mi_page_is_in_full(page)) {
       mi_assert_internal(mi_wsize_from_size(pq->block_size) == MI_LARGE_MAX_OBJ_WSIZE + 2);
     }
-    else if (mi_page_is_huge(page)) {
+    else if (mi_page_is_singleton(page)) {
       mi_assert_internal(mi_wsize_from_size(pq->block_size) == MI_LARGE_MAX_OBJ_WSIZE + 1);
     }
     else {
@@ -157,15 +154,36 @@ bool _mi_page_queue_is_valid(mi_theap_t* theap, const mi_page_queue_t* pq) {
 }
 
 static size_t mi_page_bin(const mi_page_t* page) {
-  const size_t bin = (mi_page_is_in_full(page) ? MI_BIN_FULL : (mi_page_is_huge(page) ? MI_BIN_HUGE : mi_bin(mi_page_block_size(page))));
+  const size_t bin = (mi_page_is_in_full(page) ? MI_BIN_FULL : (mi_page_is_singleton(page) ? MI_BIN_SINGLETON : mi_bin(mi_page_block_size(page))));
   mi_assert_internal(bin <= MI_BIN_FULL);
   return bin;
 }
 
+mi_page_ref_t _mi_page_ref(mi_page_t* page) {
+  mi_page_ref_t ref = { page, NULL, 0, 0, 0 };
+  if (page != NULL && !mi_page_is_abandoned(page)) {
+    ref.theap = mi_page_theap(page);
+    ref.remove_count = ref.theap->page_remove_count;
+    ref.bin = mi_page_bin(page);
+    ref.bin_alt = (ref.bin == MI_BIN_FULL ? _mi_page_stats_bin(page) : MI_BIN_FULL);
+  }
+  return ref;
+}
+
+// Usually no page was removed from the theap meanwhile; otherwise we check if the page is still in its queues.
+bool _mi_page_ref_is_live(mi_page_ref_t* ref) {
+  mi_theap_t* const theap = ref->theap;
+  if (theap == NULL || theap->page_remove_count == ref->remove_count) return true;
+  if (!mi_page_queue_contains(&theap->pages[ref->bin], ref->page) &&
+      !mi_page_queue_contains(&theap->pages[ref->bin_alt], ref->page)) return false;
+  ref->remove_count = theap->page_remove_count;
+  return true;
+}
+
 // returns the page bin without using MI_BIN_FULL for statistics
 size_t _mi_page_stats_bin(const mi_page_t* page) {
-  const size_t bin = (mi_page_is_huge(page) ? MI_BIN_HUGE : mi_bin(mi_page_block_size(page)));
-  mi_assert_internal(bin <= MI_BIN_HUGE);
+  const size_t bin = (mi_page_is_singleton(page) ? MI_BIN_SINGLETON : mi_bin(mi_page_block_size(page)));
+  mi_assert_internal(bin <= MI_BIN_SINGLETON);
   return bin;
 }
 
@@ -174,7 +192,7 @@ mi_page_queue_t* mi_theap_page_queue_of(mi_theap_t* theap, const mi_page_t* page
   const size_t bin = mi_page_bin(page);
   mi_page_queue_t* pq = &theap->pages[bin];
   mi_assert_internal((mi_page_block_size(page) == pq->block_size) ||
-                       (mi_page_is_huge(page) && mi_page_queue_is_huge(pq)) ||
+                       (mi_page_is_singleton(page) && mi_page_queue_is_singleton(pq)) ||
                          (mi_page_is_in_full(page) && mi_page_queue_is_full(pq)));
   return pq;
 }
@@ -232,7 +250,7 @@ void mi_page_queue_remove(mi_page_queue_t* queue, mi_page_t* page) {
   mi_assert_expensive(mi_page_queue_contains(queue, page));
   mi_assert_internal(queue->count >= 1);
   mi_assert_internal(mi_page_block_size(page) == queue->block_size ||
-                      (mi_page_is_huge(page) && mi_page_queue_is_huge(queue)) ||
+                      (mi_page_is_singleton(page) && mi_page_queue_is_singleton(queue)) ||
                         (mi_page_is_in_full(page) && mi_page_queue_is_full(queue)));
   mi_theap_t* theap = mi_page_theap(page);
   mi_list_unlink_check(page, prev, next, queue->first, queue->last);
@@ -246,6 +264,7 @@ void mi_page_queue_remove(mi_page_queue_t* queue, mi_page_t* page) {
     mi_theap_queue_first_update(theap,queue);
   }
   theap->page_count--;
+  theap->page_remove_count++;
   if (page->memid.memkind != MI_MEM_ARENA) {
     mi_assert_internal(theap->page_count_os > 0);
     theap->page_count_os--;
@@ -260,11 +279,8 @@ void mi_page_queue_remove(mi_page_queue_t* queue, mi_page_t* page) {
 void mi_page_queue_push(mi_theap_t* theap, mi_page_queue_t* queue, mi_page_t* page) {
   mi_assert_internal(mi_page_theap(page) == theap);
   mi_assert_internal(!mi_page_queue_contains(queue, page));
-  #if MI_HUGE_PAGE_ABANDON
-  mi_assert_internal(_mi_page_segment(page)->page_kind != MI_PAGE_HUGE);
-  #endif
   mi_assert_internal(mi_page_block_size(page) == queue->block_size ||
-                      (mi_page_is_huge(page) && mi_page_queue_is_huge(queue)) ||
+                      (mi_page_is_singleton(page) && mi_page_queue_is_singleton(queue)) ||
                         (mi_page_is_in_full(page) && mi_page_queue_is_full(queue)));
 
   mi_page_set_in_full(page, mi_page_queue_is_full(queue));
@@ -292,7 +308,7 @@ void mi_page_queue_push_at_end(mi_theap_t* theap, mi_page_queue_t* queue, mi_pag
   mi_assert_internal(!mi_page_queue_contains(queue, page));
 
   mi_assert_internal(mi_page_block_size(page) == queue->block_size ||
-                      (mi_page_is_huge(page) && mi_page_queue_is_huge(queue)) ||
+                      (mi_page_is_singleton(page) && mi_page_queue_is_singleton(queue)) ||
                        (mi_page_is_in_full(page) && mi_page_queue_is_full(queue)));
 
   mi_page_set_in_full(page, mi_page_queue_is_full(queue));
@@ -329,8 +345,8 @@ static void mi_page_queue_enqueue_from_ex(mi_page_queue_t* to, mi_page_queue_t* 
   mi_assert_internal((bsize == to->block_size && bsize == from->block_size) ||
                      (bsize == to->block_size && mi_page_queue_is_full(from)) ||
                      (bsize == from->block_size && mi_page_queue_is_full(to)) ||
-                     (mi_page_is_huge(page) && mi_page_queue_is_huge(to)) ||
-                     (mi_page_is_huge(page) && mi_page_queue_is_full(to)));
+                     (mi_page_is_singleton(page) && mi_page_queue_is_singleton(to)) ||
+                     (mi_page_is_singleton(page) && mi_page_queue_is_full(to)));
 
   mi_theap_t* theap = mi_page_theap(page);
 
@@ -411,9 +427,9 @@ void mi_page_queue_move_to_back(mi_theap_t* theap, mi_page_queue_t* queue, mi_pa
   mi_assert_internal(queue->last == page);
 }
 
-// Rotate the full or huge queue such that `page` becomes the first page (and the pages before it move to the back)
+// Rotate the full or singleton queue such that `page` becomes the first page (and the pages before it move to the back)
 void mi_page_queue_rotate_to(mi_page_queue_t* queue, mi_page_t* page) {
-  mi_assert_internal(mi_page_queue_is_special(queue));
+  mi_assert_internal(mi_page_queue_is_singleton_or_full(queue));
   mi_assert_expensive(mi_page_queue_contains(queue, page));
   if (queue->first == page) return;
   queue->last->next = queue->first;
