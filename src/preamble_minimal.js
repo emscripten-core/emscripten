@@ -17,6 +17,9 @@ var ABORT = 0;
 
 /** @param {string|number=} what */
 function abort(what) {
+#if '$onAborts' in addedLibraryItems
+  onAborts?.forEach((cb) => cb(what));
+#endif
 #if ASYNCIFY == 1
   ABORT = 1;
 #endif

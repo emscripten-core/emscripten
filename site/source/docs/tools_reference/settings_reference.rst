@@ -1910,7 +1910,9 @@ imported::
 Since the module initializes without any caller involvement, there is no
 opportunity for module-level configuration: ``moduleArg`` cannot be passed
 and the entire ``INCOMING_MODULE_JS_API`` is disabled (passing a non-empty
-``INCOMING_MODULE_JS_API`` is an error).
+``INCOMING_MODULE_JS_API`` is an error). A JS library can still observe
+aborts by registering a callback with the ``addOnAbort`` library function in
+place of ``Module.onAbort``.
 
 Because no default ``init`` export is emitted, this also frees up the
 ``default`` export name for the program's own use.
