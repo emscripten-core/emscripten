@@ -39,7 +39,7 @@ int _wasmfs_node_readlink(const char *path, const char *buf, int bufsize);
 // Open the file and return the underlying file descriptor.
 [[nodiscard]] int _wasmfs_node_open(const char* path, const char* mode);
 
-// Close the underlying file descriptor.
+// Close the underlying file descriptor and return 0 or an error code.
 [[nodiscard]] int _wasmfs_node_close(int fd);
 
 // Read up to `size` bytes into `buf` from position `pos` in the file, writing
