@@ -215,19 +215,12 @@ def to_asm_string(string):
     return c >= 0x20 and c <= 0x7E
 
   def escape(c):
+    if c in {ord('"'), ord('\\')}:
+      return '\\' + chr(c)
     if is_print(c):
       return chr(c)
-    escape_chars = {
-      '\b': '\\b',
-      '\f': '\\f',
-      '\n': '\\n',
-      '\r': '\\r',
-      '\t': '\\t',
-    }
-    if c in escape_chars:
-      return escape_chars[c]
-    # Encode all other chars as three octal digits(!)
-    return f'\\{oct(c >> 6)}{oct(c >> 3)}{oct(c >> 0)}'
+    # Encode all other bytes as three octal digits
+    return f'\\{c:03o}'
 
   return ''.join(escape(c) for c in string.encode('utf-8'))
 
@@ -235,7 +228,8 @@ def to_asm_string(string):
 def to_c_symbol(filename, used):
   """Convert a filename (python string) to a legal C symbols, avoiding collisions."""
   def escape(c):
-     if c.isalnum():
+     # Assembler symbol names must be ASCII, so map all other characters to '_'
+     if c.isascii() and c.isalnum():
        return c
      else:
        return '_'
@@ -276,7 +270,7 @@ def generate_object_file(data_files):
       # The name of file
       {f.c_symbol_name}_name:
       .asciz "{dstpath}"
-      .size {f.c_symbol_name}_name, {len(dstpath) + 1}
+      .size {f.c_symbol_name}_name, {len(f.dstpath.encode('utf-8')) + 1}
 
       # The size of the file followed by the content itself
       {f.c_symbol_name}:
