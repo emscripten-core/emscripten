@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -425,11 +426,13 @@ struct BindingType<std::basic_string<T>> {
         size_t length;
         T data[1]; // trailing data
     }* WireType;
-    static WireType toWireType(const String& v, rvp::default_tag) {
-        WireType wt = (WireType)malloc(sizeof(size_t) + v.length() * sizeof(T));
-        wt->length = v.length();
+    static WireType toWireType(std::basic_string_view<T> v, rvp::default_tag) {
+      WireType wt = (WireType)malloc(sizeof(size_t) + v.length() * sizeof(T));
+      wt->length = v.length();
+      if (!v.empty()) {
         memcpy(wt->data, v.data(), v.length() * sizeof(T));
-        return wt;
+      }
+      return wt;
     }
     static String fromWireType(WireType v) {
         String rv(v->data, v->length);
@@ -438,6 +441,13 @@ struct BindingType<std::basic_string<T>> {
         free(v);
         return rv;
     }
+};
+
+template<> struct TypeID<std::string_view> : TypeID<std::string> {};
+
+template<> struct BindingType<std::string_view> : BindingType<std::string> {
+  // A view into the temporary wire buffer would dangle on return.
+  static std::string_view fromWireType(WireType) = delete;
 };
 
 template<typename T>
