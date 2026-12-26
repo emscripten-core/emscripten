@@ -11,6 +11,7 @@
 // across all of our filesystems (MEMFS, WASMFS, NODEFS, NODERAWFS).
 
 #include <assert.h>
+#include <emscripten.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -73,6 +74,23 @@ int main(void) {
   assert(write(fd, msg, len) == (ssize_t)len);
   assert(errno == 0);
   assert(close(fd) == 0);
+
+#ifdef NODERAWFS
+  // An error from closing the file on the host must be reported.
+  fd = open("testfile", O_RDONLY);
+  assert(fd >= 0);
+  EM_ASM({
+    var closeSync = fs.closeSync;
+    fs.closeSync = (fd) => {
+      fs.closeSync = closeSync;
+      closeSync(fd);
+      throw Object.assign(new Error('close failed'), {code: 'EIO'});
+    };
+  });
+  errno = 0;
+  assert(close(fd) == -1);
+  assert(errno == EIO);
+#endif
 
   printf("done\n");
   return 0;
