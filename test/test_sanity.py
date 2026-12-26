@@ -520,7 +520,13 @@ fi
 
   # Test that sysroot headers can be installed from a read-only
   # emscripten tree.
-  def test_readonly_sysroot_install(self):
+  @parameterized({
+    '': ('0',),
+    'symlink': ('1',),
+  })
+  def test_readonly_sysroot_install(self, symlink):
+    if symlink == '1' and utils.WINDOWS:
+      self.skipTest('symlink sysroot is not supported on Windows')
     restore_and_set_up()
 
     def make_readonly(filename):
@@ -530,10 +536,54 @@ fi
     try:
       for_all_files(path_from_root('system/include'), make_readonly)
 
-      with env_modify({'EM_CACHE': self.in_dir('test_cache')}):
+      with env_modify({'EM_CACHE': self.in_dir('test_cache'), 'EMCC_SYMLINK_SYSROOT': symlink}):
         self.run_process([EMCC, test_file('hello_world.c'), '-c'])
     finally:
       for_all_files(path_from_root('system/include'), utils.make_writable)
+
+  @no_windows('symlink sysroot is not supported on Windows')
+  def test_symlink_sysroot(self):
+    restore_and_set_up()
+    src = path_from_root('system/include/emscripten/_test_symlink_sysroot.h')
+    self.addCleanup(delete_file, src)
+    include_dir = self.in_dir('test_cache/sysroot/include/emscripten')
+    dst = os.path.join(include_dir, '_test_symlink_sysroot.h')
+    create_file('main.c', '''
+      #include <emscripten/_test_symlink_sysroot.h>
+      #include <emscripten/version.h>
+      _Static_assert(VAL == EXPECTED, "stale header");
+    ''')
+
+    with env_modify({'EM_CACHE': self.in_dir('test_cache'), 'EMCC_SYMLINK_SYSROOT': '1'}):
+      # Sysroot files are symlinked, except for the generated version.h.
+      self.run_process([EMCC, test_file('hello_world.c'), '-c'])
+      self.assertTrue(os.path.islink(os.path.join(include_dir, 'emscripten.h')))
+      self.assertFalse(os.path.islink(os.path.join(include_dir, 'version.h')))
+
+      # New headers are picked up automatically.
+      create_file(src, '#define VAL 1', absolute=True)
+      self.run_process([EMCC, 'main.c', '-c', '-DEXPECTED=1'])
+      self.assertTrue(os.path.islink(dst))
+
+      # Edits take effect without re-installing the sysroot.
+      create_file(src, '#define VAL 2', absolute=True)
+      err = self.run_process([EMCC, 'main.c', '-c', '-DEXPECTED=2'], stderr=PIPE).stderr
+      self.assertNotContained('generating system headers', err)
+
+      # Links to removed headers are cleaned up.
+      delete_file(src)
+      self.assert_fail([EMCC, 'main.c', '-c', '-DEXPECTED=2'], "'emscripten/_test_symlink_sysroot.h' file not found")
+      self.assertFalse(os.path.lexists(dst))
+
+    # Ports that overwrite a sysroot file must not write through the link.
+    create_file('target.h', 'orig')
+    create_file('new.h', 'new')
+    os.symlink('target.h', 'link1.h')
+    os.symlink('target.h', 'link2.h')
+    ports.Ports.write_file('link1.h', 'new')
+    ports.maybe_copy('new.h', 'link2.h')
+    self.assertFalse(os.path.islink('link1.h') or os.path.islink('link2.h'))
+    self.assertEqual(utils.read_file('target.h'), 'orig')
 
   @parameterized({
     '': (False, False),

@@ -183,6 +183,8 @@ def maybe_copy(src, dest):
   """
   if os.path.exists(dest) and utils.read_binary(src) == utils.read_binary(dest):
     return
+  # Don't write through sysroot symlinks into the emscripten tree.
+  utils.delete_file(dest)
   shutil.copyfile(src, dest)
 
 
@@ -448,6 +450,7 @@ class Ports:
   def write_file(filename, contents):
     if os.path.exists(filename) and utils.read_file(filename) == contents:
       return
+    utils.delete_file(filename)
     utils.write_file(filename, contents)
 
   @staticmethod
