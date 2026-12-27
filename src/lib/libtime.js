@@ -381,6 +381,8 @@ addToLibrary({
         // AM/PM clock
         var hour = Number(value);
         if ((value=getMatch('p'))) {
+          // 12 AM is midnight and 12 PM is noon
+          hour %= 12;
           hour += value.toUpperCase()[0] === 'P' ? 12 : 0;
         }
         date.hour = hour;
