@@ -1207,6 +1207,10 @@ window.close = () => {
     self.btest_exit('test_webgl_context_attributes_glfw.c', cflags=['--js-library', 'check_webgl_attributes_support.js', '-lGL', '-lglfw', '-lGLEW'])
 
   @requires_graphics_hardware
+  def test_webgl_create_program_null(self):
+    self.btest_exit('webgl_create_program_null.c', cflags=['-lGL'])
+
+  @requires_graphics_hardware
   def test_webgl_no_double_error(self):
     self.btest_exit('webgl_error.c')
 
