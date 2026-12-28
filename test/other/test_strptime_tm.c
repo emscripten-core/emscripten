@@ -84,6 +84,13 @@ int main() {
   STRPTIME(".?12:34:56 01/02/03",".?%T %D",&tm);
   printf("%d,%d,%d,%d,%d,%d\n",tm.tm_year+1900,tm.tm_mon+1,tm.tm_mday,tm.tm_hour,tm.tm_min,tm.tm_sec);
 
+  // check that 12 AM is midnight and 12 PM is noon
+  STRPTIME("12:34:56 AM","%I:%M:%S %p",&tm);
+  printf("%d,%d,%d\n",tm.tm_hour,tm.tm_min,tm.tm_sec);
+
+  STRPTIME("12:34:56 PM","%I:%M:%S %p",&tm);
+  printf("%d,%d,%d\n",tm.tm_hour,tm.tm_min,tm.tm_sec);
+
 
 #ifdef HAVE_TIMEZONE
   // check timezone offsets
