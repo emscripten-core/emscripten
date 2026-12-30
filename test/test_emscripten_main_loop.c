@@ -4,12 +4,27 @@
 // found in the LICENSE file.
 
 #include <stdlib.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <assert.h>
 #include <emscripten.h>
 
 double prevTime = -1.0;
 int frame = 0;
+
+// Counts the animation frames that the browser produces, independent of the main
+// loop. Browsers do not pace requestAnimationFrame() evenly, e.g. Firefox may run
+// two animation frames back to back, so while the main loop is driven by
+// requestAnimationFrame(), measure it in animation frames rather than in time.
+int browserFrame = 0;
+int prevBrowserFrame = 0;
+
+void count_browser_frame(void* arg) {
+  browserFrame++;
+  // Stop after the last frame that is measured in animation frames, since a
+  // pending callback would keep the runtime alive after exit().
+  if (frame < 90) emscripten_async_call(count_browser_frame, 0, -1);
+}
 
 void final(void* arg) {
   assert(frame == 110);
@@ -21,24 +36,28 @@ void looper() {
   frame++;
   double curTime = emscripten_get_now();
   double timeSincePrevious = (prevTime >= 0) ? (curTime - prevTime) : (1000.0/60.0);
-  printf("frame: %d. dt: %g\n", frame, timeSincePrevious);
-  if (timeSincePrevious <= 1.0) {
+  int browserFramesSincePrevious = browserFrame - prevBrowserFrame;
+  prevBrowserFrame = browserFrame;
+  printf("frame: %d. dt: %g, browser frames: %d\n", frame, timeSincePrevious, browserFramesSincePrevious);
+  // Frames 11-90 are driven by requestAnimationFrame(), the others by setTimeout().
+  bool usesRaf = frame > 10 && frame <= 90;
+  if (usesRaf ? browserFramesSincePrevious < 1 : timeSincePrevious <= 1.0) {
     static int timesTooSoon = 0;
     timesTooSoon++;
     if (timesTooSoon >= 10) {
       printf("Abort: main loop tick was called too quickly after the previous frame, too many times!\n");
       emscripten_cancel_main_loop();
-      exit(1);
+      emscripten_force_exit(1);
     }
   }
   prevTime = curTime;
-  if ((frame == 25 || frame == 45 || frame == 65) && timeSincePrevious < 30) {
+  if ((frame == 25 || frame == 45 || frame == 65) && browserFramesSincePrevious < 4) {
     static int timesTooSoon = 0;
     timesTooSoon++;
     if (timesTooSoon >= 2) {
-      printf("Abort: With swap interval of 4, we should be running at most 15fps! (or 30fps on 120Hz displays) but seems like swap control is not working and we are running at 60fps!\n");
+      printf("Abort: With swap interval of 4, the main loop should run at most once every four animation frames, but seems like swap control is not working!\n");
       emscripten_cancel_main_loop();
-      exit(2);
+      emscripten_force_exit(2);
     }
   }
   if (frame > 0 && frame < 90 && frame % 10 == 0) {
@@ -70,6 +89,7 @@ void looper() {
 }
 
 int main() {
+  emscripten_async_call(count_browser_frame, 0, -1);
   emscripten_set_main_loop(looper, 60, 1);
   return 99;
 }
