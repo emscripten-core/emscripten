@@ -16,18 +16,19 @@ By default, support for pthreads is not enabled. To enable code generation for p
 - Pass the compiler flag ``-pthread`` when compiling any .c/.cpp files, AND when linking to generate the final output .js file.
 - Optionally, pass the linker flag ``-sPTHREAD_POOL_SIZE=<expression>`` to specify a predefined pool of web workers to populate at page ``preRun`` time before application ``main()`` is called. This is important because if the workers do not already exist then we may need to wait for the next browser event iteration for certain things, see below. ``<expression>`` can be any valid JavaScript expression, including integers like ``8`` for a fixed number of threads or, say, ``navigator.hardwareConcurrency`` to create as many threads as there are CPU cores.
 
-Emscripten uses a pool even if you omit ``-sPTHREAD_POOL_SIZE``. This setting
-controls how many workers Emscripten creates in advance. When Emscripten
-cleans up a finished pthread, it returns its web worker to the pool for
-reuse. You may therefore still see the idle worker in your browser's
-debugger after the pthread has exited.
-
 There should be no other changes required. In C/C++ code, the preprocessor check ``#ifdef __EMSCRIPTEN_PTHREADS__`` can be used to detect whether Emscripten is currently targeting pthreads.
 
 .. note:: It is not possible to build one binary that would be able to leverage
     multithreading when available and fall back to single threaded when not. The
     best you can do is two separate builds, one with and one
     without threads, and pick between them at runtime.
+
+Pooling
+========
+
+Emscripten pools pthread workers for reuse whether or not you set an initial
+pool size with ``-sPTHREAD_POOL_SIZE``. This is why you may see idle workers in
+your browser's debugger after the pthreads have exited.
 
 Additional flags
 ================
