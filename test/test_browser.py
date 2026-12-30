@@ -19,6 +19,7 @@ from http.server import (
   ThreadingHTTPServer,
 )
 from pathlib import Path
+from unittest import mock
 from urllib.request import urlopen
 
 import common
@@ -1276,6 +1277,26 @@ window.close = () => {
 
   def test_write_file_in_environment_web(self):
     self.btest_exit('write_file.c', cflags=['-sENVIRONMENT=web', '-Os', '--closure=1'])
+
+  # Verify that the test harness does not restart the browser in the middle of a
+  # test, since that would delete the data that the earlier pages have stored.
+  def test_browser_storage_persists_during_test(self):
+    self.add_browser_reporting()
+    create_file('store.html', '''
+      <script src="browser_reporting.js"></script>
+      <script>
+        localStorage.setItem('harness_test', 'stored');
+        reportResultToServer('ok');
+      </script>''')
+    create_file('load.html', '''
+      <script src="browser_reporting.js"></script>
+      <script>
+        reportResultToServer(localStorage.getItem('harness_test'));
+        localStorage.removeItem('harness_test');
+      </script>''')
+    self.run_browser('store.html', '/report_result?ok')
+    with mock.patch('browser_common.restart_browser_every_n_tests', return_value=1):
+      self.run_browser('load.html', '/report_result?stored')
 
   def test_fflush(self):
     self.btest('test_fflush.cpp', '0', cflags=['-sEXIT_RUNTIME', '--shell-file', test_file('test_fflush.html')], reporting=Reporting.NONE)
