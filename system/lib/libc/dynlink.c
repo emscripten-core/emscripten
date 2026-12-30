@@ -46,25 +46,13 @@ struct async_data {
   struct async_data* next;
   em_dlopen_callback onsuccess;
   em_arg_callback_func onerror;
-  // Releases user_data when the request is dropped without a callback.
-  em_arg_callback_func ondrop;
   void* user_data;
   int flags;
-  bool main_module;
   char filename[];
 };
 
-// Queue requests on the thread that must run their callbacks.
-static thread_local struct async_data* async_head;
-static thread_local struct async_data* async_tail;
-
-#ifdef _REENTRANT
-static thread_local int start_timer;
-static thread_local bool loading;
-// Workers start no load while a callback on the main runtime thread can run.
-static _Atomic bool main_in_callback;
-static int release_timer;
-#endif
+// This thread's emscripten_dlopen calls. The first one is loading.
+static thread_local struct async_data* async_queue;
 
 void __dl_vseterr(const char*, va_list);
 
@@ -211,7 +199,6 @@ static struct dso* load_library_start(const char* name, int flags) {
             p->file_data_size = size;
           } else {
             free(p->file_data);
-            p->file_data = NULL;
           }
         }
       }
@@ -443,80 +430,19 @@ int _emscripten_proxy_dlsync(pthread_t target_thread) {
 
 static void start_dlopen(void* arg);
 
-static void schedule_start(struct async_data* data) {
-#ifdef _REENTRANT
-  start_timer = emscripten_set_timeout(start_dlopen, 0, data);
-#else
-  emscripten_set_timeout(start_dlopen, 0, data);
-#endif
-}
-
-#ifdef _REENTRANT
-// Runs after the callback and its promise handlers, even if it unwound.
-static void release_callback(void* arg) {
-  release_timer = 0;
-  main_in_callback = false;
-}
-
-// Drops this thread's unstarted requests, so no callback outlives it.
-static void drop_thread_requests(void) {
-  if (start_timer) {
-    emscripten_clear_timeout(start_timer);
-    start_timer = 0;
-  }
-  struct async_data* p = async_head;
-  async_head = async_tail = NULL;
-  if (p && loading) {
-    // JavaScript still owns the request whose load is in flight.
-    async_head = async_tail = p;
-    p = p->next;
-    async_head->next = NULL;
-  }
-  while (p) {
-    struct async_data* next = p->next;
-    if (p->ondrop) {
-      p->ondrop(p->user_data);
-    }
-    free(p);
-    p = next;
-  }
-}
-
-// Set on first use, so the drop code links only into programs that queue.
-hidden void (*_Atomic __dlopen_drop_requests)(void);
-
-void _emscripten_dlopen_thread_exit(void) {
-  if (__dlopen_drop_requests) {
-    __dlopen_drop_requests();
-  }
-}
-#endif
-
 static void finish_dlopen(struct async_data* data, struct dso* dso) {
-#ifdef _REENTRANT
-  loading = false;
-  if (emscripten_is_main_runtime_thread()) {
-    // A worker's load would deadlock dlsym here, since it needs this thread.
-    main_in_callback = true;
-    if (!release_timer) {
-      release_timer = emscripten_set_timeout(release_callback, 0, NULL);
-    }
-  }
-#endif
   do_write_unlock();
-  struct async_data request = *data;
-  free(data);
-  async_head = request.next;
-  if (async_head) {
-    schedule_start(async_head);
-  } else {
-    async_tail = NULL;
+  async_queue = data->next;
+  if (async_queue) {
+    // Runs after the callback, which can still need the lock for dlsym.
+    emscripten_set_timeout(start_dlopen, 0, async_queue);
   }
   if (dso) {
-    request.onsuccess(request.user_data, dso);
+    data->onsuccess(data->user_data, dso);
   } else {
-    request.onerror(request.user_data);
+    data->onerror(data->user_data);
   }
+  free(data);
 }
 
 static void dlopen_onsuccess(struct dso* dso, void* user_data) {
@@ -530,7 +456,6 @@ static void dlopen_onsuccess(struct dso* dso, void* user_data) {
 
 static void dlopen_onerror(struct dso* dso, void* user_data) {
   dbg("dlopen_js_onerror: dso=%p", dso);
-  free(dso->file_data);
   free(dso);
   finish_dlopen(user_data, NULL);
 }
@@ -655,18 +580,7 @@ void* dlopen(const char* file, int flags) {
 
 static void start_dlopen(void* arg) {
   struct async_data* data = arg;
-#ifdef _REENTRANT
-  start_timer = 0;
-  // Another thread may need this event loop to finish synchronizing its load.
-  if (pthread_mutex_trylock(&write_lock)) {
-    schedule_start(data);
-    return;
-  }
-#endif
-  if (data->main_module) {
-    finish_dlopen(data, head->dso);
-    return;
-  }
+  do_write_lock();
   char buf[2*NAME_MAX+2];
   const char* filename = find_dylib(buf, data->filename, sizeof buf);
   struct dso* p = find_existing(filename);
@@ -674,13 +588,6 @@ static void start_dlopen(void* arg) {
     finish_dlopen(data, p);
     return;
   }
-#ifdef _REENTRANT
-  if (main_in_callback && !emscripten_is_main_runtime_thread()) {
-    do_write_unlock();
-    schedule_start(data);
-    return;
-  }
-#endif
   p = load_library_start(filename, data->flags);
   if (!p) {
     finish_dlopen(data, NULL);
@@ -688,49 +595,8 @@ static void start_dlopen(void* arg) {
   }
 
   dbg("calling emscripten_dlopen_js %p", p);
-#ifdef _REENTRANT
-  loading = true;
-#endif
+  // Unlock happens in dlopen_onsuccess/dlopen_onerror
   _emscripten_dlopen_js(p, dlopen_onsuccess, dlopen_onerror, data);
-}
-
-static void queue_dlopen(const char* filename,
-                         int flags,
-                         void* user_data,
-                         em_dlopen_callback onsuccess,
-                         em_arg_callback_func onerror,
-                         em_arg_callback_func ondrop) {
-  dbg("emscripten_dlopen: %s", filename);
-  size_t len = filename ? strlen(filename) + 1 : 0;
-  struct async_data* data = malloc(sizeof(*data) + len);
-  if (!data) {
-    error("Out of memory in emscripten_dlopen");
-    onerror(user_data);
-    return;
-  }
-  *data = (struct async_data){
-    .onsuccess = onsuccess,
-    .onerror = onerror,
-    .ondrop = ondrop,
-    .user_data = user_data,
-    .flags = flags,
-    .main_module = !filename,
-  };
-  if (filename) {
-    memcpy(data->filename, filename, len);
-  }
-
-#ifdef _REENTRANT
-  __dlopen_drop_requests = drop_thread_requests;
-#endif
-  if (async_tail) {
-    async_tail->next = data;
-  } else {
-    async_head = data;
-    // Even the first request can come from a callback that still needs dlsym.
-    schedule_start(data);
-  }
-  async_tail = data;
 }
 
 void emscripten_dlopen(const char* filename,
@@ -738,7 +604,29 @@ void emscripten_dlopen(const char* filename,
                        void* user_data,
                        em_dlopen_callback onsuccess,
                        em_arg_callback_func onerror) {
-  queue_dlopen(filename, flags, user_data, onsuccess, onerror, NULL);
+  dbg("emscripten_dlopen: %s", filename);
+  if (!filename) {
+    onsuccess(user_data, head->dso);
+    return;
+  }
+
+  struct async_data* d =
+    malloc(sizeof(struct async_data) + strlen(filename) + 1);
+  d->next = NULL;
+  d->user_data = user_data;
+  d->onsuccess = onsuccess;
+  d->onerror = onerror;
+  d->flags = flags;
+  strcpy(d->filename, filename);
+
+  struct async_data** tail = &async_queue;
+  while (*tail) {
+    tail = &(*tail)->next;
+  }
+  *tail = d;
+  if (async_queue == d) {
+    start_dlopen(d);
+  }
 }
 
 static void promise_onsuccess(void* user_data, void* handle) {
@@ -755,21 +643,20 @@ static void promise_onerror(void* user_data) {
   emscripten_promise_destroy(p);
 }
 
-static void promise_ondrop(void* user_data) {
-  emscripten_promise_destroy((em_promise_t)user_data);
-}
-
 // emscripten_dlopen_promise is currently implemented on top of the callback
 // based API (emscripten_dlopen).
 // TODO(sbc): Consider inverting this and perhaps deprecating/removing
 // the old API.
 em_promise_t emscripten_dlopen_promise(const char* filename, int flags) {
-  // Bind the caller's promise before a synchronous allocation error can free p.
+  // Create a promise that is resolved (and destroyed) once the operation
+  // succeeds.
   em_promise_t p = emscripten_promise_create();
+  emscripten_dlopen(filename, flags, p, promise_onsuccess, promise_onerror);
+
+  // Create a second promise bound the first one to return the caller.  It's
+  // then up to the caller to destroy this promise.
   em_promise_t ret = emscripten_promise_create();
   emscripten_promise_resolve(ret, EM_PROMISE_MATCH, p);
-  queue_dlopen(
-    filename, flags, p, promise_onsuccess, promise_onerror, promise_ondrop);
   return ret;
 }
 

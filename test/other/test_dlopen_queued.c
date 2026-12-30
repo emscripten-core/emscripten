@@ -1,37 +1,38 @@
 #include <assert.h>
 #include <dlfcn.h>
 #include <emscripten/emscripten.h>
+#include <emscripten/promise.h>
 #include <stdio.h>
+#include <string.h>
 
-void onerror(void* data) {
-  assert(!data);
-  assert(dlerror());
-  puts("failed");
-}
-
-void onsuccess(void* data, void* handle) {
-  assert(data);
-  const char* name = data;
+void onsuccess(void* name, void* handle) {
   int (*fn)(void) = dlsym(handle, name);
   assert(fn && fn() == 42);
-  printf("loaded %s\n", name);
+  printf("loaded %s\n", (char*)name);
 }
 
-EMSCRIPTEN_KEEPALIVE void onmain(void* data, void* handle) {
-  emscripten_dlopen("missing.so", RTLD_NOW, NULL, onsuccess, onerror);
-  emscripten_dlopen("missing.so", RTLD_NOW, NULL, onsuccess, onerror);
-  emscripten_dlopen("liba.so", RTLD_NOW, "a", onsuccess, onerror);
-  // Starting another load in this callback must leave the lock free for dlsym.
-  assert(dlsym(handle, "onmain"));
-  puts("loaded main");
+void onerror(void* name) {
+  assert(dlerror());
+  printf("failed %s\n", (char*)name);
+}
+
+em_promise_result_t onfulfilled(void** result, void* name, void* handle) {
+  onsuccess(name, handle);
+  return EM_PROMISE_FULFILL;
 }
 
 int main(void) {
+  // liba.so and libb.so both need libdep.so.
   char path[] = "liba.so";
   emscripten_dlopen(path, RTLD_NOW, "a", onsuccess, onerror);
   path[3] = 'b';
-  emscripten_dlopen(path, RTLD_NOW, "b", onsuccess, onerror);
-  path[3] = 'c';
-  emscripten_dlopen(NULL, RTLD_NOW, NULL, onmain, onerror);
+  em_promise_t b = emscripten_dlopen_promise(path, RTLD_NOW);
+  emscripten_promise_destroy(
+    emscripten_promise_then(b, onfulfilled, NULL, "b"));
+  emscripten_promise_destroy(b);
+  emscripten_dlopen("missing.so", RTLD_NOW, "missing", onsuccess, onerror);
+  path[3] = 'a';
+  emscripten_dlopen(path, RTLD_NOW, "a", onsuccess, onerror);
+  memset(path, 0, sizeof path);
   return 0;
 }

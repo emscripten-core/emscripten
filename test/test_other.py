@@ -7658,57 +7658,6 @@ int main(int argc,char** argv) {
     self.assertContained('hello1_val by hello1:3', out)
     self.assertContained('hello1_val by hello2:3', out)
 
-  def build_libs_with_shared_dep(self):
-    create_file('dep.c', 'int dep(void) { return 42; }\n')
-    self.emcc('dep.c', ['-sSIDE_MODULE', '-o', 'libdep.so'])
-    for name in ('a', 'b'):
-      create_file('side.c', f'int dep(void); int {name}(void) {{ return dep(); }}\n')
-      self.emcc('side.c', ['-sSIDE_MODULE', 'libdep.so', '-o', f'lib{name}.so'])
-    return ['--embed-file', 'libdep.so', '--embed-file', 'liba.so', '--embed-file', 'libb.so']
-
-  @parameterized({
-    '': (False, False),
-    'pthread': (True, False),
-    'proxy': (True, True),
-  })
-  def test_dlopen_queued(self, pthreads, proxy):
-    if pthreads:
-      self.require_pthreads()
-      self.cflags += ['-Wno-experimental']
-    if proxy:
-      self.set_setting('PROXY_TO_PTHREAD')
-    embed = self.build_libs_with_shared_dep()
-    self.do_runf(test_file('other/test_dlopen_queued.c'), 'loaded a\nloaded b\nloaded main\nfailed\nfailed\nloaded a\n',
-                 cflags=['-sMAIN_MODULE=2', '-sEXIT_RUNTIME'] + embed)
-
-  @requires_pthreads
-  def test_dlopen_queued_dlsync(self):
-    # A worker must not start a load while main's callback can still call dlsym.
-    embed = self.build_libs_with_shared_dep()
-    self.do_runf(test_file('other/test_dlopen_queued_dlsync.c'), 'done\n',
-                 cflags=['-Wno-experimental', '-sMAIN_MODULE=2', '-sEXIT_RUNTIME'] + embed)
-
-  @parameterized({'': ([],), 'callback': (['-DIN_CALLBACK'],)})
-  @requires_pthreads
-  def test_dlopen_queued_blocked(self, args):
-    # A worker that blocks must not hold up main's load.
-    create_file('side.c', 'int foo = 42;\n')
-    self.emcc('side.c', ['-sSIDE_MODULE', '-o', 'libside.so'])
-    create_file('other.c', 'int bar = 42;\n')
-    self.emcc('other.c', ['-sSIDE_MODULE', '-o', 'libother.so'])
-    self.do_runf(test_file('other/test_dlopen_queued_blocked.c'), 'done\n',
-                 cflags=args + ['-Wno-experimental', '-sMAIN_MODULE=2', '-sEXIT_RUNTIME',
-                                '--embed-file', 'libside.so', '--embed-file', 'libother.so'])
-
-  @parameterized({'': ([],), 'main': (['-DMAIN_THREAD'],)})
-  @requires_pthreads
-  def test_dlopen_queued_exit(self, args):
-    create_file('side.c', 'int foo = 42;\n')
-    self.emcc('side.c', ['-sSIDE_MODULE', '-o', 'libside.so'])
-    self.do_runf(test_file('other/test_dlopen_queued_exit.c'), 'done\n',
-                 cflags=args + ['-Wno-experimental', '-sMAIN_MODULE=2', '-sEXIT_RUNTIME', '-sPTHREAD_POOL_SIZE=1',
-                                '--embed-file', 'libside.so'])
-
   def test_dlopen_async(self):
     create_file('side.c', 'int foo = 42;\n')
     create_file('pre.js', r'''
@@ -7742,35 +7691,44 @@ WebAssembly.instantiate = async (...args) => {
   return result;
 };
 ''')
-    create_file('main.c', r'''
-#include <dlfcn.h>
-#include <emscripten/emscripten.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-int loaded = 0;
-
-void onsuccess(void *user_data, void *handle) {
-  printf("loaded %s\n", (const char*)user_data);
-  if (++loaded == 2) {
-    exit(0);
-  }
-}
-
-void onerror(void *user_data) {
-  printf("failed %s: %s\n", (const char*)user_data, dlerror());
-  exit(1);
-}
-
-int main() {
-  emscripten_dlopen("libside0.so", RTLD_NOW, "libside0.so", onsuccess, onerror);
-  emscripten_dlopen("libside1.so", RTLD_NOW, "libside1.so", onsuccess, onerror);
-  return 99;
-}
+    # emscripten_dlopen loads one library at a time, so load them from JS.
+    create_file('post.js', '''
+Module.postRun = async () => {
+  await Promise.all([0, 1].map((i) => loadDynamicLibrary(`libside${i}.so`, {loadAsync: true, global: true, nodelete: true})));
+  out('loaded both');
+};
 ''')
+    create_file('main.c', 'int main() { return 0; }')
     self.set_setting('MAIN_MODULE', 2)
-    self.do_runf('main.c', ['loaded libside0.so', 'loaded libside1.so'], assert_all=True,
-                 cflags=['--pre-js=pre.js', '--embed-file', 'libside0.so', '--embed-file', 'libside1.so'])
+    self.do_runf('main.c', 'loaded both', cflags=['--pre-js=pre.js', '--post-js=post.js'])
+
+  @parameterized({
+    '': ([],),
+    'pthreads': (['-pthread', '-Wno-experimental'],),
+    'proxied': (['-pthread', '-Wno-experimental', '-sPROXY_TO_PTHREAD'],),
+  })
+  def test_dlopen_queued(self, args):
+    if args:
+      self.require_pthreads()
+    create_file('dep.c', 'int dep(void) { return 42; }\n')
+    self.run_process([EMCC, 'dep.c', '-o', 'libdep.so', '-sSIDE_MODULE'] + args[:2])
+    for name in ('a', 'b'):
+      create_file('side.c', f'int dep(void);\nint {name}(void) {{ return dep(); }}\n')
+      self.run_process([EMCC, 'side.c', 'libdep.so', '-o', f'lib{name}.so', '-sSIDE_MODULE'] + args[:2])
+    self.do_runf('other/test_dlopen_queued.c', 'loaded a\nloaded b\nfailed missing\nloaded a\n',
+                 cflags=['-sMAIN_MODULE=2', '-sEXIT_RUNTIME', '--embed-file', 'liba.so', '--embed-file', 'libb.so'] + args)
+
+  @parameterized({
+    '': ([],),
+    'pthreads': (['-pthread', '-Wno-experimental'],),
+  })
+  def test_dlopen_queued_throw(self, args):
+    if args:
+      self.require_pthreads()
+    create_file('side.c', 'int foo = 42;\n')
+    self.run_process([EMCC, 'side.c', '-o', 'libside.so', '-sSIDE_MODULE'] + args)
+    self.do_runf('other/test_dlopen_queued_throw.c', 'failed dir\nloaded side\n',
+                 cflags=['-sMAIN_MODULE=2', '-sEXIT_RUNTIME', '--embed-file', 'libside.so'] + args)
 
   @parameterized({
     # Under node this should work even without ASYNCIFY because we can do

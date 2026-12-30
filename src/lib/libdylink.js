@@ -1281,25 +1281,14 @@ var LibraryDylink = {
       dso.exports = exports;
     }
 
-    async function loadAsync() {
+    if (flags.loadAsync) {
 #if DYLINK_DEBUG
       dbg('loadDynamicLibrary: done (async)');
 #endif
-      try {
-        moduleLoaded(await getExports());
+      return getExports().then((exports) => {
+        moduleLoaded(exports);
         return true;
-      } catch (e) {
-        // A queued load may request the same library or dependency again.
-        delete LDSO.loadedLibsByName[libName];
-        if (handle != undefined) {
-          delete LDSO.loadedLibsByHandle[handle];
-        }
-        throw e;
-      }
-    }
-
-    if (flags.loadAsync) {
-      return loadAsync();
+      });
     }
 
     moduleLoaded(getExports());
@@ -1382,7 +1371,6 @@ var LibraryDylink = {
 
   // Async version of dlopen.
   _emscripten_dlopen_js: (handle, onsuccess, onerror, user_data) => {
-    /** @param {Object=} e */
     function errorCallback(e) {
       var filename = UTF8ToString(handle + {{{ C_STRUCTS.dso.name }}});
       dlSetError(`'Could not load dynamic lib: ${filename}\n${e}`);
@@ -1395,12 +1383,11 @@ var LibraryDylink = {
     }
 
     {{{ runtimeKeepalivePush() }}}
-    var promise = dlopenInternal(handle, { loadAsync: true });
-    if (promise) {
-      promise.then(successCallback, errorCallback);
-    } else {
-      errorCallback();
+    // Async, so that an error thrown while the load starts is caught too.
+    async function load() {
+      await dlopenInternal(handle, { loadAsync: true });
     }
+    load().then(successCallback, errorCallback);
   },
 
   _dlsym_catchup_js: (handle, symbolIndex) => {
