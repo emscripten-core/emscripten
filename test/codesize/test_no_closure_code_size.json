@@ -11,10 +11,10 @@
   "strict.js.gz": 2151,
   "strict.wasm": 1177,
   "strict.wasm.gz": 726,
-  "files.js": 53034,
-  "files.js.gz": 14827,
+  "files.js": 53055,
+  "files.js.gz": 14842,
   "files.wasm": 360,
   "files.wasm.gz": 258,
-  "total": 75115,
-  "total_gz": 24226
+  "total": 75136,
+  "total_gz": 24241
 }
