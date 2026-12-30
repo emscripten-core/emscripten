@@ -1581,7 +1581,7 @@ class libsockets(MuslInternalLibrary, MTLibrary):
     return super().can_use() and not settings.PROXY_POSIX_SOCKETS
 
 
-class libsockets_proxy(MTLibrary):
+class libsockets_proxy(MuslInternalLibrary, MTLibrary):
   name = 'libsockets_proxy'
   src_dir = 'system/lib/websocket'
   src_files = ['websocket_to_posix_socket.c']

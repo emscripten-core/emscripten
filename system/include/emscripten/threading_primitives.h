@@ -202,7 +202,6 @@ void emscripten_condvar_signal(emscripten_condvar_t * _Nonnull condvar, uint32_t
 // * negative value -ETIMEDOUT if the maxWaitMilliseconds timeout was exceeded.
 // * negative value -EWOULDBLOCK if the value of the memory address 'addr' was
 //   not equal to 'val' to begin with.
-// * negative value -ECANCELED if the calling thread has been canceled.
 // * the value 0 on success (i.e. another thread signaled this address, or a
 //   spurious wakeup occurred)
 int emscripten_futex_wait(volatile void/*uint32_t*/ * _Nonnull addr, uint32_t val, double maxWaitMilliseconds);

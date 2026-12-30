@@ -76,7 +76,7 @@ void emscripten_thread_sleep(double msecs) {
     do {
       emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_RUNNING,
                                                        EM_THREAD_STATUS_SLEEPING);
-      emscripten_futex_wait(&dummyZeroAddress, 0, msecs);
+      _emscripten_futex_wait_cp(&dummyZeroAddress, 0, msecs);
       emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_SLEEPING,
                                                        EM_THREAD_STATUS_RUNNING);
       emscripten_current_thread_process_queued_calls();

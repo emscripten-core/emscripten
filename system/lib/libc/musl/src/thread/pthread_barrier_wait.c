@@ -1,5 +1,6 @@
 #ifdef __EMSCRIPTEN__
 #include <assert.h> // for assert
+#include <math.h> // for INFINITY
 #endif
 
 #include "pthread_impl.h"
@@ -96,7 +97,7 @@ int pthread_barrier_wait(pthread_barrier_t *b)
 		a_inc(&inst->finished);
 		while (inst->finished == 1) {
 #ifdef __EMSCRIPTEN__
-			__wait(&inst->finished, 0, 1, 1);
+			emscripten_futex_wait(&inst->finished, 1, INFINITY);
 #else
 			__syscall(SYS_futex,&inst->finished,FUTEX_WAIT|FUTEX_PRIVATE,1,0) != -ENOSYS
 			|| __syscall(SYS_futex,&inst->finished,FUTEX_WAIT,1,0);

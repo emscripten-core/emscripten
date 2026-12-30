@@ -134,6 +134,13 @@ pid_t _emscripten_get_next_tid();
 // Return a new/adjusted memory base to be used to stack/tls data.
 void* _emscripten_init_pthread(void *base, size_t* size, pid_t tid);
 
+// Like emscripten_futex_wait, but also a cancellation point.  Returns
+// -ECANCELED if the thread was canceled while in the PTHREAD_CANCEL_MASKED
+// state.
+int _emscripten_futex_wait_cp(volatile void* addr,
+                              uint32_t val,
+                              double max_wait_ms);
+
 // Wake the target thread in case it is blocked in emscripten_futex_wait.
 // Note: If threads directly use lower level APIs such
 // __builtin_wasm_memory_atomic_waitXX then they will not be woken by

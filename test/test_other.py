@@ -14808,6 +14808,10 @@ int main() {
   def test_dylink_proxy_posix_sockets_oz(self):
     self.do_runf_out_file('hello_world.cpp', cflags=['-lwebsocket.js', '-sMAIN_MODULE=1', '-sPROXY_POSIX_SOCKETS', '-Oz'])
 
+  @requires_pthreads
+  def test_pthread_cancel_socket_bridge(self):
+    self.do_runf_out_file('pthread/test_pthread_cancel_socket_bridge.c', cflags=['-lwebsocket.js', '-sPROXY_POSIX_SOCKETS', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'])
+
   def test_in_tree_header_usage(self):
     # Using headers directly from where they live in the source tree does not work.
     # Verify that we generate a useful warning when folks try to do this.
