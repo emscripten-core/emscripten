@@ -4287,8 +4287,8 @@ Module["preRun"] = () => {
 
   # Tests for base_vertex/base_instance extension
   # If testing on Mac, you also need --use-cmd-decoder=passthrough to get this extension.
-  # Also there is a known bug with Mac Intel baseInstance which can fail producing the expected image result.
   @requires_webgl2
+  @requires_chrome_version(117, 'ANGLE GL backend on macOS Intel GPUs ignores baseInstance')
   @no_chrome_linux('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://issues.chromium.org/issues/427956856')
   @no_firefox('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://bugzil.la/1677238')
   @no_safari('WEBGL_draw_instanced_base_vertex_base_instance is only available with the WebGL Draft Extensions feature flag, which is off by default, https://webkit.org/b/219140')

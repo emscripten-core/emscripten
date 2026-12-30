@@ -52,7 +52,7 @@ int main() {
   assert(read(p[0], buf, 100) == 100);
   assert(!writable(p[1]));
   assert(write(p[1], chunk, 200) == -1 && errno == EAGAIN);
-  assert(write(p[1], chunk, 5000) == 100);
+  assert(write(p[1], buf, 5000) == 100);
   assert(write(p[1], chunk, 1) == -1 && errno == EAGAIN);
 
   assert(read(p[0], buf, PIPE_BUF) == PIPE_BUF);

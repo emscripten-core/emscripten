@@ -89,6 +89,10 @@ int main() {
       if (numBytesWritten != expectedLen) {
         throw 'lengthBytesUTF8 (' + expectedLen + ') != stringToUTF8 (' + numBytesWritten + ')';
       }
+      // They are written as U+FFFD, exactly like TextEncoder does it.
+      var expected = new TextEncoder().encode(str).join();
+      var written = HEAPU8.subarray($0, $0 + numBytesWritten).join();
+      if (written != expected) throw 'stringToUTF8 wrote ' + written + ' instead of ' + expected;
     }
   }, utf8String2, 128);
 

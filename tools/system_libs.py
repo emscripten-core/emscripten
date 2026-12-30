@@ -1909,6 +1909,8 @@ class libmimalloc(MTLibrary):
     '-DMI_DEFAULT_ARENA_RESERVE=65536',
     # build mimalloc with an override of malloc/free
     '-DMI_MALLOC_OVERRIDE',
+    # skip C++ new/delete overrides, as they already delegate to malloc/free
+    '-DMI_NO_OVERRIDE_CXX',
     # TODO: add build modes that include debug checks 1,2,3
     '-DMI_DEBUG=0',
     # disable `assert()` in the underlying emmalloc allocator

@@ -496,7 +496,10 @@ static __wasi_fd_t doOpen(path::ParsedParent parsed,
         backend = parent->getBackend();
       }
 
-      // TODO: Check write permissions on the parent directory.
+      if (!(lockedParent.getMode() & WASMFS_PERM_WRITE)) {
+        return -EACCES;
+      }
+
       std::shared_ptr<File> created;
       if (backend == parent->getBackend()) {
         created = lockedParent.insertDataFile(std::string(childName), mode);
@@ -1130,6 +1133,9 @@ int __syscall_symlinkat(const char* target,
   std::string childName(childNameView);
   if (lockedParent.getChild(childName)) {
     return -EEXIST;
+  }
+  if (!(lockedParent.getMode() & WASMFS_PERM_WRITE)) {
+    return -EACCES;
   }
   if (!lockedParent.insertSymlink(childName, target)) {
     return -EPERM;
