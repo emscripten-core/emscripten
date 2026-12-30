@@ -456,6 +456,23 @@ fi
       self.assertExists(cache.cachedir)
       self.assertExists(os.path.join(cache.cachedir, libname))
 
+  def test_emcc_caching_autoconf_quiet(self):
+    # Configure scripts (e.g. zlib's shared library check) treat any compiler
+    # output as failure, so building system libraries on a cold cache must not
+    # print anything when running under emconfigure.
+    restore_and_set_up()
+    self.clear_cache()
+    env = os.environ.copy()
+    env['EMMAKEN_JUST_CONFIGURE'] = '1'
+    output = self.do([EMCC, test_file('hello_world.c'), '-o', 'a.out'], env=env)
+    self.assertEqual(output, '')
+    self.assertExists(os.path.join(cache.cachedir, cache.get_lib_name('libc-debug.a')))
+    # Logging can still be explicitly enabled
+    self.clear_cache()
+    env['EMCC_LOGGING'] = '1'
+    output = self.do([EMCC, test_file('hello_world.c'), '-o', 'a.out'], env=env)
+    self.assertContained('generating system library', output)
+
   def test_cache_clearing_manual(self):
     # Manual cache clearing
     restore_and_set_up()
