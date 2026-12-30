@@ -1012,7 +1012,7 @@ class TestCoreBase(RunnerCore):
   def test_emmalloc_memory_statistics(self):
     self.set_setting('MALLOC', 'emmalloc')
     self.set_setting('INITIAL_MEMORY', '128MB')
-    output = self.do_runf('test_emmalloc_memory_statistics.c')
+    output = self.do_runf('core/test_emmalloc_memory_statistics.c')
     self.assertContained('valid allocs: 1', output)
     self.assertContained('emmalloc_validate_memory_regions: 0', output)
     self.assertContained(r'emmalloc_dynamic_heap_size\s*: [1-9]\d+', output, regex=True)
@@ -2905,10 +2905,10 @@ The current type of b is: 9
 
   @also_with_standalone_wasm()
   def test_memcpy_alignment(self):
-    self.do_runf('test_memcpy_alignment.c', 'done\n')
+    self.do_runf('core/test_memcpy_alignment.c', 'done\n')
 
   def test_memset_alignment(self):
-    self.do_runf('test_memset_alignment.c', 'done\n')
+    self.do_runf('core/test_memset_alignment.c', 'done\n')
 
   def test_memset(self):
     self.do_core_test('test_memset.c')
@@ -5727,7 +5727,7 @@ Module = {
 
     create_file('test.file', 'some data')
 
-    self.do_runf_out_file('test_files.c')
+    self.do_core_test('test_files.c')
 
   @no_wasmfs('Error: EAGAIN: resource temporarily unavailable. https://github.com/emscripten-core/emscripten/issues/25035')
   def test_module_stdin(self):
@@ -6034,14 +6034,14 @@ got: 10
 
   @with_both_text_decoder
   def test_utf32(self):
-    self.do_runf('utf32.cpp', 'OK (long).\n')
+    self.do_runf('core/test_utf32.cpp', 'OK (long).\n')
 
   @with_both_text_decoder
   @no_sanitize('requires libc to be built with -fshort-char')
   def test_utf32_short_wchar(self):
     if '-flto' in self.cflags or '-flto=thin' in self.cflags:
       self.skipTest('-fshort-wchar is not compatible with LTO (libraries would need rebuilding)')
-    self.do_runf('utf32.cpp', 'OK (short).\n', cflags=['-fshort-wchar'])
+    self.do_runf('core/test_utf32.cpp', 'OK (short).\n', cflags=['-fshort-wchar'])
 
   @with_both_text_decoder
   @crossplatform
@@ -6071,7 +6071,7 @@ got: 10
   @with_both_text_decoder
   @also_with_minimal_runtime
   def test_utf8_invalid(self):
-    self.do_runf('test_utf8_invalid.c', 'done\n')
+    self.do_runf('core/test_utf8_invalid.c', 'done\n')
 
   def test_utf16_bench(self):
     self.cflags += ['--embed-file', test_file('test_utf16_bench.txt') + '@/utf16_corpus.txt']
@@ -6377,7 +6377,7 @@ Module.onRuntimeInitialized = () => {
     # TODO: re-enable assertions when https://github.com/emscripten-core/emscripten/issues/20315 is fixed.
     self.set_setting('ASSERTIONS', 0)
     self.do_core_test(
-      test_file('test_sigaction_default.c'),
+      'test_sigaction_default.c',
       args=[str(signal)],
       assert_identical=assert_identical,
       assert_returncode=exit_code,
@@ -6681,25 +6681,6 @@ PORT: 3979
 
     self.do_runf('main.c', 'hello from lib!\n*32*\n', cflags=['--js-library=mylib1.js', '--js-library=mylib2.js'])
 
-  @with_env_modify({'LC_ALL': 'latin-1', 'PYTHONUTF8': '0', 'PYTHONCOERCECLOCALE': '0'})
-  @crossplatform
-  @no_modularize_instance('uses MODULARIZE')
-  @no_omit_asm_module_exports('MODULARIZE is not compatible with DECLARE_ASM_MODULE_EXPORTS=0')
-  def test_unicode_js_library(self):
-    # First verify that we have correct overridden the default python file encoding.
-    # The follow program should fail, assuming the above LC_CTYPE + PYTHONUTF8
-    # are having the desired effect.
-    # This means that files open()'d by emscripten without an explicit encoding will
-    # cause this test to fail, hopefully catching any places where we forget to do this.
-
-    # On Windows when Unicode support is enabled, this test code does not fail.
-    if not (WINDOWS and self.run_process(['chcp'], stdout=PIPE, shell=True).stdout.strip() == 'Active code page: 65001'):
-      create_file('expect_fail.py', 'print(len(open(r"%s").read()))' % test_file('unicode_library.js'))
-      self.assert_fail([PYTHON, 'expect_fail.py'], 'UnicodeDecodeError', expect_traceback=True)
-
-    self.cflags += ['-sMODULARIZE', '--js-library', test_file('unicode_library.js'), '--extern-post-js', test_file('modularize_post_js.js'), '--post-js', test_file('unicode_postjs.js')]
-    self.do_runf_out_file('test_unicode_js_library.c')
-
   def test_funcptr_import_type(self):
     self.do_core_test('test_funcptr_import_type.cpp', cflags=['--js-library', test_file('core/test_funcptr_import_type.js')])
 
@@ -6787,7 +6768,7 @@ int main(void) {
     if not self.has_changed_setting('INITIAL_MEMORY'):
       self.set_setting('INITIAL_MEMORY', '128mb')
 
-    src = read_file(path_from_root('system/lib/dlmalloc.c')) + '\n\n\n' + read_file(test_file('dlmalloc_test.c'))
+    src = read_file(path_from_root('system/lib/dlmalloc.c')) + '\n\n\n' + read_file(test_file('core/test_dlmalloc.c'))
     self.do_run(src, '*1,0*', args=['200', '1'], force_c=True)
     self.do_run(self.output_name('src'), '*400,0*', args=['400', '400'], force_c=True, no_build=True)
 
@@ -6798,11 +6779,11 @@ int main(void) {
       self.set_setting('INITIAL_MEMORY', '128mb')
 
     # Linked version
-    self.do_runf('dlmalloc_test.c', '*1,0*', args=['200', '1'])
-    self.do_run(self.output_name('dlmalloc_test'), '*400,0*', args=['400', '400'], no_build=True)
+    self.do_runf('core/test_dlmalloc.c', '*1,0*', args=['200', '1'])
+    self.do_run(self.output_name('test_dlmalloc'), '*400,0*', args=['400', '400'], no_build=True)
 
-    out_js = self.output_name('dlmalloc_test')
-    self.run_process([EMCC, test_file('dlmalloc_test.c'), '-sINITIAL_MEMORY=128MB', '-o', out_js] + self.get_cflags())
+    out_js = self.output_name('test_dlmalloc')
+    self.run_process([EMCC, test_file('core/test_dlmalloc.c'), '-sINITIAL_MEMORY=128MB', '-o', out_js] + self.get_cflags())
 
     self.do_run(out_js, '*1,0*', args=['200', '1'], no_build=True)
     self.do_run(out_js, '*400,0*', args=['400', '400'], no_build=True)
@@ -6824,7 +6805,7 @@ int main(void) {
   @no_highmem('output is sensitive to absolute data layout')
   def test_dlmalloc_large(self):
     self.cflags += ['-sABORTING_MALLOC=0', '-sALLOW_MEMORY_GROWTH=1', '-sMAXIMUM_MEMORY=128MB']
-    self.do_runf('dlmalloc_test_large.c', '0 0 0 1')
+    self.do_runf('core/test_dlmalloc_large.c', '0 0 0 1')
 
   @no_asan('asan also changes malloc, and that ends up linking in new twice')
   @no_lsan('lsan also changes malloc, and that ends up linking in new twice')
@@ -6914,7 +6895,7 @@ void* operator new(size_t size) {
     # These flags need to go first so that they come before any existing `-Wno-..` flags
     self.cflags.insert(0, '-Wpedantic')
     self.cflags.insert(0, '-Wall')
-    self.do_runf('test_wasm_intrinsics_simd.c', 'Success!', cflags=args)
+    self.do_runf('core/test_wasm_intrinsics_simd.c', 'Success!', cflags=args)
 
   # Tests invoking the NEON SIMD API via arm_neon.h header
   @wasm_simd
@@ -8522,7 +8503,7 @@ void* operator new(size_t size) {
     self.do_runf_out_file('test_emscripten_log.cpp', interleaved_output=False)
 
   def test_float_literals(self):
-    self.do_runf_out_file('test_float_literals.cpp')
+    self.do_core_test('test_float_literals.cpp')
 
   def test_exit_status(self):
     # needs to flush stdio streams
@@ -8569,7 +8550,7 @@ void* operator new(size_t size) {
     self.do_runf('exit.c', 'Hello, world!\nI see exit status: 119', assert_returncode=119, cflags=['-DCAPITAL_EXIT'])
 
   def test_minmax(self):
-    self.do_runf('test_minmax.c', 'NAN != NAN\nSuccess!')
+    self.do_runf('core/test_minmax.c', 'NAN != NAN\nSuccess!')
 
   def test_localeconv(self):
     self.do_core_test('test_localeconv.c')
@@ -8756,7 +8737,7 @@ Module.onRuntimeInitialized = () => {
   def test_fibers_asyncify(self):
     self.set_setting('ASYNCIFY')
     self.maybe_closure()
-    self.do_runf('test_fibers.cpp', '*leaf-0-100-1-101-1-102-2-103-3-104-5-105-8-106-13-107-21-108-34-109-*')
+    self.do_runf('core/test_fibers.cpp', '*leaf-0-100-1-101-1-102-2-103-3-104-5-105-8-106-13-107-21-108-34-109-*')
 
   @with_asyncify_and_jspi
   def test_asyncify_unused(self):
@@ -9168,7 +9149,7 @@ NODEFS is no longer included by default; build with -lnodefs.js
     self.set_setting('MINIMAL_RUNTIME')
     self.cflags += ['--pre-js', test_file('minimal_runtime_exit_handling.js')]
     self.maybe_closure()
-    self.do_runf('test_global_initializer.cpp', 't1 > t0: 1')
+    self.do_runf('core/test_global_initializer.cpp', 't1 > t0: 1')
 
   @no_wasm2js('wasm2js does not support PROXY_TO_PTHREAD (custom section support)')
   @no_bun('https://github.com/emscripten-core/emscripten/issues/26197')
