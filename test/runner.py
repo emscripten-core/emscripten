@@ -112,6 +112,7 @@ default_core_test_mode = 'core0'
 misc_tests = [
   'other',
   'jslib',
+  'internals',
 ]
 
 aliases = {'misc': misc_tests}

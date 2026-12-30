@@ -125,7 +125,7 @@ class WasmSourceMap:
     self.sources = source_map_json['sources']
     self.funcs = source_map_json['names']
 
-    chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+    chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
     vlq_map = {c: i for i, c in enumerate(chars)}
 
     def decodeVLQ(string):
@@ -135,7 +135,7 @@ class WasmSourceMap:
       for c in string:
         try:
           integer = vlq_map[c]
-        except ValueError as e:
+        except KeyError as e:
           raise Error(f'Invalid character ({c}) in VLQ') from e
         value += (integer & 31) << shift
         if integer & 32:
@@ -145,6 +145,8 @@ class WasmSourceMap:
           value >>= 1
           result.append(-value if negate else value)
           value = shift = 0
+      if shift != 0:
+        raise Error(f'Truncated VLQ sequence: {string}')
       return result
 
     offset = 0
@@ -153,6 +155,8 @@ class WasmSourceMap:
     col = 1
     func = 0
     for segment in source_map_json['mappings'].split(','):
+      if not segment:
+        continue
       data = decodeVLQ(segment)
       info = []
 

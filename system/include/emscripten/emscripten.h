@@ -20,6 +20,8 @@
  *    is up at https://emscripten.org/docs/api_reference/emscripten.h.html
  */
 
+#include <stdint.h>
+
 #include "em_asm.h"
 #include "em_js.h"
 #include "em_macros.h"
@@ -67,6 +69,10 @@ void emscripten_set_socket_listen_callback(void *userData, em_socket_callback ca
 void emscripten_set_socket_connection_callback(void *userData, em_socket_callback callback);
 void emscripten_set_socket_message_callback(void *userData, em_socket_callback callback);
 void emscripten_set_socket_close_callback(void *userData, em_socket_callback callback);
+
+struct addrinfo;
+intptr_t emscripten_dns_lookup(const char *name, const char *service, const struct addrinfo *hints);
+em_promise_t emscripten_dns_lookup_promise(const char *name, const char *service, const struct addrinfo *hints);
 
 void _emscripten_push_main_loop_blocker(em_arg_callback_func func, void *arg, const char *name);
 void _emscripten_push_uncounted_main_loop_blocker(em_arg_callback_func func, void *arg, const char *name);

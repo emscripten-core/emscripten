@@ -77,7 +77,7 @@ static bool mi_theap_is_valid(mi_theap_t* theap) {
   mi_assert_internal(theap!=NULL);
   mi_heap_t* const heap = mi_theap_heap_peek(theap);
   mi_assert_internal(heap != NULL);
-  mi_theap_t* const heap_theap = _mi_heap_theap_peek(heap);  // don't use mi_heap_theap as that may re-initialize the thread
+  mi_theap_t* const heap_theap = _mi_heap_theap_peek(heap);  // don't use _mi_heap_theap as that may re-initialize the thread
   // Detached metadata theaps are shared and need not match the calling thread's TLS.
   mi_assert_internal(heap_theap==NULL || heap_theap == theap || mi_theap_is_detached(theap));
   mi_theap_visit_pages(theap, &mi_theap_page_is_valid, true, NULL, NULL);
@@ -192,7 +192,7 @@ void mi_theap_collect(mi_theap_t* theap, bool force) mi_attr_noexcept {
 
 void mi_collect(bool force) mi_attr_noexcept {
   // cannot really collect process wide, just a theap..
-  mi_theap_t* const theap = _mi_theap_default();
+  mi_theap_t* const theap = _mi_theap_default_or_main();
   if (mi_theap_is_initialized(theap)) {
     mi_theap_collect(theap, force);
   }
@@ -204,7 +204,7 @@ void mi_collect(bool force) mi_attr_noexcept {
 
 void mi_heap_collect(mi_heap_t* heap, bool force) {
   // cannot really collect a heap, just a theap..
-  mi_theap_collect(mi_heap_theap(heap), force);
+  mi_theap_collect(_mi_heap_theap(heap), force);
 }
 
 /* -----------------------------------------------------------
@@ -221,6 +221,10 @@ mi_theap_t* mi_theap_get_default(void) {
   return theap;
 }
 
+mi_heap_t* mi_theap_get_heap(const mi_theap_t* theap) {
+  return (theap==NULL ? NULL : mi_theap_heap_peek(theap));
+}
+
 mi_decl_cold bool _mi_theap_invalid(const mi_theap_t* theap) {
   _mi_error_message(EFAULT, "invalid theap handle %p (the theap was deleted or the handle was corrupted)\n", theap);
   return false;
@@ -228,8 +232,10 @@ mi_decl_cold bool _mi_theap_invalid(const mi_theap_t* theap) {
 
 mi_theap_t* mi_theap_set_default(mi_theap_t* theap) {
   mi_theap_t* const previous = mi_theap_get_default();
-  if (mi_theap_is_initialized(theap) && mi_theap_handle_is_valid(theap)) {
-    _mi_theap_default_set(theap);
+  if (theap==NULL) { theap = _mi_theap_main(); }  // restore the main theap
+  mi_tld_t* const tld = _mi_thread_tld();
+  if (tld!=NULL && mi_theap_is_initialized(theap) && mi_theap_handle_is_valid(theap)) {
+    _mi_theap_default_set(theap, tld);
   }
   return previous;
 }
@@ -276,7 +282,7 @@ bool _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld)
   theap->memid = memid;
   theap->cookie = mi_theap_cookie(theap);
   theap->tld   = tld;  // avoid reading the thread-local tld during initialization
-  theap->profile_never = false;  // only set for the empty and meta theaps (see `mi_theap_profile_never`)
+  theap->profile_never = false;  // only set for the empty, meta, and detached theaps (see `mi_theap_profile_never`)
   mi_atomic_store_release(&theap->refcount,1);
   mi_atomic_store_ptr_release(mi_subproc_t,&theap->subproc,heap->subproc);
   mi_assert_internal(theap->stats.size == sizeof(mi_stats_t));
@@ -384,6 +390,8 @@ mi_theap_t* _mi_theap_alloc(mi_heap_t* heap, mi_tld_t* tld) {
 }
 
 mi_theap_t* _mi_theap_create(mi_heap_t* heap, mi_tld_t* tld) {
+  if (tld==NULL) { tld = _mi_thread_tld(); }  // current thread
+  if (tld==NULL) return NULL;
   mi_theap_t* theap = _mi_theap_alloc(heap,tld);
   if (theap == NULL) return NULL;
   if (!_mi_theap_init(theap, heap, tld)) {  // the heap is deleted
@@ -470,6 +478,9 @@ void _mi_heap_detach_theaps( mi_heap_t* heap ) {
             mi_theap_detach_from_tld(theap);
             mi_lock_release(&tld->theaps_lock);
           }
+          else if mi_unlikely(mi_lock_is_owned(&tld->theaps_lock)) {
+            _mi_reentry_fatal("cannot delete a heap while its theaps are in use by this thread (from within a callback?)");
+          }
           else {
             all_detached = false;
           }
@@ -502,6 +513,9 @@ void _mi_tld_detach_theaps( mi_tld_t* tld ) {
             mi_theap_detach_from_heap(theap);
             mi_lock_release(&heap->theaps_lock);
           }
+          else if mi_unlikely(mi_lock_is_owned(&heap->theaps_lock)) {
+            _mi_reentry_fatal("cannot finish a thread while one of its heaps is in use by this thread (from within a heap visit?)");
+          }
           else {
             all_detached = false;
           }
@@ -528,6 +542,10 @@ void _mi_tld_detach_theaps( mi_tld_t* tld ) {
 // The main theap of the thread is only abandoned (and stays alive).
 void _mi_theap_release(mi_theap_t* theap, mi_theap_t* slot_theap) {
   if (theap==NULL) return;
+  if mi_unlikely(_mi_thread_in_callback()) {  // the theap may be in use by the operation that invoked the callback
+    _mi_error_message(EINVAL, "cannot release a theap from within a callback (theap %p)\n", theap);
+    return;
+  }
   // The main theap stays alive even if a concurrent heap delete invalidates our default.
   mi_theap_t* const main_theap = _mi_theap_main();
   if (main_theap==NULL) {
@@ -536,7 +554,7 @@ void _mi_theap_release(mi_theap_t* theap, mi_theap_t* slot_theap) {
   }
   mi_tld_t* const tld = main_theap->tld;
   if (_mi_theap_default() == theap) {
-    _mi_theap_default_set(main_theap);
+    _mi_theap_default_set(main_theap, tld);
   }
 
   bool found = false;
@@ -566,8 +584,8 @@ void _mi_theap_release(mi_theap_t* theap, mi_theap_t* slot_theap) {
       }
     }
   }
-  if (_mi_theap_cached() == theap) {
-    _mi_theap_cached_set(_mi_theap_empty_get());
+  if (tld->theap_cached == theap) {
+    _mi_theap_cached_set(_mi_theap_empty_get(), tld);
   }
   if (release) { _mi_theap_decref(theap); }
   if (!found) { _mi_verbose_message("theap %p is no longer owned by this thread\n", theap); }
@@ -694,6 +712,97 @@ static inline void* mi_visit_block_ptr(uint8_t* block, size_t ubsize, bool memta
   return mi_ptr_bounded_data((memtag ? mi_memtag_load(block) : block), ubsize);
 }
 
+// A bitmap of the free blocks in a page that is visited. The visitor may allocate or free blocks in the page
+// (or even free the page), so the map is updated after each visit to never visit freed blocks.
+#define MI_MAX_BLOCKS   (MI_SMALL_PAGE_SIZE / sizeof(void*))
+
+typedef struct mi_visit_free_map_s {
+  mi_page_t*    page;
+  mi_page_ref_t ref;            // to check if the page is still live
+  mi_heap_t*    heap;
+  uint8_t*      pstart;
+  size_t        bsize;
+  size_t        capacity;       // at the start of the visit (later blocks are not visited)
+  uint64_t      div_mul;        // multiplier and shift for fast division by `bsize`
+  size_t        div_shift;
+  size_t        used;           // the page state at the last update
+  mi_block_t*   free;
+  mi_block_t*   local_free;
+  mi_block_t*   thread_free;
+  size_t        map[MI_MAX_BLOCKS / MI_SIZE_BITS];
+} mi_visit_free_map_t;
+
+// Mark the blocks in a free list as free up to `upto`. Returns the number of marked blocks, or `SIZE_MAX` if
+// `upto` is not reached or a block is marked twice (and `warn` to warn about a corrupted free list).
+static size_t mi_visit_mark_free(mi_visit_free_map_t* vf, mi_block_t* block, mi_block_t* upto, bool warn) {
+  size_t count = 0;
+  for (; block != upto; block = mi_block_next(vf->page, block), count++) {
+    if (block == NULL || count >= vf->page->reserved) return SIZE_MAX;
+    mi_assert_internal(mi_addr(block) >= mi_addr(vf->pstart));
+    const size_t offset = mi_addr(block) - mi_addr(vf->pstart);
+    mi_assert_internal(offset % vf->bsize == 0);
+    mi_assert_internal(offset <= UINT32_MAX);
+    const size_t blockidx = mi_fast_divide(offset, vf->div_mul, vf->div_shift);
+    mi_assert_internal(blockidx == offset / vf->bsize);
+    if (blockidx >= vf->capacity) continue;  // in an extension of the page
+    const size_t mask = (size_t)1 << (blockidx % MI_SIZE_BITS);
+    size_t* const field = &vf->map[blockidx / MI_SIZE_BITS];
+    if mi_unlikely((*field & mask) != 0) {
+      if (warn) { _mi_warning_message("corrupted free list (possibly due to a double free)\n"); }
+      return SIZE_MAX;
+    }
+    *field |= mask;
+  }
+  return count;
+}
+
+static void mi_visit_free_map_save(mi_visit_free_map_t* vf) {
+  vf->used        = mi_page_used(vf->page);
+  vf->free        = vf->page->free;
+  vf->local_free  = vf->page->local_free;
+  vf->thread_free = mi_page_thread_free(vf->page);
+}
+
+static void mi_visit_free_map_build(mi_visit_free_map_t* vf) {
+  // blocks beyond the capacity are free (where a page that was freed and reused may have less capacity)
+  const size_t capacity = (vf->page->capacity < vf->capacity ? vf->page->capacity : vf->capacity);
+  const size_t bmapsize = mi_divide_up(vf->capacity, MI_SIZE_BITS);
+  for (size_t i = 0; i < bmapsize; i++) {
+    const size_t start = i * MI_SIZE_BITS;
+    vf->map[i] = (capacity <= start ? SIZE_MAX : (capacity - start >= MI_SIZE_BITS ? 0 : SIZE_MAX << (capacity - start)));
+  }
+  mi_visit_free_map_save(vf);
+  // on a corrupted free list, we visit blocks not yet marked free as potentially live
+  const size_t free_count = mi_visit_mark_free(vf, vf->free, NULL, true);
+  if (free_count != SIZE_MAX) {
+    const size_t local_count = mi_visit_mark_free(vf, vf->local_free, NULL, true);
+    if (local_count != SIZE_MAX) {
+      mi_visit_mark_free(vf, vf->thread_free, NULL, true);
+      mi_assert_internal(vf->capacity != vf->page->capacity || vf->capacity == free_count + local_count + vf->used);
+    }
+  }
+}
+
+// Update the free map after a visit; returns `false` if the page was freed (or reused for another heap or size).
+static bool mi_visit_free_map_update(mi_visit_free_map_t* vf) {
+  mi_page_t* const page = vf->page;
+  if (!mi_page_ref_is_live(vf->ref) || mi_page_heap(page) != vf->heap || mi_page_block_size(page) != vf->bsize) return false;
+  if (page->free == vf->free && page->local_free == vf->local_free && mi_page_thread_free(page) == vf->thread_free &&
+      mi_page_used(page) == vf->used) {
+    return true;
+  }
+  // usually the visitor only freed blocks which are pushed on the local or thread free list; otherwise we rebuild
+  const size_t local_count = (page->free != vf->free ? SIZE_MAX : mi_visit_mark_free(vf, page->local_free, vf->local_free, false));
+  if (local_count == SIZE_MAX || vf->used != mi_page_used(page) + local_count ||
+      mi_visit_mark_free(vf, mi_page_thread_free(page), vf->thread_free, false) == SIZE_MAX) {
+    mi_visit_free_map_build(vf);
+  }
+  else {
+    mi_visit_free_map_save(vf);
+  }
+  return true;
+}
+
 bool _mi_theap_area_visit_blocks(const mi_heap_area_t* area, mi_page_t* page, mi_block_visit_fun* visitor, void* arg) {
   mi_assert(area != NULL);
   if (area==NULL) return true;
@@ -706,8 +815,7 @@ bool _mi_theap_area_visit_blocks(const mi_heap_area_t* area, mi_page_t* page, mi
   }
   if (mi_page_used(page) == 0) return true;
 
-  size_t psize;
-  uint8_t* const pstart = mi_page_area(page, &psize);
+  uint8_t* const pstart = mi_page_start(page);
   mi_heap_t* const heap = mi_page_heap(page);
   const size_t bsize    = mi_page_block_size(page);
   const size_t ubsize   = mi_page_usable_block_size(page); // without padding
@@ -719,94 +827,30 @@ bool _mi_theap_area_visit_blocks(const mi_heap_area_t* area, mi_page_t* page, mi
     return visitor(heap, area, mi_visit_block_ptr(pstart, ubsize, memtag), ubsize, arg);
   }
   mi_assert(bsize <= UINT32_MAX);
+  mi_assert_internal(page->capacity <= MI_MAX_BLOCKS);
 
-  // optimize full pages
-  if (mi_page_used(page) == page->capacity) {
-    uint8_t* block = pstart;
-    for (size_t i = 0; i < page->capacity; i++) {
-      if (!visitor(heap, area, mi_visit_block_ptr(block, ubsize, memtag), ubsize, arg)) return false;
-      block += bsize;
-    }
-    return true;
-  }
-
-  // create a bitmap of free blocks.
-  #define MI_MAX_BLOCKS   (MI_SMALL_PAGE_SIZE / sizeof(void*))
-  size_t free_map[MI_MAX_BLOCKS / MI_SIZE_BITS];
-  const size_t bmapsize = mi_divide_up(page->capacity, MI_SIZE_BITS);
-  memset(free_map, 0, bmapsize * sizeof(size_t));
-  if (page->capacity % MI_SIZE_BITS != 0) {
-    // mark left-over bits at the end as free
-    size_t shift   = (page->capacity % MI_SIZE_BITS);
-    size_t mask    = (SIZE_MAX << shift);
-    free_map[bmapsize - 1] = mask;
-  }
-
-  // fast repeated division by the block size
-  uint64_t magic;
-  size_t   shift;
-  mi_get_fast_divisor(bsize, &magic, &shift);
-
-  #if MI_DEBUG>1
-  size_t free_count = 0;
-  bool free_list_corrupted = false;
-  #endif
-  for (mi_block_t* block = page->free; block != NULL; block = mi_block_next(page, block)) {
-    #if MI_DEBUG>1
-    free_count++;
-    #endif
-    mi_assert_internal(mi_addr(block) >= mi_addr(pstart) && mi_addr(block) < mi_addr(pstart + psize));
-    size_t offset = mi_addr(block) - mi_addr(pstart);
-    mi_assert_internal(offset % bsize == 0);
-    mi_assert_internal(offset <= UINT32_MAX);
-    size_t blockidx = mi_fast_divide(offset, magic, shift);
-    mi_assert_internal(blockidx == offset / bsize);
-    mi_assert_internal(blockidx < MI_MAX_BLOCKS);
-    size_t bitidx = (blockidx / MI_SIZE_BITS);
-    size_t bit = blockidx - (bitidx * MI_SIZE_BITS);
-    const size_t mask = (size_t)1 << bit;
-    if mi_unlikely((free_map[bitidx] & mask) != 0) {
-      _mi_warning_message("corrupted free list (possibly due to a double free)\n");
-      #if MI_DEBUG>1
-      free_list_corrupted = true;
-      #endif
-      break;  // visit blocks not yet marked free as potentially live
-    }
-    free_map[bitidx] |= mask;
-  }
-  mi_assert_internal(free_list_corrupted || page->capacity == (free_count + mi_page_used(page)));
+  mi_visit_free_map_t vf;
+  vf.page     = page;
+  vf.ref      = mi_page_ref(page);
+  vf.heap     = heap;
+  vf.pstart   = pstart;
+  vf.bsize    = bsize;
+  vf.capacity = page->capacity;
+  mi_get_fast_divisor(bsize, &vf.div_mul, &vf.div_shift);
+  mi_visit_free_map_build(&vf);
 
   // walk through all blocks skipping the free ones
-  #if MI_DEBUG>1
-  size_t used_count = 0;
-  #endif
-  uint8_t* block = pstart;
+  const size_t bmapsize = mi_divide_up(vf.capacity, MI_SIZE_BITS);
   for (size_t i = 0; i < bmapsize; i++) {
-    if (free_map[i] == 0) {
-      // every block is in use
-      for (size_t j = 0; j < MI_SIZE_BITS; j++) {
-        #if MI_DEBUG>1
-        used_count++;
-        #endif
-        if (!visitor(heap, area, mi_visit_block_ptr(block, ubsize, memtag), ubsize, arg)) return false;
-        block += bsize;
-      }
-    }
-    else {
-      // visit the used blocks in the mask
-      size_t m = ~free_map[i];
-      while (m != 0) {
-        #if MI_DEBUG>1
-        used_count++;
-        #endif
-        size_t bitidx = mi_ctz(m);
-        if (!visitor(heap, area, mi_visit_block_ptr(block + (bitidx * bsize), ubsize, memtag), ubsize, arg)) return false;
-        m &= m - 1;  // clear least significant bit
-      }
-      block += bsize * MI_SIZE_BITS;
+    size_t m = ~vf.map[i];
+    while (m != 0) {
+      const size_t bitidx = mi_ctz(m);
+      uint8_t* const block = pstart + (((i * MI_SIZE_BITS) + bitidx) * bsize);
+      if (!visitor(heap, area, mi_visit_block_ptr(block, ubsize, memtag), ubsize, arg)) return false;
+      if (!mi_visit_free_map_update(&vf)) return true;  // the page was freed
+      m = ~vf.map[i] & ~(((size_t)2 << bitidx) - 1);   // continue after `bitidx` (with the updated map)
     }
   }
-  mi_assert_internal(free_list_corrupted || mi_page_used(page) == used_count);
   return true;
 }
 
@@ -817,52 +861,37 @@ bool _mi_theap_area_visit_blocks(const mi_heap_area_t* area, mi_page_t* page, mi
 // }
 
 
-// Separate struct to keep `mi_page_t` out of the public interface
-typedef struct mi_theap_area_ex_s {
-  mi_heap_area_t area;
-  mi_page_t* page;
-} mi_theap_area_ex_t;
+typedef struct mi_theap_visit_info_s {
+  mi_theap_t*         theap;
+  mi_block_visit_fun* visitor;
+  void*               arg;
+  bool                visit_blocks;
+} mi_theap_visit_info_t;
 
-typedef bool (mi_theap_area_visit_fun)(const mi_theap_t* theap, const mi_theap_area_ex_t* area, void* arg);
-
-static bool mi_theap_visit_areas_page(mi_theap_t* theap, mi_page_queue_t* pq, mi_page_t* page, void* vfun, void* arg) {
-  MI_UNUSED(theap);
-  MI_UNUSED(pq);
-  mi_theap_area_visit_fun* fun = (mi_theap_area_visit_fun*)vfun;
-  mi_theap_area_ex_t xarea;
-  xarea.page = page;
+static bool mi_theap_visit_page(mi_page_t* page, void* arg) {
+  const mi_theap_visit_info_t* vinfo = (const mi_theap_visit_info_t*)arg;
+  if (mi_page_is_abandoned(page) || page->theap != vinfo->theap) return true;  // moved by the visitor
   _mi_page_free_collect(page, true);  // collect cross-thread free'd blocks so `area.used` is precise
-  _mi_heap_area_init(&xarea.area, page);
-  return fun(theap, &xarea, arg);
+  mi_heap_area_t area;
+  _mi_heap_area_init(&area, page);
+  const mi_page_ref_t ref = mi_page_ref(page);
+  if (!vinfo->visitor(mi_page_heap(page), &area, NULL, area.block_size, vinfo->arg)) return false;
+  if (vinfo->visit_blocks && mi_page_ref_is_live(ref)) {
+    return _mi_theap_area_visit_blocks(&area, page, vinfo->visitor, vinfo->arg);
+  }
+  return true;
 }
 
-// Visit all theap pages as areas
-static bool mi_theap_visit_areas(const mi_theap_t* theap, mi_theap_area_visit_fun* visitor, void* arg) {
+// Visit all blocks in a theap; the visitor may free or move pages, or even delete the theap
+bool mi_theap_visit_blocks(const mi_theap_t* theap, bool visit_blocks, mi_block_visit_fun* visitor, void* arg) {
   if (visitor == NULL) return false;
   if (theap==NULL || !mi_theap_is_initialized(theap) || !mi_theap_handle_is_valid(theap)) return false;
-  return mi_theap_visit_pages((mi_theap_t*)theap, &mi_theap_visit_areas_page, true, (void*)(visitor), arg); // note: function pointer to void* :-{
-}
-
-// Just to pass arguments
-typedef struct mi_visit_blocks_args_s {
-  bool  visit_blocks;
-  mi_block_visit_fun* visitor;
-  void* arg;
-} mi_visit_blocks_args_t;
-
-static bool mi_theap_area_visitor(const mi_theap_t* theap, const mi_theap_area_ex_t* xarea, void* arg) {
-  mi_visit_blocks_args_t* args = (mi_visit_blocks_args_t*)arg;
-  if (!args->visitor(mi_theap_heap(theap), &xarea->area, NULL, xarea->area.block_size, args->arg)) return false;
-  if (args->visit_blocks) {
-    return _mi_theap_area_visit_blocks(&xarea->area, xarea->page, args->visitor, args->arg);
+  mi_theap_visit_info_t vinfo = { (mi_theap_t*)theap, visitor, arg, visit_blocks };
+  bool ok = true;
+  _mi_theap_incref(vinfo.theap);
+  for (size_t bin = 0; ok && bin <= MI_BIN_FULL; bin++) {
+    ok = mi_page_list_visit(vinfo.theap->pages[bin].first, &mi_theap_visit_page, &vinfo);
   }
-  else {
-    return true;
-  }
-}
-
-// Visit all blocks in a theap
-bool mi_theap_visit_blocks(const mi_theap_t* theap, bool visit_blocks, mi_block_visit_fun* visitor, void* arg) {
-  mi_visit_blocks_args_t args = { visit_blocks, visitor, arg };
-  return mi_theap_visit_areas(theap, &mi_theap_area_visitor, &args);
+  _mi_theap_decref(vinfo.theap);
+  return ok;
 }

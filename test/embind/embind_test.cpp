@@ -1459,6 +1459,33 @@ void emval_test_deleted_val_arg(val callback, val obj) {
   // must not leak once holders are cleared.
   (*reentrant_holder1)(val::take_ownership(nullptr), *reentrant_holder2);
 }
+
+EMSCRIPTEN_SYMBOL(fast_prop_sym);
+
+val emval_test_property_fast_paths(val obj, const std::string& dynamic_key, const std::string& dynamic_val) {
+  const char* cstr_key = "cstr";
+  char arr_key[] = "arrkey";
+  CustomValType custom_v(val("custom_val"));
+
+  // C-string key sets: val subclass, std::string, JS numbers, wasm64 ulong, non-number fallback, symbol
+  obj.set("custom_val", custom_v);
+  obj.set(cstr_key, dynamic_val);
+  obj.set(arr_key, 0x80000000u);
+  obj.set("num_ulong", 0x80000000UL);
+  obj.set("num_double", 3.5);
+  obj.set("bool_val", true);
+  obj.set(fast_prop_sym_symbol, std::string("sym_val"));
+
+  // Verify operator[] (const char*, char[], symbol, std::string, number) and delete_ (symbol)
+  val res = val::object();
+  res.set("get_cstr", obj[cstr_key]);
+  res.set("get_arr", obj[arr_key]);
+  res.set("get_sym", obj[fast_prop_sym_symbol]);
+  res.set("del_sym", obj.delete_(fast_prop_sym_symbol));
+  res.set("get_std_str", obj[dynamic_key]);
+  res.set("get_num_key", obj[2.5]);
+  return res;
+}
 #endif
 
 val embind_test_getglobal() {
@@ -2547,6 +2574,7 @@ EMSCRIPTEN_BINDINGS(tests) {
   function("emval_test_reentrant_val_destroy", &emval_test_reentrant_val_destroy);
   function("emval_test_borrowed_val_args", &emval_test_borrowed_val_args);
   function("emval_test_deleted_val_arg", &emval_test_deleted_val_arg);
+  function("emval_test_property_fast_paths", &emval_test_property_fast_paths);
 #endif
 
   register_map<std::string, int>("StringIntMap");

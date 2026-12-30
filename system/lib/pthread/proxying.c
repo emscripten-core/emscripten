@@ -437,11 +437,19 @@ bool emscripten_proxy_sync_with_ctx(em_proxying_queue* q,
     em_proxying_ctx_deinit(&ctx);
     return false;
   }
+  // Disable cancellation while waiting. Unlike general `pthread_cond_wait`
+  // callers that handle cancellation via `pthread_cleanup_push` (to unlock the
+  // mutex after `pthread_cond_wait` unwinds), we cannot safely unwind here
+  // because `&ctx` (and potentially `arg`) is stack-allocated and still in
+  // flight on `target_thread`.
+  int old_cancel_state;
+  pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old_cancel_state);
   pthread_mutex_lock(&ctx.sync.mutex);
   while (ctx.sync.state == PENDING) {
     pthread_cond_wait(&ctx.sync.cond, &ctx.sync.mutex);
   }
   pthread_mutex_unlock(&ctx.sync.mutex);
+  pthread_setcancelstate(old_cancel_state, NULL);
   int ret = ctx.sync.state == DONE;
   em_proxying_ctx_deinit(&ctx);
   return ret;
@@ -727,16 +735,33 @@ double _emscripten_run_js_on_main_thread(int func_index,
     return f.result;
   }
 
-  // Make a heap allocated copy of the proxied_js_func_t
+  // Make a heap allocated copy of the proxied_js_func_t.
+  // This function is not fallible, so assert on OOM in debug builds and avoid
+  // dereferencing NULL in release builds.
   proxied_js_func_t* arg = malloc(sizeof(proxied_js_func_t));
+  if (!arg) {
+    assert(false && "malloc failed in _emscripten_run_js_on_main_thread");
+    return 0;
+  }
   *arg = f;
   arg->owned = true;
 
   // Also make a copy of the argBuffer.
-  arg->argBuffer = malloc(buf_size);
-  memcpy(arg->argBuffer, buffer, buf_size);
+  if (buf_size) {
+    arg->argBuffer = malloc(buf_size);
+    if (!arg->argBuffer) {
+      free(arg);
+      assert(false && "malloc failed in _emscripten_run_js_on_main_thread");
+      return 0;
+    }
+    memcpy(arg->argBuffer, buffer, buf_size);
+  } else {
+    arg->argBuffer = NULL;
+  }
 
   if (!emscripten_proxy_async(q, target, run_js_func, arg)) {
+    free(arg->argBuffer);
+    free(arg);
     assert(false && "emscripten_proxy_async failed");
   }
   return 0;
@@ -762,14 +787,28 @@ em_promise_t _emscripten_run_js_on_main_thread_promise(int func_index,
                                                        int buf_size,
                                                        double* buffer) {
   proxied_js_func_t* arg = malloc(sizeof(proxied_js_func_t));
+  if (!arg) {
+    em_promise_t promise = emscripten_promise_create();
+    emscripten_promise_resolve(promise, EM_PROMISE_REJECT, NULL);
+    return promise;
+  }
+  double* arg_buf = buf_size ? malloc(buf_size) : NULL;
+  if (buf_size && !arg_buf) {
+    free(arg);
+    em_promise_t promise = emscripten_promise_create();
+    emscripten_promise_resolve(promise, EM_PROMISE_REJECT, NULL);
+    return promise;
+  }
   *arg = (proxied_js_func_t){
     .funcIndex = func_index,
     .emAsmAddr = em_asm_addr,
     .callingThread = pthread_self(),
     .bufSize = buf_size,
-    .argBuffer = malloc(buf_size),
+    .argBuffer = arg_buf,
   };
-  memcpy(arg->argBuffer, buffer, buf_size);
+  if (buf_size) {
+    memcpy(arg->argBuffer, buffer, buf_size);
+  }
   em_promise_t done = emscripten_proxy_promise_with_ctx(
     emscripten_proxy_get_system_queue(),
     emscripten_main_runtime_thread_id(),

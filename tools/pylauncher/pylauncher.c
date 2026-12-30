@@ -154,6 +154,31 @@ static wchar_t* get_script_path() {
   return script_path_tools;
 }
 
+// Ctrl-C and Ctrl-Break go to every process on the console. Ignore those in this launcher,
+// to let the python child process respond to them.
+static BOOL WINAPI ignore_ctrl_c_handler(DWORD ctrl_type) {
+  return ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT;
+}
+
+static void setup_terminate_on_close_job() {
+  HANDLE job = CreateJobObjectW(NULL, NULL);
+  if (!job) {
+    fprintf(stderr, "pylauncher: CreateJobObjectW failed (%lu)\n", GetLastError());
+    abort();
+  }
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+  ZeroMemory(&info, sizeof(info));
+  info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info))) {
+    fprintf(stderr, "pylauncher: SetInformationJobObject failed (%lu)\n", GetLastError());
+    abort();
+  }
+  if (!AssignProcessToJobObject(job, GetCurrentProcess())) {
+    fprintf(stderr, "pylauncher: AssignProcessToJobObject failed (%lu)\n", GetLastError());
+    abort();
+  }
+}
+
 int main() {
   // Setting EMCC_LAUNCHER_DEBUG enabled debug output for the launcher itself.
   launcher_debug = GetEnvironmentVariableW(L"EMCC_LAUNCHER_DEBUG", NULL, 0);
@@ -206,9 +231,17 @@ int main() {
   si.cb = sizeof(si);
   ZeroMemory(&pi, sizeof(pi));
 
+  setup_terminate_on_close_job();
+
   dbg("pylauncher: running: %ls\n", command_line);
   if (!CreateProcessW(NULL, command_line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
     fprintf(stderr, "pylauncher: CreateProcess failed (%lu): %ls\n", GetLastError(), command_line);
+    abort();
+  }
+
+  // Registered an ignore handler for Ctrl-C, the spawned Python process will handle breaks.
+  if (!SetConsoleCtrlHandler(ignore_ctrl_c_handler, TRUE)) {
+    fprintf(stderr, "pylauncher: SetConsoleCtrlHandler failed (%lu)\n", GetLastError());
     abort();
   }
   WaitForSingleObject(pi.hProcess, INFINITE);

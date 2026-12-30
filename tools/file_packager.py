@@ -52,7 +52,7 @@ Usage:
   --separate-metadata Stores package metadata separately. Only applicable when preloading and js-output file is specified.
 
   --lz4 Uses LZ4. This compresses the data using LZ4 when this utility is run, then the client decompresses chunks on the fly, avoiding storing
-        the entire decompressed data in memory at once. See LZ4 in src/settings.js, you must build the main program with that flag.
+        the entire decompressed data in memory at once. See LZ4 in src/settings.toml, you must build the main program with that flag.
 
   --use-preload-plugins Tells the file packager to run preload plugins on the files as they are loaded. This performs tasks like decoding images
                         and audio using the browser's codecs.
@@ -359,10 +359,7 @@ def main():  # ruff: ignore[complex-structure, too-many-branches, too-many-state
     return 1
 
   # read response files very early on
-  try:
-    args = substitute_response_files(sys.argv[1:])
-  except OSError as e:
-    utils.exit_with_error(e)
+  args = substitute_response_files(sys.argv[1:])
 
   if '--help' in args:
     print(__doc__.strip())

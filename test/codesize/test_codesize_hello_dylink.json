@@ -1,10 +1,10 @@
 {
-  "a.out.js": 26512,
-  "a.out.js.gz": 11247,
+  "a.out.js": 26438,
+  "a.out.js.gz": 11248,
   "a.out.nodebug.wasm": 16979,
   "a.out.nodebug.wasm.gz": 8665,
-  "total": 43491,
-  "total_gz": 19912,
+  "total": 43417,
+  "total_gz": 19913,
   "sent": [
     "__syscall_stat64",
     "emscripten_resize_heap",

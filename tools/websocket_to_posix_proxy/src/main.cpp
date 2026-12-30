@@ -7,6 +7,12 @@
 #include <sys/types.h>
 #include <inttypes.h>
 
+#ifdef _MSC_VER
+#define strncasecmp _strnicmp
+#else
+#include <strings.h>
+#endif
+
 #include "posix_sockets.h"
 #include "threads.h"
 #include "sha1.h"
@@ -36,12 +42,33 @@ static void base64_encode(void *dst, const void *src, size_t len) { // thread-sa
 #define on_error(...) { fprintf(stderr, __VA_ARGS__); fflush(stderr); exit(1); }
 #define MIN(a, b) ((a) <= (b) ? (a) : (b))
 
-// Given a multiline string of HTTP headers, returns a pointer to the beginning
-// of the value of given header inside the string that was passed in.
-static int GetHttpHeader(const char *headers, const char *header, char *out, int maxBytesOut) { // thread-safe, re-entrant
-  const char *pos = strstr(headers, header);
-  if (!pos) return 0;
-  pos += strlen(header);
+// Returns the start of the line after the given one, or NULL if it is the last.
+static const char *NextLine(const char *line) {
+  const char *newline = strchr(line, '\n');
+  return newline ? newline + 1 : NULL;
+}
+
+// Returns a pointer to the value of the given header, or NULL if not present.
+// Header names are case-insensitive (e.g. Node.js sends them in lower case).
+static const char *FindHttpHeaderValue(const char *headers, const char *name) {
+  size_t len = strlen(name);
+  for (const char *line = headers; line; line = NextLine(line)) {
+    if (strncasecmp(line, name, len) == 0 && line[len] == ':') {
+      const char *value = line + len + 1;
+      return value + strspn(value, " \t"); // Skip whitespace after the colon.
+    }
+  }
+  return NULL;
+}
+
+// Given a multiline string of HTTP headers, copies the value of the given
+// header into out, and returns its length (0 if the header is not present).
+static int GetHttpHeader(const char *headers, const char *name, char *out, int maxBytesOut) { // thread-safe, re-entrant
+  const char *pos = FindHttpHeaderValue(headers, name);
+  if (!pos) {
+    out[0] = '\0';
+    return 0;
+  }
   const char *end = pos;
   while (*end != '\r' && *end != '\n' && *end != '\0') ++end;
   int numBytesToWrite = MIN((int)(end-pos), maxBytesOut-1);
@@ -54,7 +81,7 @@ static int GetHttpHeader(const char *headers, const char *header, char *out, int
 void SendHandshake(int fd, const char *request) {
   const char webSocketGlobalGuid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"; // 36 characters long
   char key[128+sizeof(webSocketGlobalGuid)];
-  GetHttpHeader(request, "Sec-WebSocket-Key: ", key, sizeof(key)/2);
+  GetHttpHeader(request, "Sec-WebSocket-Key", key, sizeof(key)/2);
   strcat(key, webSocketGlobalGuid);
 
   char sha1[21];

@@ -24,9 +24,14 @@ mi_decl_cold bool _mi_heap_invalid(const mi_heap_t* heap) {
   return false;
 }
 
-mi_theap_t* mi_heap_theap(mi_heap_t* heap) {
+mi_theap_t* mi_heap_get_theap(mi_heap_t* heap) {
   // if (heap==NULL) { heap = mi_heap_main(); }
   return _mi_heap_theap(heap);  // in prim/prim.h
+}
+
+// deprecated: use `mi_heap_get_theap` instead
+mi_theap_t* mi_heap_theap(mi_heap_t* heap) {
+  return mi_heap_get_theap(heap);
 }
 
 void mi_heap_set_numa_affinity(mi_heap_t* heap, int numa_node) {
@@ -93,7 +98,7 @@ static mi_decl_noinline mi_theap_t* mi_heap_init_theap(const mi_heap_t* const_he
   // create a fresh theap?
   if (theap==NULL) {
     // allocate a fresh theap (fails on out-of-memory or if the heap is deleted)
-    theap = _mi_theap_create(heap, mi_theap_get_default()->tld); // sets the theap thread local
+    theap = _mi_theap_create(heap, NULL); // sets the theap thread local
     if (theap==NULL) return NULL;
     _mi_heap_theap_set(heap, theap);
     mi_assert_internal(theap == (mi_theap_t*)_mi_thread_local_get(heap->theap));
@@ -103,7 +108,7 @@ static mi_decl_noinline mi_theap_t* mi_heap_init_theap(const mi_heap_t* const_he
 
 
 // a theap for which allocation returns NULL (see `alloc/alloc-generic.c:mi_theap_init`)
-// note: on a done thread the unavailable theap falls back to meta allocation so we return the empty theap instead
+// note: on a done thread the unavailable theap falls back to the detached theap so we return the empty theap instead
 static mi_theap_t* mi_theap_failed(void) {
   return (_mi_thread_is_done() ? _mi_theap_empty_get() : _mi_theap_unavailable());
 }
@@ -117,7 +122,7 @@ mi_decl_cold mi_theap_t* _mi_heap_theap_get_or_init(const mi_heap_t* heap)
   mi_theap_t* theap = (mi_theap_t*)_mi_thread_local_get(heap->theap);
   if mi_unlikely(theap==NULL) {
     if (_mi_thread_is_done()) {
-      // don't re-initialize; allocation in the main heap uses the meta-data theap while other heaps return NULL (see `alloc/alloc-generic.c`)
+      // don't re-initialize; allocation in the main heap uses the detached theap while other heaps return NULL (see `alloc/alloc-generic.c`)
       return (mi_addr(heap) == mi_addr(mi_heap_main()) ? _mi_theap_unavailable() : mi_theap_failed());
     }
     theap = mi_heap_init_theap(heap);
@@ -126,7 +131,8 @@ mi_decl_cold mi_theap_t* _mi_heap_theap_get_or_init(const mi_heap_t* heap)
   else if mi_unlikely(_mi_theap_is_unavailable(theap)) {
     return mi_theap_failed();  // released by this thread (see `mi_thread_heap_release`)
   }
-  _mi_theap_cached_set(theap);
+  mi_tld_t* const tld = theap->tld;
+  if (tld!=NULL) { _mi_theap_cached_set(theap, tld); }  // don't cache if detached by a concurrent heap delete
   return theap;
 }
 
@@ -137,7 +143,6 @@ void _mi_heap_init(mi_heap_t* heap, mi_thread_local_t theap_slot, mi_subproc_t* 
   heap->cookie = mi_heap_cookie(heap);
   heap->theap = theap_slot;
   heap->subproc = subproc;
-  heap->heap_seq = mi_atomic_increment_relaxed(&subproc->heap_total_count);
   heap->exclusive_arena = _mi_arena_from_id(exclusive_arena_id);
   heap->reclaim_on_free = mi_option_get(mi_option_page_reclaim_on_free);
   heap->numa_node = -1; // no initial affinity
@@ -161,8 +166,9 @@ void _mi_heap_init(mi_heap_t* heap, mi_thread_local_t theap_slot, mi_subproc_t* 
   mi_lock_init(&heap->os_abandoned_pages_lock);
   mi_lock_init(&heap->arena_pages_lock);
 
-  // push onto the subproc heaps
+  // push onto the subproc heaps (so the list is ordered by decreasing `heap_seq`, see `mi_subproc_visit_heaps`)
   mi_lock(&heap->subproc->heaps_lock) {
+    heap->heap_seq = mi_atomic_increment_relaxed(&subproc->heap_total_count);
     // inherit the profiler under the lock so a concurrent `mi_subproc_profile` either sees this heap or we see its profiler
     mi_atomic_store_ptr_relaxed(mi_profiler_t, &heap->profiler, mi_atomic_load_ptr_acquire(mi_profiler_t,&subproc->profiler));
     mi_heap_t* head = heap->subproc->heaps;
@@ -291,15 +297,15 @@ static void mi_heap_free(mi_heap_t* heap, bool acquire_heaps_lock) {
   }
 
   // remove the heap from the subproc
-  if (!is_main) {
-    mi_heap_stats_merge_to_main(heap);
-  }
-  else {
-    _mi_stats_merge_into(&heap->subproc->stats,&heap->stats);
-  }
   mi_atomic_decrement_relaxed(&heap->subproc->heap_count);
   mi_subproc_stat_decrease(heap->subproc, heaps, 1);
   mi_lock_maybe(&heap->subproc->heaps_lock, acquire_heaps_lock) {
+    if (!is_main) {
+      mi_heap_stats_merge_to_main(heap);
+    }
+    else {
+      _mi_stats_merge_into(&heap->subproc->stats,&heap->stats);
+    }
     mi_list_unlink_check(heap, prev, next, heap->subproc->heaps, NULL);
     if (heap->next!=NULL) { heap->next->prev = heap->prev; }
     if (heap->prev!=NULL) { heap->prev->next = heap->next; }
@@ -358,9 +364,23 @@ static void mi_heap_check_released(mi_heap_t* heap) {
 }
 #endif
 
+// A heap cannot be deleted while this thread holds its theaps lock (for example from within a block visitor of the heap)
+static bool mi_heap_can_delete(mi_heap_t* heap) {
+  if mi_unlikely(mi_lock_is_owned(&heap->theaps_lock)) {
+    _mi_error_message(EINVAL, "cannot delete or destroy a heap while it is being visited (heap %p)\n", heap);
+    return false;
+  }
+  if mi_unlikely(_mi_thread_in_callback() && mi_theap_is_initialized(_mi_heap_theap_peek(heap))) {
+    _mi_error_message(EINVAL, "cannot delete or destroy a heap used by this thread from within a callback (heap %p)\n", heap);
+    return false;
+  }
+  return true;
+}
+
 void mi_heap_delete(mi_heap_t* heap) {
   // if (heap==NULL) { heap = mi_heap_main(); }
   if (!mi_heap_handle_is_valid(heap)) return;
+  if (!mi_heap_can_delete(heap)) return;
   mi_heap_t* heap_main = mi_heap_get_heap_main(heap);
   if (heap == heap_main) {
     _mi_warning_message("cannot delete the main heap\n");
@@ -400,6 +420,7 @@ void mi_heap_destroy(mi_heap_t* heap) {
     _mi_warning_message("cannot destroy the main heap\n");
     return;
   }
+  if (!mi_heap_can_delete(heap)) return;
   _mi_heap_force_destroy(heap,true /* acquire subproc->heaps_lock */);
 }
 

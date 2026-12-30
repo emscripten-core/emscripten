@@ -175,20 +175,20 @@ if (ENVIRONMENT_IS_WORKER) {
 // refer to Module (if they choose; they can also define Module)
 {{{ preJS() }}}
 
-#if !SINGLE_FILE
+#if !SINGLE_FILE && !WASM2JS
 
 #if PTHREADS
 if (!ENVIRONMENT_IS_PTHREAD) {
 #endif
 
-#if ENVIRONMENT_MAY_BE_NODE && !WASM2JS
+#if ENVIRONMENT_MAY_BE_NODE
 if (ENVIRONMENT_IS_NODE) {
   var fs = require('node:fs');
   Module['wasm'] = fs.readFileSync(__dirname + '/{{{ TARGET_BASENAME }}}.wasm');
 }
 #endif
 
-#if ENVIRONMENT_MAY_BE_SHELL && !WASM2JS
+#if ENVIRONMENT_MAY_BE_SHELL
 if (ENVIRONMENT_IS_SHELL) {
   Module['wasm'] = read('{{{ TARGET_BASENAME }}}.wasm', 'binary');
 }
@@ -198,5 +198,5 @@ if (ENVIRONMENT_IS_SHELL) {
 }
 #endif
 
-#endif // !SINGLE_FILE
+#endif // !SINGLE_FILE && !WASM2JS
 

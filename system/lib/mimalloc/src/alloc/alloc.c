@@ -45,6 +45,7 @@ static mi_decl_noinline void mi_page_block_setup_padding(mi_page_t* page, mi_blo
     for (size_t i = 0; i < maxpad; i++) { fill[i] = MI_DEBUG_PADDING; }
   }
   #endif
+  mi_track_mem_noaccess((uint8_t*)padding - delta, (size_t)delta + sizeof(mi_padding_t));  // so overflows are caught on access
 }
 #endif
 
@@ -180,7 +181,7 @@ static mi_decl_forceinline mi_decl_restrict void* mi_page_malloc_zero(mi_theap_t
 }
 
 // extra entries for improved efficiency in `alloc/alloc-aligned.c` (and in `alloc/alloc-generic.c:mi_malloc_generic`.
-extern mi_decl_restrict void* _mi_page_malloc_zero(mi_theap_t* theap, mi_page_t* page, size_t size, bool zero) mi_attr_noexcept {
+extern mi_decl_forceinline mi_decl_restrict void* _mi_page_malloc_zero(mi_theap_t* theap, mi_page_t* page, size_t size, bool zero) mi_attr_noexcept {
   return mi_page_malloc_zero(theap, page, size, theap->sample_countdown, zero, false, NULL);
 }
 
@@ -570,10 +571,11 @@ void _mi_page_reset_tail(const mi_page_t* page, void* p, size_t newsize, size_t 
   _mi_os_reset(mi_page_subproc(page), (uint8_t*)p + newsize, usable - newsize, true);  // eager as it can be large; aligns inward to whole OS pages
 }
 
-static mi_decl_forceinline void* mi_theap_realloc_zero_ex(mi_theap_t* theap, void* p, size_t newsize, bool zero, size_t* pusable_size_pre, size_t* pusable_size_post) mi_attr_noexcept {
+static mi_decl_forceinline void* mi_theap_realloc_zero_ex(mi_theap_t* theap, void* p, size_t oldsize, size_t newsize, bool zero, size_t* pusable_size_pre, size_t* pusable_size_post) mi_attr_noexcept {
   // if p == NULL then behave as malloc.
   // else if size == 0 then reallocate to a zero-sized block (and don't return NULL, just as mi_malloc(0)).
   // (this means that returning NULL always indicates an error, and `p` will not have been freed in that case.)
+  // `oldsize` is clamped to the usable size; we copy up to `min(oldsize,newsize)` and zero from there up to the usable size.
   const mi_page_t* page;
   size_t size;
   if (p==NULL) {
@@ -591,8 +593,9 @@ static mi_decl_forceinline void* mi_theap_realloc_zero_ex(mi_theap_t* theap, voi
     size = _mi_page_usable_size(page,p);
     if (pusable_size_pre!=NULL) { *pusable_size_pre = size; }
   }
+  if (oldsize > size) { oldsize = size; }
   // check if we can reuse the existing block
-  if mi_unlikely(mi_realloc_is_in_place(page,size,newsize) && newsize>0) { // note: newsize must be > 0 or otherwise we return NULL for realloc(NULL,0)
+  if mi_unlikely(newsize>0 && mi_realloc_is_in_place(page,size,newsize)) { // note: newsize must be > 0 or otherwise we return NULL for realloc(NULL,0)
     mi_assert_internal(page!=NULL); // note: page!=NULL (since if p==NULL, we have size=0 and size>=newsize>0
     #if MI_THEAP_INITASNULL
     if (theap!=NULL)
@@ -603,6 +606,7 @@ static mi_decl_forceinline void* mi_theap_realloc_zero_ex(mi_theap_t* theap, voi
         // todo: do not track as the usable size is still the same in the free; adjust potential padding?
         // mi_track_resize(p,size,newsize)
         // if (newsize < size) { mi_track_mem_noaccess((uint8_t*)p + newsize, size - newsize); }
+        if (zero && newsize > oldsize) { mi_memzero((uint8_t*)p + oldsize, size - oldsize); }
         mi_realloc_shrink_in_place(page, p, newsize, size);
         void* const q = mi_ptr_bounded(p, mi_bounds_user_size(newsize));
         if (pusable_size_post!=NULL) { *pusable_size_post = _mi_page_usable_size(page,q); }
@@ -614,13 +618,12 @@ static mi_decl_forceinline void* mi_theap_realloc_zero_ex(mi_theap_t* theap, voi
   mi_page_t* newpage; // use block_size for zero-ing, issue #763
   void* const newp = _mi_theap_malloc_zero(theap,newsize,false /* no zero */,0,&newpage);
   if mi_likely(newp != NULL) {
-    const size_t copy_size  = (newsize > size ? size : newsize);
-    const size_t zero_start = mi_align_down( (copy_size >= sizeof(intptr_t) ? copy_size - sizeof(intptr_t) : 0), sizeof(intptr_t)); // also set last word in the previous allocation to zero to ensure any padding is zero-initialized
+    const size_t copy_size = (newsize > oldsize ? oldsize : newsize);
     const size_t usable = _mi_page_usable_size(newpage,newp);
     mi_assert_internal(usable >= newsize);
     if (pusable_size_post!=NULL) { *pusable_size_post = usable; }
-    if (zero && usable > zero_start) {
-      mi_memzero_aligned((uint8_t*)newp + zero_start, usable - zero_start);
+    if (zero && usable > copy_size) {
+      mi_memzero((uint8_t*)newp + copy_size, usable - copy_size);
     }
     else if (newsize == 0) {
       ((uint8_t*)newp)[0] = 0; // work around for applications that expect zero-reallocation to be zero initialized (issue #725)
@@ -634,8 +637,8 @@ static mi_decl_forceinline void* mi_theap_realloc_zero_ex(mi_theap_t* theap, voi
   return newp;
 }
 
-void* _mi_theap_realloc_zero(mi_theap_t* theap, void* p, size_t newsize, bool zero) mi_attr_noexcept {
-  return mi_theap_realloc_zero_ex(theap,p,newsize,zero,NULL,NULL);
+void* _mi_theap_realloc_zero(mi_theap_t* theap, void* p, size_t oldsize, size_t newsize, bool zero) mi_attr_noexcept {
+  return mi_theap_realloc_zero_ex(theap,p,oldsize,newsize,zero,NULL,NULL);
 }
 
 // for theap_realloc/rezalloc we allow theap==NULL to reduce variants
@@ -644,23 +647,23 @@ mi_decl_nodiscard mi_decl_func_align void* mi_theap_realloc(mi_theap_t* theap, v
     return mi_theap_malloc(theap,newsize);
   }
   else {
-    return _mi_theap_realloc_zero(theap, p, newsize, false);
+    return _mi_theap_realloc_zero(theap, p, SIZE_MAX, newsize, false);
   }
 }
 
-mi_decl_nodiscard void* mi_theap_rezalloc(mi_theap_t* theap, void* p, size_t newsize) mi_attr_noexcept {
+mi_decl_nodiscard void* mi_theap_rezalloc_sized(mi_theap_t* theap, void* p, size_t oldsize, size_t newsize) mi_attr_noexcept {
   if (p==NULL) {
     return mi_theap_zalloc(theap,newsize);
   }
   else {
-    return _mi_theap_realloc_zero(theap, p, newsize, true);
+    return _mi_theap_realloc_zero(theap, p, oldsize, newsize, true);
   }
 }
 
-static void* mi_theap_recalloc(mi_theap_t* theap, void* p, size_t count, size_t size) mi_attr_noexcept {
+static void* mi_theap_recalloc_sized(mi_theap_t* theap, void* p, size_t oldcount, size_t newcount, size_t size) mi_attr_noexcept {
   size_t total;
-  if (mi_count_size_overflow(count, size, &total)) return NULL;
-  return mi_theap_rezalloc(theap, p, total);
+  if (mi_count_size_overflow(newcount, size, &total)) return NULL;
+  return mi_theap_rezalloc_sized(theap, p, mi_count_size_saturate(oldcount, size), total);
 }
 
 mi_decl_nodiscard mi_decl_func_align void* mi_realloc(void* p, size_t newsize) mi_attr_noexcept {
@@ -674,7 +677,7 @@ mi_decl_nodiscard void* mi_reallocn(void* p, size_t count, size_t size) mi_attr_
 }
 
 mi_decl_nodiscard void* mi_urealloc(void* p, size_t newsize, size_t* pusable_size_pre, size_t* pusable_size_post) mi_attr_noexcept {
-  return mi_theap_realloc_zero_ex(_mi_theap_default(),p,newsize, false, pusable_size_pre, pusable_size_post);
+  return mi_theap_realloc_zero_ex(_mi_theap_default(),p,SIZE_MAX,newsize, false, pusable_size_pre, pusable_size_post);
 }
 
 // Reallocate but free `p` on errors
@@ -688,12 +691,12 @@ mi_decl_nodiscard void* mi_reallocf(void* p, size_t newsize) mi_attr_noexcept {
   return mi_theap_reallocf(_mi_theap_default(),p,newsize);
 }
 
-mi_decl_nodiscard void* mi_rezalloc(void* p, size_t newsize) mi_attr_noexcept {
-  return mi_theap_rezalloc(_mi_theap_default(), p, newsize);
+mi_decl_nodiscard void* mi_rezalloc_sized(void* p, size_t oldsize, size_t newsize) mi_attr_noexcept {
+  return mi_theap_rezalloc_sized(_mi_theap_default(), p, oldsize, newsize);
 }
 
-mi_decl_nodiscard void* mi_recalloc(void* p, size_t count, size_t size) mi_attr_noexcept {
-  return mi_theap_recalloc(_mi_theap_default(), p, count, size);
+mi_decl_nodiscard void* mi_recalloc_sized(void* p, size_t oldcount, size_t newcount, size_t size) mi_attr_noexcept {
+  return mi_theap_recalloc_sized(_mi_theap_default(), p, oldcount, newcount, size);
 }
 
 mi_decl_nodiscard void* mi_heap_realloc(mi_heap_t* heap, void* p, size_t newsize) mi_attr_noexcept {
@@ -711,12 +714,58 @@ mi_decl_nodiscard void* mi_heap_reallocf(mi_heap_t* heap, void* p, size_t newsiz
   return mi_theap_reallocf(_mi_heap_theap(heap), p, newsize);
 }
 
-mi_decl_nodiscard void* mi_heap_rezalloc(mi_heap_t* heap, void* p, size_t newsize) mi_attr_noexcept {
-  return mi_theap_rezalloc(_mi_heap_theap(heap), p, newsize);
+mi_decl_nodiscard void* mi_heap_rezalloc_sized(mi_heap_t* heap, void* p, size_t oldsize, size_t newsize) mi_attr_noexcept {
+  return mi_theap_rezalloc_sized(_mi_heap_theap(heap), p, oldsize, newsize);
 }
 
-mi_decl_nodiscard void* mi_heap_recalloc(mi_heap_t* heap, void* p, size_t count, size_t size) mi_attr_noexcept {
-  return mi_theap_recalloc(_mi_heap_theap(heap), p, count, size);
+mi_decl_nodiscard void* mi_heap_recalloc_sized(mi_heap_t* heap, void* p, size_t oldcount, size_t newcount, size_t size) mi_attr_noexcept {
+  return mi_theap_recalloc_sized(_mi_heap_theap(heap), p, oldcount, newcount, size);
+}
+
+
+// Deprecated binary compatible entry points that zero from the usable size of `p` (as `SIZE_MAX` is clamped to the usable size).
+
+mi_decl_nodiscard void* (mi_rezalloc)(void* p, size_t newsize) mi_attr_noexcept {
+  return mi_rezalloc_sized(p, SIZE_MAX, newsize);
+}
+mi_decl_nodiscard void* (mi_recalloc)(void* p, size_t newcount, size_t size) mi_attr_noexcept {
+  return mi_recalloc_sized(p, SIZE_MAX, newcount, size);
+}
+mi_decl_nodiscard void* (mi_rezalloc_aligned)(void* p, size_t newsize, size_t alignment) mi_attr_noexcept {
+  return mi_rezalloc_aligned_sized(p, SIZE_MAX, newsize, alignment);
+}
+mi_decl_nodiscard void* (mi_rezalloc_aligned_at)(void* p, size_t newsize, size_t alignment, size_t offset) mi_attr_noexcept {
+  return mi_rezalloc_aligned_at_sized(p, SIZE_MAX, newsize, alignment, offset);
+}
+mi_decl_nodiscard void* (mi_recalloc_aligned)(void* p, size_t newcount, size_t size, size_t alignment) mi_attr_noexcept {
+  return mi_recalloc_aligned_sized(p, SIZE_MAX, newcount, size, alignment);
+}
+mi_decl_nodiscard void* (mi_recalloc_aligned_at)(void* p, size_t newcount, size_t size, size_t alignment, size_t offset) mi_attr_noexcept {
+  return mi_recalloc_aligned_at_sized(p, SIZE_MAX, newcount, size, alignment, offset);
+}
+mi_decl_nodiscard void* (mi_heap_rezalloc)(mi_heap_t* heap, void* p, size_t newsize) mi_attr_noexcept {
+  return mi_heap_rezalloc_sized(heap, p, SIZE_MAX, newsize);
+}
+mi_decl_nodiscard void* (mi_heap_recalloc)(mi_heap_t* heap, void* p, size_t newcount, size_t size) mi_attr_noexcept {
+  return mi_heap_recalloc_sized(heap, p, SIZE_MAX, newcount, size);
+}
+mi_decl_nodiscard void* (mi_heap_rezalloc_aligned)(mi_heap_t* heap, void* p, size_t newsize, size_t alignment) mi_attr_noexcept {
+  return mi_heap_rezalloc_aligned_sized(heap, p, SIZE_MAX, newsize, alignment);
+}
+mi_decl_nodiscard void* (mi_heap_rezalloc_aligned_at)(mi_heap_t* heap, void* p, size_t newsize, size_t alignment, size_t offset) mi_attr_noexcept {
+  return mi_heap_rezalloc_aligned_at_sized(heap, p, SIZE_MAX, newsize, alignment, offset);
+}
+mi_decl_nodiscard void* (mi_heap_recalloc_aligned)(mi_heap_t* heap, void* p, size_t newcount, size_t size, size_t alignment) mi_attr_noexcept {
+  return mi_heap_recalloc_aligned_sized(heap, p, SIZE_MAX, newcount, size, alignment);
+}
+mi_decl_nodiscard void* (mi_heap_recalloc_aligned_at)(mi_heap_t* heap, void* p, size_t newcount, size_t size, size_t alignment, size_t offset) mi_attr_noexcept {
+  return mi_heap_recalloc_aligned_at_sized(heap, p, SIZE_MAX, newcount, size, alignment, offset);
+}
+mi_decl_nodiscard void* (mi_theap_rezalloc)(mi_theap_t* theap, void* p, size_t newsize) mi_attr_noexcept {
+  return mi_theap_rezalloc_sized(theap, p, SIZE_MAX, newsize);
+}
+mi_decl_nodiscard void* (mi_theap_rezalloc_aligned)(mi_theap_t* theap, void* p, size_t newsize, size_t alignment) mi_attr_noexcept {
+  return mi_theap_rezalloc_aligned_sized(theap, p, SIZE_MAX, newsize, alignment);
 }
 
 
@@ -1117,7 +1166,7 @@ mi_decl_nodiscard void* mi_new_reallocn(void* p, size_t newcount, size_t size) {
 // ensure explicit external inline definitions are emitted!
 // ------------------------------------------------------
 
-#ifdef __cplusplus
+#if defined(__cplusplus) || defined(_MSC_VER)
 void* _mi_externs[] = {
   (void*)&_mi_page_malloc_zero,
   (void*)&_mi_theap_malloc_zero,
@@ -1131,8 +1180,7 @@ void* _mi_externs[] = {
   (void*)&mi_zalloc,
   (void*)&mi_zalloc_small,
   (void*)&mi_heap_malloc,
-  (void*)&mi_heap_malloc_small,
-  (void*)&mi_malloc_aligned
+  (void*)&mi_heap_malloc_small
   // (void*)&mi_theap_alloc_new,
   // (void*)&mi_theap_alloc_new_n
 };

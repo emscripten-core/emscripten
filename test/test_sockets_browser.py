@@ -5,6 +5,7 @@
 
 import os
 import shutil
+import socket
 
 if __name__ == '__main__':
   raise Exception('do not run this file directly; do something like: test/runner sockets_browser')
@@ -27,6 +28,7 @@ from sockets_common import (
   PythonTcpEchoServerProcess,
   WebsockifyServerHarness,
   requires_python_dev_packages,
+  verify_tcp_connection,
 )
 
 from tools.utils import path_from_root
@@ -187,6 +189,27 @@ class sockets_browser(BrowserCore):
   def test_websocket_new(self):
     self.btest_exit('websocket/test_websocket_new.c', cflags=['-lwebsocket'])
 
+  # HTTP header names are case-insensitive, and some clients (e.g. Node.js) send them in lower case.
+  def check_proxy_handshake_with_lower_case_headers(self, port):
+    request = ('GET / HTTP/1.1\r\n'
+               f'host: localhost:{port}\r\n'
+               'upgrade: websocket\r\n'
+               'connection: Upgrade\r\n'
+               'sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n'
+               'sec-websocket-version: 13\r\n'
+               '\r\n')
+    self.assertTrue(verify_tcp_connection(port))
+    with socket.create_connection(('127.0.0.1', port)) as sock:
+      sock.sendall(request.encode())
+      response = b''
+      while b'\r\n\r\n' not in response:
+        data = sock.recv(1024)
+        if not data:
+          break
+        response += data
+    # The accept value for this key, from the example in RFC 6455
+    self.assertContained('Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=', response.decode())
+
   # Test that native POSIX sockets API can be used by proxying calls to an intermediate WebSockets
   # -> POSIX sockets bridge server
   def test_posix_proxy_sockets(self):
@@ -199,6 +222,7 @@ class sockets_browser(BrowserCore):
       proxy_server = self.in_dir('websocket_to_posix_proxy')
 
     with BackgroundServerProcess([proxy_server, '8080']):
+      self.check_proxy_handshake_with_lower_case_headers(8080)
       with PythonTcpEchoServerProcess('7777'):
         # Build and run the TCP echo client program with Emscripten
         self.btest_exit('websocket/tcp_echo_client.c', cflags=['-lwebsocket', '-sPROXY_POSIX_SOCKETS', '-pthread', '-sPROXY_TO_PTHREAD'])

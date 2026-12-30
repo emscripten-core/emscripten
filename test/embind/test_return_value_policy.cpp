@@ -183,7 +183,7 @@ int main() {
     value = Module.getValueDefault();
     value.delete();
     Module.assertDefault(1);
-    Module.assertCopy(1);
+    Module.assertMove(1);
     Module.assertDestructed(2);
     Module.assertAllCountsZero();
 
@@ -303,9 +303,8 @@ int main() {
     valueProp = valueHolder.getterValueDefault;
     assert(valueProp instanceof Module.Value);
     valueProp.delete();
-    // TODO: Investigate if this can be made to only create one copy. The getter
-    // wrapper appears to create an extra copy.
-    Module.assertCopy(2);
+    Module.assertCopy(1);
+    Module.assertMove(1);
     Module.assertDestructed(2);
     Module.assertAllCountsZero();
 
@@ -333,9 +332,8 @@ int main() {
     valueProp = valueHolder.getterSetterValueDefault;
     assert(valueProp instanceof Module.Value);
     valueProp.delete();
-    // TODO: Investigate if this can be made to only create one copy. The getter
-    // wrapper appears to create an extra copy.
-    Module.assertCopy(2);
+    Module.assertCopy(1);
+    Module.assertMove(1);
     Module.assertDestructed(2);
     Module.assertAllCountsZero();
 

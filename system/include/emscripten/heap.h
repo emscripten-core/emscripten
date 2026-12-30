@@ -30,7 +30,7 @@ uintptr_t *emscripten_get_sbrk_ptr(void);
 // Attempts to geometrically or linearly increase the size of the WebAssembly
 // memory (referred to as heap for legacy reason) so that its new size is at
 // least `requested_size` bytes. The size may be overallocated, see
-// src/settings.js variables MEMORY_GROWTH_GEOMETRIC_STEP,
+// src/settings.toml variables MEMORY_GROWTH_GEOMETRIC_STEP,
 // MEMORY_GROWTH_GEOMETRIC_CAP and MEMORY_GROWTH_LINEAR_STEP. This function
 // cannot be used to shrink the size of the memory.
 // Returns true on success, false otherwise.

@@ -75,12 +75,13 @@ int main() {
 
   // Test large size reads and writes multiple times.
   char buf3[100] = {};
+  char buf4[10000] = {};
   int fd6 = open("/testFile", O_RDWR | O_CREAT, S_IRWXU);
   errno = 0;
   printf("Wrote %zi bytes\n", write(fd6, msg, strlen(msg) + 20));
   printf("Wrote %zi bytes\n", write(fd6, msg, strlen(msg)));
   printf("Wrote %zi bytes\n", write(fd6, msg, strlen(msg) + 30));
-  printf("Read %zi bytes\n", read(fd6, buf, 10000));
+  printf("Read %zi bytes\n", read(fd6, buf4, sizeof buf4));
 
   int fd7 = open("/testFile", O_RDWR);
   assert(errno == 0);

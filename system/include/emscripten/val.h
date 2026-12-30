@@ -54,15 +54,12 @@ enum {
   _EMVAL_LAST_RESERVED_HANDLE = 8,
 };
 
-typedef struct _EM_DESTRUCTORS* EM_DESTRUCTORS;
 typedef struct _EM_INVOKER* EM_INVOKER;
 typedef double EM_GENERIC_WIRE_TYPE;
 typedef const void* EM_VAR_ARGS;
 
 void _emval_incref(EM_VAL value);
 void _emval_decref(EM_VAL value);
-
-void _emval_run_destructors(EM_DESTRUCTORS handle);
 
 EM_VAL _emval_new_array(void);
 EM_VAL _emval_new_array_from_memory_view(EM_VAL mv);
@@ -75,7 +72,13 @@ EM_VAL _emval_new_u16string(const char16_t*);
 EM_VAL _emval_get_global(const char* name);
 EM_VAL _emval_get_module_property(const char* name);
 EM_VAL _emval_get_property(EM_VAL object, EM_VAL key);
+EM_VAL _emval_get_property_cstring(EM_VAL object, const char* key);
+EM_VAL _emval_get_property_std_string(EM_VAL object, const char* ptr, size_t len);
+EM_VAL _emval_get_property_number(EM_VAL object, double key);
 void _emval_set_property(EM_VAL object, EM_VAL key, EM_VAL value);
+void _emval_set_property_cstring(EM_VAL object, const char* key, EM_VAL value);
+void _emval_set_property_std_string(EM_VAL object, const char* key, const char* ptr, size_t len);
+void _emval_set_property_number(EM_VAL object, const char* key, double value);
 
 bool _emval_equals(EM_VAL first, EM_VAL second);
 bool _emval_strictly_equals(EM_VAL first, EM_VAL second);
@@ -93,13 +96,11 @@ EM_GENERIC_WIRE_TYPE _emval_invoke(
     EM_INVOKER caller,
     EM_VAL handle,
     const char* methodName,
-    EM_DESTRUCTORS* destructors,
     EM_VAR_ARGS argv);
 int64_t _emval_invoke_i64(
     EM_INVOKER caller,
     EM_VAL handle,
     const char* methodName,
-    EM_DESTRUCTORS* destructors,
     EM_VAR_ARGS argv);
 EM_VAL _emval_typeof(EM_VAL value);
 bool _emval_instanceof(EM_VAL object, EM_VAL constructor);
@@ -107,6 +108,7 @@ bool _emval_is_number(EM_VAL object);
 bool _emval_is_string(EM_VAL object);
 bool _emval_in(EM_VAL item, EM_VAL object);
 bool _emval_delete(EM_VAL object, EM_VAL property);
+bool _emval_delete_cstring(EM_VAL object, const char* property);
 bool _emval_is_catchable_cpp_exception_object(EM_VAL object);
 [[noreturn]] bool _emval_throw(EM_VAL object);
 EM_VAL _emval_await(EM_VAL promise);
@@ -126,24 +128,6 @@ struct symbol_registrar {
   symbol_registrar() {
     internal::_emval_register_symbol(address);
   }
-};
-
-struct DestructorsRunner {
-public:
-  explicit DestructorsRunner(EM_DESTRUCTORS d)
-      : destructors(d)
-  {}
-  ~DestructorsRunner() {
-    if (destructors) {
-      _emval_run_destructors(destructors);
-    }
-  }
-
-  DestructorsRunner(const DestructorsRunner&) = delete;
-  void operator=(const DestructorsRunner&) = delete;
-
-private:
-  EM_DESTRUCTORS destructors;
 };
 
 template<typename WireType>
@@ -245,6 +229,29 @@ void writeGenericWireType(GenericWireType*& cursor, T wt) {
   ++cursor;
 }
 
+template<typename T>
+inline constexpr bool is_cstring_v =
+    std::is_same<std::remove_cv_t<T>, const char*>::value ||
+    (std::is_array<T>::value &&
+     std::is_same<std::remove_const_t<std::remove_extent_t<T>>, char>::value);
+
+// Matches the types registered as JS numbers (not BigInt) in bind.cpp.
+template<typename T>
+inline constexpr bool is_emval_js_number_v =
+    std::is_same<T, char>::value ||
+    std::is_same<T, signed char>::value ||
+    std::is_same<T, unsigned char>::value ||
+    std::is_same<T, signed short>::value ||
+    std::is_same<T, unsigned short>::value ||
+    std::is_same<T, signed int>::value ||
+    std::is_same<T, unsigned int>::value ||
+#ifndef __wasm64__
+    std::is_same<T, signed long>::value ||
+    std::is_same<T, unsigned long>::value ||
+#endif
+    std::is_same<T, float>::value ||
+    std::is_same<T, double>::value;
+
 inline void writeGenericWireTypes(GenericWireType*&) {
 }
 
@@ -275,6 +282,20 @@ struct WireTypePack {
 private:
   std::array<GenericWireType, PackSize<Args...>::value> elements;
 };
+
+template<typename RetWire>
+EMSCRIPTEN_ALWAYS_INLINE RetWire invokeEmval(
+    EM_INVOKER mc,
+    EM_VAL handle,
+    const char* methodName,
+    EM_VAR_ARGS argv) {
+  if constexpr (std::is_integral<RetWire>::value && sizeof(RetWire) == 8) {
+    // 64-bit integers can't go through "generic wire type" because double and int64 have different ABI.
+    return static_cast<RetWire>(_emval_invoke_i64(mc, handle, methodName, argv));
+  } else {
+    return GenericWireTypeConverter<RetWire>::from(_emval_invoke(mc, handle, methodName, argv));
+  }
+}
 
 template<EM_INVOKER_KIND Kind, typename ReturnType, size_t ArgCount>
 inline void recordEmvalInvokerDescriptor() {
@@ -502,17 +523,48 @@ public:
 
   template<typename T>
   val operator[](const T& key) const {
-    return val(internal::_emval_get_property(as_handle(), val_ref(key).as_handle()));
+    using Base = std::remove_cv_t<T>;
+    if constexpr (internal::is_cstring_v<T>) {
+      return val(internal::_emval_get_property_cstring(as_handle(), key));
+    } else if constexpr (std::is_same<Base, std::string>::value) {
+      return val(internal::_emval_get_property_std_string(as_handle(), key.data(), key.size()));
+    } else if constexpr (internal::is_emval_js_number_v<Base>) {
+      return val(internal::_emval_get_property_number(as_handle(), static_cast<double>(key)));
+    } else {
+      return val(internal::_emval_get_property(as_handle(), val_ref(key).as_handle()));
+    }
   }
 
   template<typename K, typename V, typename... Policies>
   void set(const K& key, const V& value, Policies... policies) {
-    internal::_emval_set_property(as_handle(), val_ref(key).as_handle(), val_ref(value, policies...).as_handle());
+    if constexpr (internal::is_cstring_v<K>) {
+      if constexpr (sizeof...(Policies) == 0) {
+        using BaseV = std::remove_cv_t<V>;
+        if constexpr (std::is_base_of<val, BaseV>::value) {
+          // Borrow directly so val_ref's template overload doesn't copy val subclasses.
+          internal::_emval_set_property_cstring(as_handle(), key, value.as_handle());
+          return;
+        } else if constexpr (std::is_same<BaseV, std::string>::value) {
+          internal::_emval_set_property_std_string(as_handle(), key, value.data(), value.size());
+          return;
+        } else if constexpr (internal::is_emval_js_number_v<BaseV>) {
+          internal::_emval_set_property_number(as_handle(), key, static_cast<double>(value));
+          return;
+        }
+      }
+      internal::_emval_set_property_cstring(as_handle(), key, val_ref(value, policies...).as_handle());
+    } else {
+      internal::_emval_set_property(as_handle(), val_ref(key).as_handle(), val_ref(value, policies...).as_handle());
+    }
   }
 
   template<typename T>
   bool delete_(const T& property) const {
-    return internal::_emval_delete(as_handle(), val_ref(property).as_handle());
+    if constexpr (internal::is_cstring_v<T>) {
+      return internal::_emval_delete_cstring(as_handle(), property);
+    } else {
+      return internal::_emval_delete(as_handle(), val_ref(property).as_handle());
+    }
   }
 
   template<typename... Args>
@@ -606,12 +658,12 @@ private:
   static Ret internalCall(EM_VAL handle, const char *methodName, Args&&... args) {
     using namespace internal;
     using Policy = WithPolicies<FilterTypes<isPolicy, Args...>>;
-    auto filteredArgs = Filter<isNotPolicy>(args...);
+    auto filteredArgs = Filter<isNotPolicy>(std::forward<Args>(args)...);
     return std::apply(
         [&](auto&&... actualArgs) -> decltype(auto) {
           return internalCallWithPolicy<Kind, Policy, Ret>(handle, methodName, std::forward<decltype(actualArgs)>(actualArgs)...);
         },
-        filteredArgs
+        std::move(filteredArgs)
     );
   }
 
@@ -627,27 +679,17 @@ private:
       _emval_create_invoker(argTypes.getCount(), argTypes.getTypes(), Kind));
 
     WireTypePack<Args...> argv(std::forward<Args>(args)...);
-    EM_DESTRUCTORS destructors = nullptr;
 
-    RetWire result;
-    if constexpr (std::is_integral<RetWire>::value && sizeof(RetWire) == 8) {
-      // 64-bit integers can't go through "generic wire type" because double and int64 have different ABI.
-      result = static_cast<RetWire>(_emval_invoke_i64(
-        mc,
-        handle,
-        methodName,
-        &destructors,
-        argv));
+    if constexpr (std::is_void_v<Ret>) {
+      invokeEmval<RetWire>(mc, handle, methodName, argv);
     } else {
-      result = GenericWireTypeConverter<RetWire>::from(_emval_invoke(
-        mc,
-        handle,
-        methodName,
-        &destructors,
-        argv));
+      using FromWire = decltype(BindingType<Ret>::fromWireType(std::declval<RetWire>()));
+      if constexpr (is_wire_ref<std::remove_cv_t<std::remove_reference_t<FromWire>>>::value) {
+        return BindingType<Ret>::fromWireType(invokeEmval<RetWire>(mc, handle, methodName, argv)).get();
+      } else {
+        return BindingType<Ret>::fromWireType(invokeEmval<RetWire>(mc, handle, methodName, argv));
+      }
     }
-    DestructorsRunner rd(destructors);
-    return BindingType<Ret>::fromWireType(result);
   }
 
   template<typename T, typename... Policies>

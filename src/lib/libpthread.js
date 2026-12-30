@@ -379,9 +379,6 @@ var LibraryPThread = {
       // object are present. Proxy known handlers back to the main thread if specified.
       var handlers = [];
       var knownHandlers = [
-#if expectToReceiveOnModule('onExit')
-        'onExit',
-#endif
 #if !MINIMAL_RUNTIME
 #if expectToReceiveOnModule('onAbort')
         'onAbort',
@@ -1304,6 +1301,9 @@ var LibraryPThread = {
     });
   },
 
+  $mailboxGeneration__internal: true,
+  $mailboxGeneration: 0,
+
   _emscripten_thread_mailbox_await: (pthread_ptr) => {
     if (!waitAsyncPolyfilled) {
       // Wait on the pthread's initial self-pointer field because it is easy and
@@ -1316,7 +1316,12 @@ var LibraryPThread = {
 #if ASSERTIONS
       assert(wait.async);
 #endif
-      wait.value.then(checkMailbox);
+      // Ignore stale waitAsync callbacks if a newer waiter has since been
+      // registered (for example after clearMailboxAwait() and worker reuse).
+      var gen = ++mailboxGeneration;
+      wait.value.then(() => {
+        if (gen == mailboxGeneration) checkMailbox();
+      });
       var waitingAsync = pthread_ptr + {{{ C_STRUCTS.pthread.waiting_async }}};
       Atomics.store(HEAP32, {{{ getHeapOffset('waitingAsync', 'i32') }}}, 1);
     }

@@ -33,10 +33,26 @@ Dummy * makeDummy() {
   return new Dummy();
 }
 
+struct Counted {
+  static inline int copies = 0;
+  static inline int moves = 0;
+
+  Counted() = default;
+  Counted(const Counted&) { ++copies; }
+  Counted(Counted&&) { ++moves; }
+};
+
+struct MoveOnly {
+  MoveOnly() = default;
+  MoveOnly(MoveOnly&&) = default;
+};
+
 EMSCRIPTEN_BINDINGS(test_bindings) {
   emscripten::class_<Dummy>("Dummy");
   emscripten::function("throw_js_error", &throw_js_error);
   emscripten::function("makeDummy", &makeDummy, emscripten::allow_raw_pointers());
+  emscripten::class_<Counted>("Counted");
+  emscripten::class_<MoveOnly>("MoveOnly");
 }
 
 int main() {
@@ -721,6 +737,32 @@ int main() {
   EM_ASM(
     globalThis.staticDummy.delete();
   );
+
+  test("rvalue arguments are moved, not copied");
+  EM_ASM(
+    globalThis.a = function(obj) {
+      obj.delete();
+    };
+    globalThis.b = {
+      f(obj) {
+        obj.delete();
+      }
+    };
+  );
+  Counted counted;
+  val::global("a")(counted);
+  ensure(Counted::copies == 1 && Counted::moves == 0);
+  Counted::copies = 0;
+  val::global("a")(Counted());
+  val::global("b").call<void>("f", Counted());
+  val::global("a").new_(Counted());
+  val(Counted()).call<void>("delete");
+  ensure(Counted::copies == 0 && Counted::moves == 4);
+  // Move-only types compile only when moved.
+  val::global("a")(MoveOnly());
+  val::global("b").call<void>("f", MoveOnly());
+  val::global("a").new_(MoveOnly());
+  val(MoveOnly()).call<void>("delete");
 
   printf("end\n");
   return 0;

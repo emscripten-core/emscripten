@@ -99,7 +99,7 @@ Pthreads and Wasm Workers share several similarities:
    ``test/wasm_worker/wasm_worker_tls_wasm_assembly.c/.S`` for example code)
  * Both types of threads have a concept of a thread ID (``pthread_self()`` for
    pthreads, ``emscripten_wasm_worker_self_id()`` for Wasm
-   Workers).  `gettid()` works in both contexts so is more portable.
+   Workers).  ``gettid()`` works in both contexts so is more portable.
  * Both types of threads can perform an event-based and an infinite loop
    programming model.
  * Both can use ``EM_ASM`` and ``EM_JS`` API to execute JS code on the calling
@@ -114,14 +114,14 @@ However, the differences are more notable.
 C11 thread APIs are not available under Wasm Workers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Becuase our C11 threading API is based on pthreads internally these APIs are not
-available under Wasm Worker.
+Because our C11 threading API is based on pthreads internally, these APIs are
+not available under Wasm Workers.
 
 Some standard C++ APIs are not available under Wasm Workers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Some parts of the libc++ stndard library are not available under Wasm Workers
-becuase they depend on pthreads internally.  For example `std::call_once``:
+Some parts of the libc++ standard library are not available under Wasm Workers
+because they depend on pthreads internally.  For example ``std::call_once``:
 https://github.com/emscripten-core/emscripten/issues/26375.
 
 Pthreads can proxy JS functions
@@ -132,14 +132,14 @@ Only pthreads can use the ``MAIN_THREAD_EM_ASM*()`` and
 proxying directive in JS libraries.
 
 Wasm Workers on the other hand do not provide a built-in JS function proxying
-facility. Proxying a JS function with Wasm Workers can be done by explicitly
-passing the address of that function to the
-``emscripten_wasm_worker_post_function_*`` API.
+facility. Invoking a function on another Wasm Worker or parent thread can be
+done explicitly via the ``emscripten_wasm_worker_post_function_*()`` API, which
+can only target direct children or the parent thread.
 
 If you need to synchronously wait for the posted function to finish from within
-a Worker, use one of the ``emscripten_wasm_worker_*()`` thread synchronization
-functions to sleep the calling thread until the callee has finished the
-operation.
+a Worker, use one of the ``emscripten_lock_*``, ``emscripten_semaphore_*``, or
+``emscripten_condvar_*`` synchronization functions to sleep the calling thread
+until the callee has finished the operation.
 
 Pthreads have cancellation points
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -184,10 +184,11 @@ nested Workers are `not supported in Safari`_. See `here`_ for a polyfill.
 Pthreads can use the Wasm Worker synchronization API
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The multithreading synchronization primitives offered in
-``emscripten/wasm_worker.h`` (``emscripten_lock_*``, ``emscripten_semaphore_*``,
-``emscripten_condvar_*``) can be freely invoked from within pthreads if one so
-wishes.
+The multithreading synchronization primitives declared in
+``emscripten/threading_primitives.h`` (included by both
+``emscripten/wasm_worker.h`` and ``emscripten/threading.h``) can be freely
+invoked from within pthreads (``emscripten_lock_*``,
+``emscripten_semaphore_*``, and ``emscripten_condvar_*``).
 
 Wasm Workers cannot use the pthread API, unless building in hybrid mode
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -203,14 +204,15 @@ In this mode, Wasm Workers support a subset of the pthread API:
 - ``pthread_self()`` and ``pthread_equal()``
 - Thread Specific Data (TSD) via ``pthread_getspecific()`` and
   ``pthread_setspecific()``
-- Thread synchronization API such was `pthread_mutex_*` and `pthread_cond_*`.
+- Thread synchronization APIs such as ``pthread_mutex_*`` and
+  ``pthread_cond_*``.
 
 APIs that manage the thread lifecycle (like ``pthread_create``,
 ``pthread_join``, ``pthread_detach``, ``pthread_cancel``) are still not
 supported for Wasm Workers, even in hybrid mode.
 
-Pthreads have a "thread main" function and atexit handlers
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Pthreads have a "thread main" function and exit handlers
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The startup/execution model of pthreads is to start up executing a given thread
 entry point function. When that function exits, the pthread will also (by
@@ -225,9 +227,11 @@ Worker will only quit with a call to
 ``emscripten_terminate_wasm_worker(worker_id)`` or
 ``emscripten_terminate_all_wasm_workers()``.
 
-Pthreads allow one to register thread exit handlers via ``pthread_atexit``,
-which will be called when the thread quits. Wasm Workers do not have this
-concept.
+Pthreads allow registering thread exit cleanup via
+``pthread_cleanup_push()``/``pthread_cleanup_pop()``,
+``pthread_key_create()`` destructors, and C++ ``thread_local`` destructors
+(as well as process-level ``atexit()`` handlers). Wasm Workers do not execute
+thread cleanup handlers or TLS destructors when terminated.
 
 Pthreads have a per-thread incoming proxy message queue, Wasm Workers do not
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -237,11 +241,12 @@ to implement support APIs for example for MEMFS filesystem and Offscreen
 Framebuffer (WebGL emulated from a Worker) features, main browser thread and
 each pthread have a system-backed "proxy message queue" to receive messages.
 
-This enables user code to call API functions,
-``emscripten_sync_run_in_main_runtime_thread()``,
-``emscripten_async_run_in_main_runtime_thread()``,
-``emscripten_dispatch_to_thread()``, etc. from ``emscripten/threading.h`` to
-perform proxied calls.
+This enables user code to use the :ref:`proxying-h` API (``em_proxying_queue``,
+``emscripten_proxy_async()``, ``emscripten_proxy_sync()``) as well as API
+functions such as ``emscripten_sync_run_in_main_runtime_thread()``,
+``emscripten_async_run_in_main_runtime_thread()``, and
+``emscripten_dispatch_to_thread()`` from ``emscripten/threading.h`` to perform
+proxied calls.
 
 Wasm Workers do not provide this functionality. If needed, such messaging should
 be implemented manually by users via regular multithreaded synchronized
@@ -254,10 +259,10 @@ Another portability aiding emulation feature that Pthreads provide is that the
 time values returned by ``emscripten_get_now()`` are synchronized to a common
 time base across all threads.
 
-Wasm Workers omit this concept, and it is recommended to use the function
-``emscripten_performance_now()`` for high performance timing in a Wasm Worker,
-and avoid comparing resulting values across Workers, or manually synchronize
-them.
+Wasm Workers omit this synchronization (both ``emscripten_get_now()`` and
+``emscripten_performance_now()`` return the calling thread's
+``performance.now()``), so avoid comparing resulting timestamps across Workers
+without manually synchronizing them.
 
 Input events API backproxies only to pthreads
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -322,20 +327,19 @@ Workers, refer to the following table.
      - Pthreads
      - Wasm Workers
    * - Thread termination
-     - Thread calls ``pthread_exit(status)`` or main thread calls
-       ``pthread_kill(code)``
+     - Thread returns from entry function, calls ``pthread_exit(status)``, or
+       another thread calls ``pthread_cancel()`` / ``pthread_kill()``
      - Worker cannot terminate itself, parent thread terminates by calling
        ``emscripten_terminate_wasm_worker(worker)``
    * - Thread stack
      - Specify in ``pthread_attr_t`` structure.
-     - Manage thread stack area explicitly with
-       ``emscripten_create_wasm_worker_*_tls()`` functions, or automatically
-       allocate stack+TLS area with ``emscripten_malloc_wasm_worker()`` API.
+     - Manage thread stack + TLS area explicitly with
+       ``emscripten_create_wasm_worker()``, or automatically allocate stack+TLS
+       area with ``emscripten_malloc_wasm_worker()`` API.
    * - Thread Local Storage (TLS)
      - Supported transparently.
-     - Supported either explicitly with
-       ``emscripten_create_wasm_worker_*_tls()`` functions, or automatically
-       via ``emscripten_malloc_wasm_worker()`` API.
+     - Supported either explicitly with ``emscripten_create_wasm_worker()``,
+       or automatically via ``emscripten_malloc_wasm_worker()`` API.
    * - Thread ID
      - Creating a pthread obtains its ID. Call ``pthread_self()`` to acquire ID
        of calling thread.
@@ -343,24 +347,31 @@ Workers, refer to the following table.
        ``emscripten_wasm_worker_self_id()`` to acquire ID of calling thread. In
        hybrid mode, ``pthread_self()`` also works.
    * - High resolution timer
-     - ``emscripten_get_now()``
-     - ``emscripten_performance_now()``
+     - ``emscripten_get_now()`` (synchronized across threads) and
+       ``emscripten_performance_now()``
+     - ``emscripten_performance_now()`` and ``emscripten_get_now()`` (both
+       per-thread)
    * - Synchronous blocking on main thread
-     - Synchronization primitives internally fall back to busy spin loops.
-     - Explicit spin vs sleep synchronization primitives.
+     - Blocking primitives and ``emscripten_futex_wait()`` internally fall back
+       to busy spin loops (unless ``-sALLOW_BLOCKING_ON_MAIN_THREAD=0``
+       errors).
+     - Explicit spin vs sleep vs async/try synchronization primitives
+       (``emscripten_futex_wait()`` still busy-spins on the main thread).
    * - Futex API
-     - ``emscripten_futex_wait``, ``emscripten_futex_wake`` in
-       ``emscripten/threading.h``
-     - ``emscripten_atomic_wait_u32``, ``emscripten_atomic_wait_u64``,
-       ``emscripten_atomic_notify`` in ``emscripten/atomic.h``
+     - ``emscripten_futex_wait()``, ``emscripten_futex_wake()`` in
+       ``emscripten/threading_primitives.h``, and
+       ``emscripten_atomic_wait_u32()``, ``emscripten_atomic_wait_u64()``,
+       ``emscripten_atomic_notify()`` in ``emscripten/atomic.h``
+     - Same as Pthreads
    * - Asynchronous futex wait
-     - N/A
-     - ``emscripten_atomic_wait_async()``, ``emscripten_*_async_acquire()``.
-       However these are a difficult footgun, read
-       `WebAssembly/threads issue #176`_
+     - ``emscripten_atomic_wait_async()``, ``emscripten_condvar_wait_async()``,
+       ``emscripten_lock_async_acquire()``,
+       ``emscripten_semaphore_async_acquire()``. However these are a difficult
+       footgun, read `WebAssembly/threads issue #176`_
+     - Same as Pthreads.
    * - C/C++ Function Proxying
-     - ``emscripten/threading.h`` API for proxying function calls to other
-       threads.
+     - ``emscripten/proxying.h`` and ``emscripten/threading.h`` APIs for
+       proxying function calls to other threads.
      - Use ``emscripten_wasm_worker_post_function_*()`` API to message functions
        to other threads. These messages follow event queue semantics rather
        than proxy queue semantics.
@@ -380,22 +391,23 @@ Workers, refer to the following table.
        `C++11 std::atomic API`_.
      - Same as Pthreads.
    * - Nonrecursive mutex
-     - ``pthread_mutex_*``
+     - ``pthread_mutex_*`` and ``emscripten_lock_*``
      - ``emscripten_lock_*``
    * - Recursive mutex
      - ``pthread_mutex_*``
      - Supported in hybrid mode
    * - Semaphores
-     - N/A
+     - POSIX ``<semaphore.h>`` (``sem_init()``, ``sem_wait()``,
+       ``sem_post()``, etc.) and ``emscripten_semaphore_*``
      - ``emscripten_semaphore_*``
    * - Condition Variables
-     - ``pthread_cond_*``
+     - ``pthread_cond_*`` and ``emscripten_condvar_*``
      - ``emscripten_condvar_*``
    * - Read-Write locks
      - ``pthread_rwlock_*``
      - Supported in hybrid mode
    * - Spinlocks
-     - ``pthread_spin_*``
+     - ``pthread_spin_*`` and ``emscripten_lock_busyspin*``
      - ``emscripten_lock_busyspin*``
    * - WebGL Offscreen Framebuffer
      - Supported with ``-sOFFSCREEN_FRAMEBUFFER``

@@ -1,10 +1,10 @@
 {
-  "a.out.js": 18892,
-  "a.out.js.gz": 7981,
+  "a.out.js": 18883,
+  "a.out.js.gz": 7992,
   "a.out.nodebug.wasm": 149801,
   "a.out.nodebug.wasm.gz": 56368,
-  "total": 168693,
-  "total_gz": 64349,
+  "total": 168684,
+  "total_gz": 64360,
   "sent": [
     "_abort_js",
     "_tzset_js",

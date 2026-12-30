@@ -12,6 +12,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as vm from 'node:vm';
 import assert from 'node:assert';
+import {defaultSettings} from './settings_generated.mjs';
 
 export function dump(item) {
   let funcData;
@@ -37,6 +38,11 @@ export function dump(item) {
 }
 
 let warnings = false;
+let printWarnings = true;
+
+export function disableWarnings() {
+  printWarnings = false;
+}
 
 export function warningOccured() {
   return warnings;
@@ -64,7 +70,9 @@ function errorPrefix(lineNo) {
 
 export function warn(msg, lineNo) {
   warnings = true;
-  printErr(`warning: ${errorPrefix(lineNo)}${msg}`);
+  if (printWarnings) {
+    printErr(`warning: ${errorPrefix(lineNo)}${msg}`);
+  }
 }
 
 const seenWarnings = new Set();
@@ -414,18 +422,9 @@ export function applySettings(obj) {
   }
 }
 
-export function loadSettingsFile(f) {
-  timer.start('loadSettingsFile');
-  const settings = {};
-  vm.runInNewContext(readFile(f), settings, {filename: f});
-  setSettings(settings);
-  timer.stop('loadSettingsFile');
-  return settings;
-}
-
 export function loadDefaultSettings() {
-  const rtn = loadSettingsFile(localFile('settings.js'));
-  Object.assign(rtn, loadSettingsFile(localFile('settings_internal.js')));
+  const rtn = structuredClone(defaultSettings);
+  setSettings(rtn);
   return rtn;
 }
 

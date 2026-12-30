@@ -499,12 +499,24 @@ static void mi_add_stderr_output(void) {
 // --------------------------------------------------------
 // Messages, all end up calling `_mi_fputs`.
 // --------------------------------------------------------
+// Bound the nesting of user callbacks per thread (not counted if the thread is not yet initialized or done).
 static mi_decl_noinline bool mi_recurse_enter_prim(void) {
+  mi_tld_t* const tld = _mi_thread_tld();
+  if (tld != NULL && ++tld->recurse > MI_MAX_REENTRY) {
+    _mi_reentry_fatal("too many nested callbacks (recursion through a callback?)");
+    return false;
+  }
   return true;
 }
 
 static mi_decl_noinline void mi_recurse_exit_prim(void) {
-  /* nothing */
+  mi_tld_t* const tld = _mi_thread_tld();  // reload as the callback may have (de)initialized the thread
+  if (tld != NULL && tld->recurse > 0) { tld->recurse--; }
+}
+
+bool _mi_thread_in_callback(void) {
+  const mi_tld_t* const tld = _mi_thread_tld();
+  return (tld != NULL && tld->recurse > 0);
 }
 
 static bool mi_recurse_enter(void) {
@@ -663,8 +675,9 @@ static void mi_error_message_va(int err, const char* prefix, const char* fmt, va
   const mi_process_sealed_t* const sealed = mi_process_get_sealed();
   void* arg;
   mi_error_fun* const handler = (mi_error_fun*)_mi_process_get_callback(&sealed->error_handler, &sealed->error_arg, &arg);
-  if (handler != NULL) {
+  if (handler != NULL && mi_recurse_enter_prim()) {
     handler(err, arg);
+    mi_recurse_exit_prim();
   }
   else {
     mi_error_default(err);
@@ -681,6 +694,14 @@ void _mi_error_message(int err, const char* fmt, ...) {
   va_start(args, fmt);
   mi_error_message_va(err, "mimalloc: error: ", fmt, args);
   va_end(args);
+}
+
+// Unrecoverable re-entry error: no formatting, user output, or error handler (as these may recurse).
+mi_decl_noreturn mi_decl_cold void _mi_reentry_fatal(const char* msg) {
+  _mi_prim_out_stderr("mimalloc: fatal error: ");
+  _mi_prim_out_stderr(msg);
+  _mi_prim_out_stderr("\n");
+  abort();
 }
 
 // Unrecoverable error: report as `EFAULT` and always abort.
@@ -702,7 +723,7 @@ mi_decl_noinline void _mi_error_block_next_is_invalid(const mi_page_t* page, con
 }
 
 mi_decl_noinline void* _mi_error_ptr_auth_failed(mi_ptr_signed_t x, mi_addr_t salt) {
-  if (x != 0) {
+  if (!mi_ptr_signed_is_null(x)) {
     _mi_error_message(EFAULT, "pointer authentication failed at %p: value %p\n", (void*)salt, (void*)x);
   }
   return NULL;
@@ -837,10 +858,10 @@ static void mi_option_env_apply(mi_option_t option, mi_option_state_t* state, mi
 static void mi_option_env_warn(mi_option_t option, const mi_option_env_t* env) {
   const mi_option_desc_t* const desc = mi_option_desc(option);
   if (env->ignore_reason != NULL) {
-    _mi_warning_message("MIMALLOC_%s is ignored in %s\n", desc->name, env->ignore_reason);
+    _mi_warning_message(MI_ENV_OPTION_PREFIX "%s is ignored in %s\n", desc->name, env->ignore_reason);
   }
   if (env->legacy && env->err != ENOENT) {
-    _mi_warning_message("environment option \"mimalloc_%s\" is deprecated -- use \"mimalloc_%s\" instead.\n", desc->legacy_name, desc->name);
+    _mi_warning_message("environment option \"" MI_ENV_OPTION_PREFIX "%s\" is deprecated -- use \"" MI_ENV_OPTION_PREFIX "%s\" instead.\n", desc->legacy_name, desc->name);
   }
   if (env->err == EINVAL || env->err == E2BIG) {
     // if the 'mimalloc_verbose' env var has a bogus value we'd never know
@@ -848,7 +869,7 @@ static void mi_option_env_warn(mi_option_t option, const mi_option_env_t* env) {
     mi_option_state_t* const state = &_mi_process.options[option];
     const bool force_verbose = (option == mi_option_verbose && mi_option_state_value(state) == 0);
     if (force_verbose) { mi_atomic_storess_relaxed(&state->value, 1); }
-    _mi_warning_message("environment option mimalloc_%s %s.\n", desc->name, (env->err == E2BIG ? "has a value that is too long" : "has an invalid value"));
+    _mi_warning_message("environment option " MI_ENV_OPTION_PREFIX "%s %s.\n", desc->name, (env->err == E2BIG ? "has a value that is too long" : "has an invalid value"));
     if (force_verbose) { mi_atomic_storess_relaxed(&state->value, 0); }
   }
 }
@@ -860,7 +881,8 @@ static void mi_option_env_warn(mi_option_t option, const mi_option_env_t* env) {
 
 static int mi_option_getenv(const char* name, char* result, size_t result_size) {
   char buf[64+1];
-  _mi_strlcpy(buf, "mimalloc_", sizeof(buf));
+  mi_assert(_mi_strlen(MI_ENV_OPTION_PREFIX) + _mi_strlen(name) < sizeof(buf));  // full name must fit in 64 bytes
+  _mi_strlcpy(buf, MI_ENV_OPTION_PREFIX, sizeof(buf));
   _mi_strlcat(buf, name, sizeof(buf));
   return _mi_getenv(buf, result, result_size);
 }
@@ -903,6 +925,7 @@ static bool mi_env_is_extra(const char* name, size_t len) {
     "profile",    // pprof profiler output (src/profile/pprof.c)
     "defines",    // C defines for the Rust build script (contrib/rust/sys/build.rs)
     "src_dir",    // mimalloc source directory for the Rust build script (contrib/rust/sys/build.rs)
+    "env_prefix", // environment option prefix for the Rust build script (contrib/rust/sys/build.rs)
     "disable_redirect", "disable_override", "enable_redirect", "prioritize_load_order",  // used by mimalloc-redirect.dll
     "patch_imports", "force_redirect", "patch_ntheap",
   };
@@ -927,8 +950,8 @@ static void mi_env_scan_unknown(mi_env_scan_t* scan, const char* name, size_t le
 // Visit an environment `entry` of the form `name=value`
 static void mi_env_scan_entry(const char* entry, void* arg) {
   mi_env_scan_t* const scan = (mi_env_scan_t*)arg;
-  const size_t plen = 9;  // `mimalloc_`
-  if (_mi_strnicmp(entry, "mimalloc_", plen) != 0) return;
+  const size_t plen = sizeof(MI_ENV_OPTION_PREFIX) - 1;
+  if (_mi_strnicmp(entry, MI_ENV_OPTION_PREFIX, plen) != 0) return;
   const char* const name = entry + plen;
   size_t len = 0;
   while (name[len] != 0 && name[len] != '=') { len++; }

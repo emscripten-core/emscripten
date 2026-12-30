@@ -9,7 +9,14 @@
 
 import assert from 'node:assert';
 import {parseArgs} from 'node:util';
-import {applySettings, loadDefaultSettings, printErr, readFile, timer} from '../src/utility.mjs';
+import {
+  applySettings,
+  loadDefaultSettings,
+  printErr,
+  readFile,
+  timer,
+  disableWarnings,
+} from '../src/utility.mjs';
 import '../src/parseTools_legacy.mjs';
 import {runJSify} from '../src/jsifier.mjs';
 
@@ -61,6 +68,7 @@ if (!ALL_INCOMING_MODULE_JS_API.size) {
 }
 if (symbolsOnly) {
   INCLUDE_FULL_LIBRARY = 1;
+  disableWarnings();
 }
 
 // Side modules are pure wasm and have no JS

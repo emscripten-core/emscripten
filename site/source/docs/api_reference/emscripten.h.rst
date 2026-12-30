@@ -1605,6 +1605,25 @@ Functions
                                       arbitrary ``userData`` passed to this function.
 
 
+.. c:function:: intptr_t emscripten_dns_lookup(const char *name, const char *service, const struct addrinfo *hints)
+                em_promise_t emscripten_dns_lookup_promise(const char *name, const char *service, const struct addrinfo *hints)
+
+  Perform a DNS lookup in two variants. Each
+  resolves to the non-NULL head of a newly allocated ``addrinfo`` list (free
+  it with ``freeaddrinfo()``), or an ``EAI_*`` error code in ``[-4095, -1]``
+  (test ``(uintptr_t)r > (uintptr_t)-4096``, not ``r < 0``, so wasm32 pointers
+  above 2 GiB are not misread as errors). ``EAI_SYSTEM`` is never returned.
+
+  ``emscripten_dns_lookup()`` is synchronous and is what ``getaddrinfo()``
+  calls: where the stack cannot wait for a real lookup (the main thread of a
+  build without ``ASYNCIFY``/JSPI under ``-sNODERAWSOCKETS``) it returns
+  ``EAI_AGAIN``. ``emscripten_dns_lookup_promise()`` returns an
+  ``em_promise_t`` (see ``<emscripten/promise.h>``) that always fulfills with
+  the result (never rejects).
+
+  Without ``-sNODERAWSOCKETS`` every lookup completes synchronously.
+
+
 Unaligned types
 ===============
 

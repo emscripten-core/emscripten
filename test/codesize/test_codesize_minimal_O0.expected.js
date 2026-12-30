@@ -602,29 +602,19 @@ function getBinarySync(file) {
     return readBinary(file);
   }
   // Throwing a plain string here, even though it not normally advisable since
-  // this gets turning into an `abort` in instantiateArrayBuffer.
+  // this gets turned into an `abort` in instantiateArrayBuffer.
   throw 'both async and sync fetching of the wasm failed';
-}
-
-async function getWasmBinary(binaryFile) {
-  // If we don't have the binary yet, load it asynchronously using readAsync.
-  if (!wasmBinary) {
-    // Fetch the binary using readAsync
-    try {
-      // Await so a rejection is caught and falls back to getBinarySync.
-      return await readAsync(binaryFile);
-    } catch {
-      // Fall back to getBinarySync below;
-    }
-  }
-
-  // Otherwise, getBinarySync should be able to get it synchronously
-  return getBinarySync(binaryFile);
 }
 
 async function instantiateArrayBuffer(binaryFile, imports) {
   try {
-    var binary = await getWasmBinary(binaryFile);
+    var binary;
+    if (!wasmBinary) {
+      try {
+        binary = await readAsync(binaryFile);
+      } catch {}
+    }
+    binary ||= getBinarySync(binaryFile);
     var instance = await WebAssembly.instantiate(binary, imports);
     return instance;
   } catch (reason) {
@@ -748,8 +738,6 @@ async function createWasm() {
 // This file is included after the automatically-generated JS library code
 // but before the wasm module is created.
 
-{
-
   // Begin ATMODULES hooks
   
 Module['FS_createDataFile'] = FS.createDataFile;
@@ -778,8 +766,8 @@ Module['FS_createPreloadedFile'] = FS.createPreloadedFile;
   assert(typeof Module['wasmMemory'] === 'undefined', 'Use of `wasmMemory` detected.  Use -sIMPORTED_MEMORY to define wasmMemory externally');
   assert(typeof Module['INITIAL_MEMORY'] === 'undefined', 'Detected runtime INITIAL_MEMORY setting.  Use -sIMPORTED_MEMORY to define wasmMemory dynamically');
 
-}
-
+// Export JS symbols onto `Module` before running `preInit` so that `preInit`
+// callbacks can access them (e.g. `Module.FS` in `-sMODULARIZE` mode).
 // Begin runtime exports
   var missingLibrarySymbols = [
   'writeI53ToI64',
@@ -1114,6 +1102,7 @@ unexportedSymbols.forEach(unexportedRuntimeSymbol);
   // End runtime exports
   // Begin JS library exports
   // End JS library exports
+
 
 // end include: postlibrary.js
 

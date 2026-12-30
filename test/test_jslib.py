@@ -5,7 +5,7 @@
 
 from subprocess import PIPE
 
-from common import EMCC, RunnerCore, copy_asset, create_file, read_file, test_file
+from common import EMCC, RunnerCore, copy_asset, create_file, env_modify, read_file, test_file
 from decorators import (
   also_with_wasm2js,
   also_with_wasm64,
@@ -708,17 +708,23 @@ extraLibraryFuncs.push('jsfunc');
   # Tests using the #warning directive in JS library files
   def test_jslib_warnings(self):
     copy_asset('warning_in_js_libraries.js')
-    proc = self.run_process([EMCC, test_file('hello_world.c'), '--js-library', 'warning_in_js_libraries.js'], stdout=PIPE, stderr=PIPE)
-    self.assertNotContained('This warning should not be present!', proc.stderr)
-    self.assertContained('warning: warning_in_js_libraries.js:5: #warning This is a warning string!', proc.stderr)
-    self.assertContained('warning: warning_in_js_libraries.js:7: #warning This is a second warning string!', proc.stderr)
-    self.assertContained('emcc: warning: warnings in JS library compilation [-Wjs-compiler]', proc.stderr)
+    # Build once first so system libs exist in cache before enabling FROZEN_CACHE.
+    self.run_process([EMCC, test_file('hello_world.c')])
+    # Disable cache so symbol_lists cache doesn't skip the symbols-only phase.
+    with env_modify({'EM_FROZEN_CACHE': '1'}):
+      proc = self.run_process([EMCC, test_file('hello_world.c'), '--js-library', 'warning_in_js_libraries.js'], stdout=PIPE, stderr=PIPE)
+      self.assertEqual(proc.stderr, '''\
+warning: warning_in_js_libraries.js:5: #warning This is a warning string!
+warning: warning_in_js_libraries.js:7: #warning This is a second warning string!
+emcc: warning: warnings in JS library compilation [-Wjs-compiler]
+''')
 
-    err = self.expect_fail([EMCC, test_file('hello_world.c'), '--js-library', 'warning_in_js_libraries.js', '-Werror'])
-    self.assertNotContained('This warning should not be present!', err)
-    self.assertContained('warning: warning_in_js_libraries.js:5: #warning This is a warning string!', err)
-    self.assertContained('warning: warning_in_js_libraries.js:7: #warning This is a second warning string!', err)
-    self.assertContained('emcc: error: warnings in JS library compilation [-Wjs-compiler] [-Werror]', err)
+      err = self.expect_fail([EMCC, test_file('hello_world.c'), '--js-library', 'warning_in_js_libraries.js', '-Werror'])
+      self.assertEqual(err, '''\
+warning: warning_in_js_libraries.js:5: #warning This is a warning string!
+warning: warning_in_js_libraries.js:7: #warning This is a second warning string!
+emcc: error: warnings in JS library compilation [-Wjs-compiler] [-Werror]
+''')
 
   # Tests using the #error directive in JS library files
   def test_jslib_errors(self):

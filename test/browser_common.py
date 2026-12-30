@@ -269,11 +269,12 @@ class ChromeConfig:
   data_dir_flag = '--user-data-dir='
   default_flags = (
     '--no-first-run -start-maximized --enable-features=JavaScriptSourcePhaseImports',
-    # --no-sandbox because CircleCI is running as root and chrome requires
-    # this flag for now: https://crbug.com/638180
-    # In CircleCI, render WebGL with the SwiftShader
-    # software renderer, since the runners might not have a GPU.
-    *(('--no-sandbox --enable-unsafe-swiftshader --use-gl=swiftshader',) if utils.get_env_bool('CIRCLECI') else ()),
+    # Chrome requires --no-sandbox when running as root (e.g. inside Docker
+    # containers on CircleCI): https://crbug.com/638180
+    *(('--no-sandbox',) if not WINDOWS and os.geteuid() == 0 else ()),
+    # Render WebGL with the SwiftShader software renderer when requested
+    # (e.g. on runners without a GPU).
+    *(('--enable-unsafe-swiftshader --use-gl=swiftshader',) if utils.get_env_bool('EMTEST_SWIFTSHADER') else ()),
     '--enable-experimental-webassembly-features',
     # Expose the WebGL extensions that are still in draft status, e.g.
     # WEBGL_draw_instanced_base_vertex_base_instance, so that the tests of them
@@ -369,7 +370,8 @@ class SafariConfig:
 
   @staticmethod
   def open_url_args(url):
-    return [url]
+    # ['--args', '-ApplePersistenceIgnoreState', 'YES'] part has to appear after url for Safari.
+    return [url, '--args', '-ApplePersistenceIgnoreState', 'YES']
 
 
 # checks if browser testing is enabled

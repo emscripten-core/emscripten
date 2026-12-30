@@ -428,9 +428,11 @@ property bindings. For example:
 Embind supports three return value policies that behave differently depending
 on the return type of the function. The policies work as follows:
 
-* *default (no argument)* - For return by value and reference a new object will be allocated using the
-  object's copy constructor. JS then owns the object and is responsible for deleting it. Returning a
-  pointer is not allowed by default (use an explicit policy below).
+* *default (no argument)* - For return by value a new object will be allocated using the object's move
+  constructor (or its copy constructor if it has no move constructor). For return by reference a new
+  object will be allocated using the object's copy constructor. JS then owns the object and is
+  responsible for deleting it. Returning a pointer is not allowed by default (use an explicit policy
+  below).
 * ``return_value_policy::take_ownership`` - Ownership is transferred to JS.
 * ``return_value_policy::reference`` - Reference an existing object but do not take
   ownership. Care must be taken to not delete the object while it is still in use in JS.
@@ -442,7 +444,7 @@ More details below:
 +====================+=============+===============================================================+
 | **default**                                                                                      |
 +--------------------+-------------+---------------------------------------------------------------+
-| Value (``T``)      | copy        | JS must delete the copied object.                             |
+| Value (``T``)      | move        | JS must delete the moved object.                              |
 +--------------------+-------------+---------------------------------------------------------------+
 | Reference (``T&``) | copy        | JS must delete the copied object.                             |
 +--------------------+-------------+---------------------------------------------------------------+
