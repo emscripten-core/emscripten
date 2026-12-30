@@ -50,31 +50,52 @@ void test() {
   stat("mknod-file", &s);
   assert(S_ISREG(s.st_mode));
 
+  // mknod on an existing file fails and doesn't change its contents
+  int fd = open("mknod-file", O_WRONLY);
+  assert(fd >= 0);
+  assert(write(fd, "abc", 3) == 3);
+  close(fd);
+  err = mknod("mknod-file", S_IFREG | 0777, 0);
+  assert(err);
+  assert(errno == EEXIST);
+  memset(&s, 0, sizeof s);
+  stat("mknod-file", &s);
+  assert(s.st_size == 3);
+
 #ifndef WASMFS // TODO: wasmfs support for special devices
   // mknod a character device
   err = mknod("mknod-device", S_IFCHR | 0777, 123);
+#ifdef NODERAWFS // Node can't create devices
+  assert(err);
+  assert(errno == EPERM);
+#else
   assert(!err);
   memset(&s, 0, sizeof s);
   stat("mknod-device", &s);
   assert(S_ISCHR(s.st_mode));
+#endif
 #endif // WASMFS
 
   assert(mknod("", 0777, 0) == -1);
   assert(errno == ENOENT);
 
+#ifndef SKIP_ACCESS_TESTS
   assert(open("folder-readonly/file", O_CREAT | O_WRONLY, 0600) == -1);
   assert(errno == EACCES);
   assert(symlink("mknod-file", "folder-readonly/link") == -1);
   assert(errno == EACCES);
 #endif
+#endif
 
   //
   // mkdir
   //
+#ifndef SKIP_ACCESS_TESTS
   // can't mkdir in a readonly dir
   err = mkdir("folder-readonly/subfolder", 0777);
   assert(err);
   assert(errno == EACCES);
+#endif
 
   // regular creation
   err = mkdir("folder", 0777);

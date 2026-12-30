@@ -79,10 +79,14 @@ addToLibrary({
     cwd() { return process.cwd(); },
     chdir(...args) { process.chdir(...args); },
     mknod(path, mode) {
-      if (FS.isDir(path)) {
+      if (FS.isDir(mode)) {
         fs.mkdirSync(path, mode);
+      } else if (FS.isFile(mode)) {
+        // `wx` fails if the path exists, rather than truncating the file.
+        fs.writeFileSync(path, '', { mode, flag: 'wx' });
       } else {
-        fs.writeFileSync(path, '', { mode: mode });
+        // Node cannot create FIFOs, sockets or devices.
+        throw new FS.ErrnoError(EPERM);
       }
     },
     mkdir(...args) { fs.mkdirSync(...args); },

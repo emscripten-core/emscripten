@@ -5953,8 +5953,13 @@ got: 10
     self.do_runf('stat/test_chmod.c', 'done\n', cflags=['-Werror=conversion'])
 
   @also_with_wasmfs
+  @also_with_noderawfs
   def test_stat_mknod(self):
-    self.do_runf('stat/test_mknod.c', 'done\n')
+    cflags = []
+    if '-DNODERAWFS' in self.cflags and (WINDOWS or os.geteuid() == 0):
+      # Directories are always writable for root and on Windows
+      cflags = ['-DSKIP_ACCESS_TESTS']
+    self.do_runf('stat/test_mknod.c', 'done\n', cflags=cflags)
 
   @also_with_wasmfs
   def test_fcntl(self):
