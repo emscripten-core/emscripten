@@ -34,6 +34,8 @@ struct dso {
   // others.
   uint8_t* file_data;
   size_t file_data_size;
+  // JS factories needed when another thread replays this dlopen.
+  char* js_factories;
 
   // Flexible array; must be final element of struct
   char name[];

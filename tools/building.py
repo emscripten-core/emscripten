@@ -1088,6 +1088,12 @@ def strip_sections(infile, outfile, sections):
   check_call(cmd)
 
 
+def add_custom_section(wasm_file, name, contents):
+  with shared.get_temp_files().get_file('.bin') as section_file:
+    utils.write_file(section_file, contents)
+    check_call([LLVM_OBJCOPY, wasm_file, f'--add-section={name}={section_file}'])
+
+
 # extract the DWARF info from the main file, and leave the wasm with
 # debug info as a file on the side
 def emit_debug_on_side(wasm_file, wasm_file_with_dwarf):

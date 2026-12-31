@@ -1926,14 +1926,15 @@
             "d_type": 18
         },
         "dso": {
-            "__size__": 64,
+            "__size__": 72,
             "file_data": 48,
             "file_data_size": 56,
             "flags": 8,
+            "js_factories": 64,
             "mem_addr": 16,
             "mem_allocated": 12,
             "mem_size": 24,
-            "name": 64,
+            "name": 72,
             "table_addr": 32,
             "table_size": 40
         },

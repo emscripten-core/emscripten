@@ -31,6 +31,13 @@ These are raw symbol names and are not mangled to include the leading
 underscore.
 '''
 
+[SIDE_MODULE_JS_DEPS]
+default = []
+doc = '''
+The JS library symbols that the JS of the side modules specified on the
+command line depends on.
+'''
+
 [SIDE_MODULE_IMPORTS]
 default = []
 doc = '''
