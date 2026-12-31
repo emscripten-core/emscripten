@@ -1043,6 +1043,52 @@ int main() {
     # Repeat the test without NO_AUTOLOAD_DYLIBS
     self.do_runf('main.c', 'done\n', cflags=['-g', '-sMAIN_MODULE=2', 'libside.wasm'])
 
+  @parameterized({
+    'sync': (False,),
+    'async': (True,),
+  })
+  def test_dlopen_abort(self, use_async):
+    create_file('side.c', r'''
+#include <stdlib.h>
+
+__attribute__((constructor)) void ctor(void) {
+  abort();
+}
+''')
+    if use_async:
+      create_file('main.c', r'''
+#include <emscripten/emscripten.h>
+#include <dlfcn.h>
+#include <stdio.h>
+
+void onsuccess(void* user_data, void* handle) {
+  puts("unreachable");
+}
+
+void onerror(void* user_data) {
+  puts("unreachable");
+}
+
+int main() {
+  emscripten_dlopen("libside.wasm", RTLD_NOW, NULL, onsuccess, onerror);
+  return 0;
+}
+''')
+    else:
+      create_file('main.c', r'''
+#include <dlfcn.h>
+#include <stdio.h>
+
+int main() {
+  dlopen("libside.wasm", RTLD_NOW);
+  puts("unreachable");
+  return 0;
+}
+''')
+    self.run_process([EMCC, '-o', 'libside.wasm', 'side.c', '-sSIDE_MODULE'])
+    output = self.do_runf('main.c', 'Aborted(native code called abort())', cflags=['-sMAIN_MODULE=2', 'libside.wasm', '-sNO_AUTOLOAD_DYLIBS'], assert_returncode=NON_ZERO)
+    self.assertNotContained('unreachable', output)
+
   @requires_node
   def test_dlopen_binary_not_retained(self):
     # The bytes of a side module should not be kept alive once it has been
