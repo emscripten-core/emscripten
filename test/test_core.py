@@ -2588,6 +2588,10 @@ The current type of b is: 9
     self.do_runf_out_file('pthread/test_pthread_cancel_main_thread.c', cflags=['-sPTHREAD_POOL_SIZE=1', '-sEXIT_RUNTIME'])
 
   @requires_pthreads
+  def test_pthread_cancel_main_thread_sleep(self):
+    self.do_runf_out_file('pthread/test_pthread_cancel_main_thread_sleep.c', cflags=['-sPTHREAD_POOL_SIZE=1', '-sEXIT_RUNTIME'])
+
+  @requires_pthreads
   def test_pthread_cancel_async(self):
     self.do_runf_out_file('pthread/test_pthread_cancel_async.c')
 

@@ -76,6 +76,8 @@ void emscripten_thread_sleep(double msecs) {
     do {
       emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_RUNNING,
                                                        EM_THREAD_STATUS_SLEEPING);
+      // On the main browser thread this wait is a busy loop, which only leaves
+      // early on a cancel if the wait itself is a cancellation point.
       _emscripten_futex_wait_cp(&dummyZeroAddress, 0, msecs);
       emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_SLEEPING,
                                                        EM_THREAD_STATUS_RUNNING);

@@ -239,14 +239,10 @@ int emscripten_futex_wait(volatile void *addr, uint32_t val, double max_wait_ms)
 }
 
 #ifdef __EMSCRIPTEN_PTHREADS__
-int _emscripten_futex_wait_cp(volatile void* addr,
-                              uint32_t val,
-                              double max_wait_ms) {
-  emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_RUNNING,
-                                                   EM_THREAD_STATUS_WAITFUTEX);
+int _emscripten_futex_wait_cp(volatile void *addr, uint32_t val, double max_wait_ms) {
+  emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_RUNNING, EM_THREAD_STATUS_WAITFUTEX);
   int ret = _do_futex_wait(addr, val, max_wait_ms, true);
-  emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_WAITFUTEX,
-                                                   EM_THREAD_STATUS_RUNNING);
+  emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_WAITFUTEX, EM_THREAD_STATUS_RUNNING);
   return ret;
 }
 #endif
