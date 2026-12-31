@@ -1,0 +1,136 @@
+name: Verify release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      lto-sha:
+        description: 'Release-optimized emscripten-releases commit SHA'
+        required: true
+        type: string
+      nonlto-sha:
+        description: 'Corresponding non-release (asserts) emscripten-releases commit SHA'
+        required: true
+        type: string
+      version:
+        description: 'Emscripten release version (e.g. 7.0.3)'
+        required: true
+        type: string
+      emscripten-sha:
+        description: 'Emscripten commit SHA from DEPS.tagged-release (optional; looked up from lto-sha if omitted)'
+        required: false
+        type: string
+      dry-run:
+        description: 'If true, run CI verification and close the PR without dispatching emsdk create-release.yml'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: verify-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  create-verification-pr:
+    name: Create release verification draft PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.EMSCRIPTEN_BOT_TOKEN }}
+          fetch-depth: 0
+      - name: Create release verification draft PR
+        env:
+          GH_TOKEN: ${{ secrets.EMSCRIPTEN_BOT_TOKEN }}
+          LTO_SHA: ${{ inputs.lto-sha }}
+          NONLTO_SHA: ${{ inputs.nonlto-sha }}
+          VERSION: ${{ inputs.version }}
+          EMSCRIPTEN_SHA: ${{ inputs.emscripten-sha }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$LTO_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid lto-sha: $LTO_SHA" >&2
+            exit 1
+          fi
+          if [[ ! "$NONLTO_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid nonlto-sha: $NONLTO_SHA" >&2
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version: $VERSION" >&2
+            exit 1
+          fi
+
+          if [[ -z "$EMSCRIPTEN_SHA" ]]; then
+            EMSCRIPTEN_SHA=$(python3 -c '
+          import base64, os, re, sys, urllib.request
+          sha = os.environ["LTO_SHA"]
+          url = f"https://chromium.googlesource.com/emscripten-releases/+/{sha}/DEPS.tagged-release?format=TEXT"
+          content = base64.b64decode(urllib.request.urlopen(url, timeout=30).read()).decode("utf-8")
+          m = re.search(r"[\x27\"]emscripten_revision[\x27\"]\s*:\s*[\x27\"]([0-9a-f]{40})[\x27\"]", content)
+          if not m:
+            sys.exit(f"Failed to parse emscripten_revision from {url}")
+          print(m.group(1))
+          ')
+          fi
+
+          if [[ ! "$EMSCRIPTEN_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid emscripten-sha: $EMSCRIPTEN_SHA" >&2
+            exit 1
+          fi
+          if ! git cat-file -e "${EMSCRIPTEN_SHA}^{commit}"; then
+            echo "Emscripten commit not found in repo: $EMSCRIPTEN_SHA" >&2
+            exit 1
+          fi
+
+          BRANCH="release-candidate/${VERSION}"
+          git config user.name emscripten-bot
+          git config user.email emscripten-bot@users.noreply.github.com
+
+          git checkout -B "$BRANCH" "$EMSCRIPTEN_SHA"
+          printf '%s\n' "$LTO_SHA" > test/emsdk_version.txt
+          git add test/emsdk_version.txt
+
+          COMMIT_MSG=$(cat <<EOF
+          Verify release ${VERSION} (${LTO_SHA:0:8})
+
+          Automated draft PR to run Emscripten CI against the exact
+          emscripten-releases release-optimized build before triggering the
+          emsdk release. Do not merge.
+
+          Release-Version: ${VERSION}
+          Release-LTO-SHA: ${LTO_SHA}
+          Release-NonLTO-SHA: ${NONLTO_SHA}
+          Release-Emscripten-SHA: ${EMSCRIPTEN_SHA}
+          Release-Dry-Run: ${DRY_RUN:-false}
+          EOF
+          )
+          git commit --allow-empty -m "$COMMIT_MSG"
+          git push --force origin "$BRANCH"
+
+          PR_TITLE="Verify release ${VERSION} (DO NOT MERGE)"
+          PR_BODY=$(cat <<EOF
+          Automated release verification draft PR for Emscripten **${VERSION}**.
+
+          This branch checks out the exact Emscripten commit bundled in the release-optimized \`emscripten-releases\` build and pins \`test/emsdk_version.txt\` to that build so CircleCI tests the exact combination being shipped.
+
+          - **Release version:** \`${VERSION}\`
+          - **emscripten-releases (release-optimized):** https://chromium.googlesource.com/emscripten-releases/+/${LTO_SHA}
+          - **emscripten-releases (asserts):** https://chromium.googlesource.com/emscripten-releases/+/${NONLTO_SHA}
+          - **emscripten revision:** ${EMSCRIPTEN_SHA}
+
+          **Do not merge this PR.** Once CircleCI \`build-test\` succeeds, \`trigger-emsdk-release.yml\` will automatically dispatch \`create-release.yml\` in \`emscripten-core/emsdk\`, close this PR, and delete \`${BRANCH}\`.
+          EOF
+          )
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [[ -n "$EXISTING_PR" ]]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+          else
+            gh pr create --draft --base main --head "$BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+          fi
