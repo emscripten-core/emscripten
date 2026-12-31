@@ -2071,7 +2071,7 @@ var LibraryHTML5 = {
 #endif
     } else {
 #if GL_DEBUG
-      dbg('canvas.controlTransferredOffscreen but we do not own the canvas, and do not know who has (no canvas.canvasSharedPtr present, an internal bug?)!\n');
+      dbg('canvas.controlTransferredOffscreen but we do not own the canvas, and do not know who has (no canvas.canvasSharedPtr present, an internal bug?)\n');
 #endif
       return EMSCRIPTEN_RESULT_UNKNOWN_TARGET;
     }
@@ -2163,7 +2163,7 @@ var LibraryHTML5 = {
       {{{ makeSetValue('height', 0, 'canvas.height', 'i32') }}};
     } else {
 #if GL_DEBUG
-      dbg('canvas.controlTransferredOffscreen but we do not own the canvas, and do not know who has (no canvas.canvasSharedPtr present, an internal bug?)!\n');
+      dbg('canvas.controlTransferredOffscreen but we do not own the canvas, and do not know who has (no canvas.canvasSharedPtr present, an internal bug?)\n');
 #endif
       return EMSCRIPTEN_RESULT_UNKNOWN_TARGET;
     }

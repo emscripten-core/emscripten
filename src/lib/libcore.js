@@ -273,7 +273,7 @@ addToLibrary({
     var maxHeapSize = getHeapMax();
     if (requestedSize > maxHeapSize) {
 #if ASSERTIONS
-      err(`Cannot enlarge memory, requested ${requestedSize} bytes, but the limit is ${maxHeapSize} bytes!`);
+      err(`Cannot enlarge memory, requested ${requestedSize} bytes, but the limit is ${maxHeapSize} bytes`);
 #endif
 #if ABORTING_MALLOC
       abortOnCannotGrowMemory(requestedSize);
@@ -309,7 +309,7 @@ addToLibrary({
 #endif
       if (replacement) {
 #if ASSERTIONS && WASM2JS
-        err('Warning: Enlarging memory arrays, this is not fast! ' + [oldSize, newSize]);
+        err(`Warning: Enlarging memory arrays, this is not fast. ${[oldSize, newSize]}`);
 #endif
 
 #if EMSCRIPTEN_TRACING
@@ -321,7 +321,7 @@ addToLibrary({
       }
     }
 #if ASSERTIONS
-    err(`Failed to grow the heap from ${oldSize} bytes to ${newSize} bytes, not enough memory!`);
+    err(`Failed to grow the heap from ${oldSize} bytes to ${newSize} bytes, not enough memory`);
 #endif
 #if ABORTING_MALLOC
     abortOnCannotGrowMemory(requestedSize);
@@ -1624,7 +1624,7 @@ addToLibrary({
       // In WASM_BIGINT mode we support passing i64 values as bigint.
       validChars.push('j');
 #endif
-      assert(validChars.includes(chr), `Invalid character ${ch}("${chr}") in readEmAsmArgs! Use only [${validChars}], and do not specify "v" for void return argument.`);
+      assert(validChars.includes(chr), `Invalid character ${ch}("${chr}") in readEmAsmArgs. Use only [${validChars}], and do not specify "v" for void return argument.`);
 #endif
       // Floats are always passed as doubles, so all types except for 'i'
       // are 8 bytes and require alignment.
@@ -2541,7 +2541,7 @@ function wrapSyscallFunction(x, library, isWasi) {
       post += 'SYSCALLS.varargs = undefined;\n';
     }
   }
-  pre += `dbg('syscall! ${x}: [' + Array.from(arguments) + ']');\n`;
+  pre += `dbg('syscall: ${x} [' + Array.from(arguments) + ']');\n`;
   pre += 'var canWarn = true;\n';
   pre += 'var ret = (() => {';
   post += '})();\n';

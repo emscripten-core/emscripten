@@ -192,7 +192,7 @@ function exitRuntime() {
 #endif
 #if ASSERTIONS
   assert(!runtimeExited);
-  assert(!runtimeExiting, 'Re-entrant call to exitRuntime()! This can happen if an atexit() registered callback throws an exception.');
+  assert(!runtimeExiting, 'Re-entrant call to exitRuntime(). This can happen if an atexit() registered callback throws an exception.');
   runtimeExiting = true;
 #if PTHREADS || WASM_WORKERS
   assert(!{{{ ENVIRONMENT_IS_WORKER_THREAD() }}}, 'exitRuntime() should only be called from the main thread');
@@ -335,7 +335,7 @@ function makeAbortWrapper(original) {
   return (...args) => {
     // Don't allow this function to be called if we're aborted!
     if (ABORT) {
-      throw new Error('program has already aborted!');
+      throw new Error('program has already aborted');
     }
 
     abortWrapperDepth++;

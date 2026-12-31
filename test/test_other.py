@@ -6954,7 +6954,7 @@ int main() {
 ''')
     output = self.do_runf('main.c', 'Hello, world!\n', cflags=['-sALLOW_MEMORY_GROWTH', '-sINITIAL_HEAP=1mb'])
     if self.is_wasm2js():
-      self.assertContained('Warning: Enlarging memory arrays, this is not fast! 1179648,10616832\n', output)
+      self.assertContained('Warning: Enlarging memory arrays, this is not fast. 1179648,10616832\n', output)
 
     # Node versions older than 26 do not support toResizableBuffer
     if self.is_wasm2js() or (self.engine_is_node() and not check_node_version(26)):
@@ -8367,7 +8367,7 @@ int main() {
   def test_EM_ASM_i64_nobigint(self):
     self.set_setting('WASM_BIGINT', 0)
     self.cflags.append('-Wno-error=deprecated')
-    self.do_runf('other/test_em_asm_i64.cpp', 'Invalid character 106("j") in readEmAsmArgs!', assert_returncode=NON_ZERO)
+    self.do_runf('other/test_em_asm_i64.cpp', 'Invalid character 106("j") in readEmAsmArgs.', assert_returncode=NON_ZERO)
 
   def test_eval_ctor_ordering(self):
     # ensure order of execution remains correct, even with a bad ctor
@@ -13182,7 +13182,7 @@ exec "$@"
 
   def test_SYSCALL_DEBUG(self):
     self.set_setting('SYSCALL_DEBUG')
-    self.do_runf('hello_world.c', 'syscall! fd_write: [1,')
+    self.do_runf('hello_world.c', 'syscall: fd_write [1,')
 
     # Check that we can disable debug output by setting runtimeDebug to false
     create_file('post.js', 'runtimeDebug = false;')
@@ -15039,7 +15039,7 @@ int main() {
         return 0;
       }
     ''')
-    expected = 'Stack overflow! Stack cookie has been overwritten at 0x[a-f0-9]*, expected hex dwords 0x89bacdfe and 0x02135467, but received 0xaaaaaaa0 0xfffffff0'
+    expected = 'Stack overflow: Stack cookie has been overwritten at 0x[a-f0-9]*, expected hex dwords 0x89bacdfe and 0x02135467, but received 0xaaaaaaa0 0xfffffff0'
     self.do_runf('test.c', expected, regex=True, cflags=args + ['-sSTACK_OVERFLOW_CHECK=1'], assert_returncode=NON_ZERO)
 
   def do_test_reproduce(self, args):
@@ -15249,13 +15249,13 @@ w:0,t:0x[0-9a-fA-F]+: formatted: 42
     create_file('lib.js', '''
       {{{ C_STRUCTS.Foo }}}
     ''')
-    expected = 'Error: Missing C struct Foo! If you just added it to struct_info.json, you need to run ./tools/gen_struct_info.py (then run a second time with --wasm64)'
+    expected = 'Error: Missing C struct Foo. If you just added it to struct_info.json, you need to run ./tools/gen_struct_info.py (then run a second time with --wasm64)'
     self.assert_fail([EMCC, test_file('hello_world.c'), '--js-library=lib.js'], expected)
 
     create_file('lib.js', '''
       {{{ C_DEFINES.Foo }}}
     ''')
-    expected = 'Error: Missing C define Foo! If you just added it to struct_info.json, you need to run ./tools/gen_struct_info.py (then run a second time with --wasm64)'
+    expected = 'Error: Missing C define Foo. If you just added it to struct_info.json, you need to run ./tools/gen_struct_info.py (then run a second time with --wasm64)'
     self.assert_fail([EMCC, test_file('hello_world.c'), '--js-library=lib.js'], expected)
 
   def run_wasi_test_suite_test(self, name):

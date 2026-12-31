@@ -2944,8 +2944,8 @@ var FS = {
         if (!hasByteServing) chunkSize = datalength;
         // Function to get a range from the remote URL.
         var doXHR = (from, to) => {
-          if (from > to) abort(`invalid range (${from}, ${to}) or no bytes requested!`);
-          if (to > datalength - 1) abort(`only ${datalength} bytes available! programmer error!`);
+          if (from > to) abort(`invalid range (${from}, ${to}) or no bytes requested`);
+          if (to > datalength - 1) abort(`only ${datalength} bytes available: programmer error`);
           // TODO: Use mozResponseArrayBuffer, responseStream, etc. if available.
           var xhr = new XMLHttpRequest;
           xhr.open("GET", url, false);
@@ -2972,7 +2972,7 @@ var FS = {
           if (typeof lazyArray.chunks[chunkNum] === "undefined") {
             lazyArray.chunks[chunkNum] = doXHR(start, end);
           }
-          if (typeof lazyArray.chunks[chunkNum] === "undefined") abort("doXHR failed!");
+          if (typeof lazyArray.chunks[chunkNum] === "undefined") abort("doXHR failed");
           return lazyArray.chunks[chunkNum];
         });
         if (usesGzip || !datalength) {

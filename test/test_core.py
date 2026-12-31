@@ -2101,10 +2101,10 @@ int main(int argc, char **argv) {
   def test_runtime_stacksave(self):
     self.do_runf('core/test_runtime_stacksave.c', 'done\n')
 
-  # This helper function removes the special 'Warning: Enlarging memory arrays, this is not fast!'
+  # This helper function removes the special 'Warning: Enlarging memory arrays, this is not fast.'
   # warning in WASM2JS modes that can interfere with testing.
   def remove_growth_warning(self, text):
-    return re.sub(r"\nWarning: Enlarging memory arrays, this is not fast! \d+,\d+\n", "\n", text)
+    return re.sub(r"\nWarning: Enlarging memory arrays, this is not fast\. \d+,\d+\n", "\n", text)
 
   # Tests that -sMINIMAL_RUNTIME builds can utilize -sALLOW_MEMORY_GROWTH option.
   @no_highmem('memory growth issues')
@@ -2687,7 +2687,7 @@ The current type of b is: 9
   @requires_pthreads
   def test_pthread_guardsize_overflow(self):
     self.set_setting('STACK_OVERFLOW_CHECK', 1)
-    expected = r'Aborted\(Stack overflow! Stack cookie has been overwritten at 0x[0-9a-f]+, expected hex dwords 0x89bacdfe and 0x02135467, but received 0xaaaaaaaa 0xaaaaaaaa\)'
+    expected = r'Aborted\(Stack overflow: Stack cookie has been overwritten at 0x[0-9a-f]+, expected hex dwords 0x89bacdfe and 0x02135467, but received 0xaaaaaaaa 0xaaaaaaaa\)'
     self.do_runf('pthread/test_pthread_guardsize_overflow.c', expected, regex=True, assert_returncode=NON_ZERO)
 
   @requires_pthreads
@@ -10187,7 +10187,7 @@ int main() {
 
   @requires_wasm_workers
   def test_wasm_worker_exceptions(self):
-    self.do_runf('wasm_worker/test_wasm_worker_exceptions.c', 'worker sent an error! Aborted', assert_returncode=NON_ZERO, cflags=['-sWASM_WORKERS'])
+    self.do_runf('wasm_worker/test_wasm_worker_exceptions.c', 'worker sent an error: Aborted', assert_returncode=NON_ZERO, cflags=['-sWASM_WORKERS'])
 
   @requires_wasm_workers
   def test_wasm_worker_malloc(self):

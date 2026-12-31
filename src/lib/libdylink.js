@@ -1320,7 +1320,7 @@ var LibraryDylink = {
     reportUndefinedSymbols();
 
 #if DYLINK_DEBUG
-    dbg('loadDylibs done!');
+    dbg('loadDylibs done');
 #endif
   },
 

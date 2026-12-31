@@ -227,7 +227,7 @@ const emscriptenCpuProfiler = {
           cs += '"' + fn + '"';
         }
 
-        console.error('Trace: at t=' + performance.realNow().toFixed(1) + ', section "' + sect.name + '" called via ' + cs + ' took ' + timeInSection.toFixed(2) + ' msecs!');
+        console.error(`Trace: at t=${performance.realNow().toFixed(1)}, section "${sect.name}" called via ${cs} took ${timeInSection.toFixed(2)} msecs`);
       }
       if (this.insideMainLoopRecursionCounter) {
         sect.accumulatedTimeInsideMainLoop += timeInSection;
@@ -648,7 +648,7 @@ const emscriptenCpuProfiler = {
       case 9: glCtx[f] = (a1, a2, a3, a4, a5, a6, a7, a8, a9) => { this.enterSection(section); const ret =  glCtx[realf](a1, a2, a3, a4, a5, a6, a7, a8, a9); this.endSection(section); return ret; }; break;
       case 10: glCtx[f] = (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10) => { this.enterSection(section); const ret =  glCtx[realf](a1, a2, a3, a4, a5, a6, a7, a8, a9, a10); this.endSection(section); return ret; }; break;
       case 11: glCtx[f] = (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11) => { this.enterSection(section); const ret =  glCtx[realf](a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11); this.endSection(section); return ret; }; break;
-      default: throw new Error('hookWebGL failed! Unexpected length ' + glCtx[realf].length);
+      default: throw new Error(`hookWebGL failed: Unexpected length ${glCtx[realf].length}`);
     }
   },
 

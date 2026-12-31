@@ -323,7 +323,7 @@ var Fetch = {
 function fetchDeleteCachedData(db, fetch, onsuccess, onerror) {
   if (!db) {
 #if FETCH_DEBUG
-    dbg('fetch: IndexedDB not available!');
+    dbg('fetch: IndexedDB not available');
 #endif
     onerror(fetch, 0, 'IndexedDB not available!');
     return;
@@ -357,7 +357,7 @@ function fetchDeleteCachedData(db, fetch, onsuccess, onerror) {
     };
     request.onerror = (error) => {
 #if FETCH_DEBUG
-      dbg(`fetch: Failed to delete file ${pathStr} from IndexedDB! error: ${error}`);
+      dbg(`fetch: Failed to delete file ${pathStr} from IndexedDB. error: ${error}`);
 #endif
       {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.readyState, 4, 'i16') }}} // Mimic XHR readyState 4 === 'DONE: The operation is complete'
       {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.status, 404, 'i16') }}} // Mimic XHR HTTP status code 404 "Not Found"
@@ -366,7 +366,7 @@ function fetchDeleteCachedData(db, fetch, onsuccess, onerror) {
     };
   } catch(e) {
 #if FETCH_DEBUG
-    dbg(`fetch: Failed to load file ${pathStr} from IndexedDB! Got exception ${e}`);
+    dbg(`fetch: Failed to load file ${pathStr} from IndexedDB. Got exception ${e}`);
 #endif
     onerror(fetch, 0, e);
   }
@@ -375,7 +375,7 @@ function fetchDeleteCachedData(db, fetch, onsuccess, onerror) {
 function fetchLoadCachedData(db, fetch, onsuccess, onerror) {
   if (!db) {
 #if FETCH_DEBUG
-    dbg('fetch: IndexedDB not available!');
+    dbg('fetch: IndexedDB not available');
 #endif
     onerror(fetch, 0, 'IndexedDB not available!');
     return;
@@ -422,7 +422,7 @@ function fetchLoadCachedData(db, fetch, onsuccess, onerror) {
     };
     getRequest.onerror = (error) => {
 #if FETCH_DEBUG
-      dbg(`fetch: Failed to load file ${pathStr} from IndexedDB!`);
+      dbg(`fetch: Failed to load file ${pathStr} from IndexedDB`);
 #endif
       {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.readyState, 4, 'i16') }}} // Mimic XHR readyState 4 === 'DONE: The operation is complete'
       {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.status, 404, 'i16') }}} // Mimic XHR HTTP status code 404 "Not Found"
@@ -431,7 +431,7 @@ function fetchLoadCachedData(db, fetch, onsuccess, onerror) {
     };
   } catch(e) {
 #if FETCH_DEBUG
-    dbg(`fetch: Failed to load file ${pathStr} from IndexedDB! Got exception ${e}`);
+    dbg(`fetch: Failed to load file ${pathStr} from IndexedDB. Got exception ${e}`);
 #endif
     onerror(fetch, 0, e);
   }
@@ -440,7 +440,7 @@ function fetchLoadCachedData(db, fetch, onsuccess, onerror) {
 function fetchCacheData(/** @type {IDBDatabase} */ db, fetch, data, onsuccess, onerror) {
   if (!db) {
 #if FETCH_DEBUG
-    dbg('fetch: IndexedDB not available!');
+    dbg('fetch: IndexedDB not available');
 #endif
     onerror(fetch, 0, 'IndexedDB not available!');
     return;
@@ -466,7 +466,7 @@ function fetchCacheData(/** @type {IDBDatabase} */ db, fetch, data, onsuccess, o
     };
     putRequest.onerror = (error) => {
 #if FETCH_DEBUG
-      dbg(`fetch: Failed to store file "${destinationPathStr}" to IndexedDB cache!`);
+      dbg(`fetch: Failed to store file "${destinationPathStr}" to IndexedDB cache`);
 #endif
       // Most likely we got an error if IndexedDB is unwilling to store any more data for this page.
       // TODO: Can we identify and break down different IndexedDB-provided errors and convert those
@@ -478,7 +478,7 @@ function fetchCacheData(/** @type {IDBDatabase} */ db, fetch, data, onsuccess, o
     };
   } catch(e) {
 #if FETCH_DEBUG
-      dbg(`fetch: Failed to store file "${destinationPathStr}" to IndexedDB cache! Exception: ${e}`);
+      dbg(`fetch: Failed to store file "${destinationPathStr}" to IndexedDB cache. Exception: ${e}`);
 #endif
     onerror(fetch, 0, e);
   }
@@ -489,7 +489,7 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
   var url = {{{ makeGetValue('fetch', C_STRUCTS.emscripten_fetch_t.url, '*') }}};
   if (!url) {
 #if FETCH_DEBUG
-    dbg('fetch: XHR failed, no URL specified!');
+    dbg('fetch: XHR failed, no URL specified');
 #endif
     onerror(fetch, 'no url specified!');
     return;

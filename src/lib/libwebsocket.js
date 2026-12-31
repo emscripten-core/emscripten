@@ -30,7 +30,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_get_ready_state(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_get_ready_state(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -44,7 +44,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_get_buffered_amount(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_get_buffered_amount(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -58,7 +58,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_get_extensions(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_get_extensions(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -72,7 +72,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_get_extensions_length(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_get_extensions_length(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -86,7 +86,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_get_protocol(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_get_protocol(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -100,7 +100,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_get_protocol_length(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_get_protocol_length(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -114,7 +114,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_get_url(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_get_url(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -128,7 +128,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_get_url_length(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_get_url_length(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -145,7 +145,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_set_onopen_callback(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_set_onopen_callback(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -168,7 +168,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_set_onerror_callback(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_set_onerror_callback(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -191,7 +191,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_set_onclose_callback(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_set_onclose_callback(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -218,7 +218,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_set_onmessage_callback(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_set_onmessage_callback(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -273,7 +273,7 @@ var LibraryWebSocket = {
     }
     if (!createAttributes) {
 #if WEBSOCKET_DEBUG
-      dbg('emscripten_websocket_new(): Missing required "createAttributes" function parameter!');
+      dbg('emscripten_websocket_new(): Missing required "createAttributes" function parameter');
 #endif
       return EMSCRIPTEN_RESULT_INVALID_PARAM;
     }
@@ -300,7 +300,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_send_utf8_text(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_send_utf8_text(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -322,7 +322,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_send_binary(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_send_binary(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -352,7 +352,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_close(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_close(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }
@@ -377,7 +377,7 @@ var LibraryWebSocket = {
     var socket = WS.getSocket(socketId);
     if (!socket) {
 #if WEBSOCKET_DEBUG
-      dbg(`emscripten_websocket_delete(): Invalid socket ID ${socketId} specified!`);
+      dbg(`emscripten_websocket_delete(): Invalid socket ID ${socketId} specified`);
 #endif
       return EMSCRIPTEN_RESULT_INVALID_TARGET;
     }

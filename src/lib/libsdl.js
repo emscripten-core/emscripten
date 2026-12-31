@@ -321,7 +321,7 @@ var LibrarySDL = {
       // Canvas screens are always RGBA.
       var format = {{{ makeGetValue('fmt', C_STRUCTS.SDL_PixelFormat.format, 'i32') }}};
       if (format != SDL_PIXELFORMAT_RGBA8888) {
-        warnOnce('Unsupported pixel format!');
+        warnOnce('Unsupported pixel format');
       }
 #endif
     },
@@ -1193,7 +1193,7 @@ var LibrarySDL = {
       for (var c = 0; c < numChannels; ++c) {
         var channelData = dstAudioBuffer['getChannelData'](c);
         if (channelData.length != sizeSamplesPerChannel) {
-          abort(`Web Audio output buffer length mismatch! Destination size: ${channelData.length} samples vs expected ${sizeSamplesPerChannel} samples!`);
+          abort(`Web Audio output buffer length mismatch. Destination size: ${channelData.length} samples vs expected ${sizeSamplesPerChannel} samples`);
         }
         if (audio.format == AUDIO_S16LSB) {
           for (var j = 0; j < sizeSamplesPerChannel; ++j) {
@@ -1209,7 +1209,7 @@ var LibrarySDL = {
             channelData[j] = ({{{ makeGetValue('heapPtr', '(j*numChannels + c)*4', 'float') }}});
           }
         } else {
-          abort(`Invalid SDL audio format ${audio.format}!`);
+          abort(`Invalid SDL audio format ${audio.format}`);
         }
       }
     },
@@ -1665,7 +1665,7 @@ var LibrarySDL = {
 #else
   SDL_Delay: (delay) => {
 #if ASSERTIONS
-    if (!ENVIRONMENT_IS_WORKER) warnOnce('SDL_Delay called on the main thread! Potential infinite loop, quitting. (consider building with async support like ASYNCIFY)');
+    if (!ENVIRONMENT_IS_WORKER) warnOnce('SDL_Delay called on the main thread. Potential infinite loop, quitting. (consider building with async support like ASYNCIFY)');
 #endif
     // horrible busy-wait, but in a worker it at least does not block rendering
     var now = Date.now();
@@ -1771,7 +1771,7 @@ var LibrarySDL = {
     if (depth !== 32) {
       // TODO: Actually fill pixel data to created surface.
       // TODO: Take into account depth and pitch parameters.
-      err('TODO: Partially unimplemented SDL_CreateRGBSurfaceFrom called!');
+      err('TODO: Partially unimplemented SDL_CreateRGBSurfaceFrom called');
       return surf;
     }
 
@@ -2161,7 +2161,7 @@ var LibrarySDL = {
         raw = Browser.preloadedImages[filename];
         if (!raw) {
 #if expectToReceiveOnModule('freePreloadedMediaOnUse')
-          if (raw === null) err('Trying to reuse preloaded image, but freePreloadedMediaOnUse is set!');
+          if (raw === null) err('Trying to reuse preloaded image, but freePreloadedMediaOnUse is set');
 #endif
 #if STB_IMAGE
           var name = stringToUTF8OnStack(filename);
@@ -2289,12 +2289,12 @@ var LibrarySDL = {
       } else if (SDL.audio.format == AUDIO_F32) {
         SDL.audio.silence = 0.0; // Float data in range [-1.0, 1.0], silence is 0.0
       } else {
-        abort(`Invalid SDL audio format ${SDL.audio.format}!`);
+        abort(`Invalid SDL audio format ${SDL.audio.format}`);
       }
       // Round the desired audio frequency up to the next 'common' frequency value.
       // Web Audio API spec states 'An implementation must support sample-rates in at least the range 22050 to 96000.'
       if (SDL.audio.freq <= 0) {
-        abort(`Unsupported sound frequency ${SDL.audio.freq}!`);
+        abort(`Unsupported sound frequency ${SDL.audio.freq}`);
       } else if (SDL.audio.freq <= 22050) {
         SDL.audio.freq = 22050; // Take it safe and clamp everything lower than 22kHz to that.
       } else if (SDL.audio.freq <= 32000) {
@@ -2306,19 +2306,19 @@ var LibrarySDL = {
       } else if (SDL.audio.freq <= 96000) {
         SDL.audio.freq = 96000;
       } else {
-        abort(`Unsupported sound frequency ${SDL.audio.freq}!`);
+        abort(`Unsupported sound frequency ${SDL.audio.freq}`);
       }
       if (SDL.audio.channels == 0) {
         SDL.audio.channels = 1; // In SDL both 0 and 1 mean mono.
       } else if (SDL.audio.channels < 0 || SDL.audio.channels > 32) {
-        abort(`Unsupported number of audio channels for SDL audio: ${SDL.audio.channels}!`);
+        abort(`Unsupported number of audio channels for SDL audio: ${SDL.audio.channels}`);
       } else if (SDL.audio.channels != 1 && SDL.audio.channels != 2) { // Unsure what SDL audio spec supports. Web Audio spec supports up to 32 channels.
         out(`Warning: Using untested number of audio channels ${SDL.audio.channels}`);
       }
       if (SDL.audio.samples < 128 || SDL.audio.samples > 524288 /* arbitrary cap */) {
-        abort(`Unsupported audio callback buffer size ${SDL.audio.samples}!`);
+        abort(`Unsupported audio callback buffer size ${SDL.audio.samples}`);
       } else if ((SDL.audio.samples & (SDL.audio.samples-1)) != 0) {
-        abort(`Audio callback buffer size ${SDL.audio.samples} must be a power-of-two!`);
+        abort(`Audio callback buffer size ${SDL.audio.samples} must be a power-of-two`);
       }
 
       var totalSamples = SDL.audio.samples*SDL.audio.channels;
@@ -2329,7 +2329,7 @@ var LibrarySDL = {
       } else if (SDL.audio.format == AUDIO_F32) {
         SDL.audio.bytesPerSample = 4;
       } else {
-        abort(`Invalid SDL audio format ${SDL.audio.format}!`);
+        abort(`Invalid SDL audio format ${SDL.audio.format}`);
       }
       SDL.audio.bufferSize = totalSamples*SDL.audio.bytesPerSample;
       // Duration of a single queued buffer in seconds.
@@ -2407,7 +2407,7 @@ var LibrarySDL = {
       // Initialize Web Audio API if we haven't done so yet. Note: Only initialize Web Audio context ever once on the web page,
       // since initializing multiple times fails on Chrome saying 'audio resources have been exhausted'.
       SDL.openAudioContext();
-      if (!SDL.audioContext) abort('Web Audio API is not available!');
+      if (!SDL.audioContext) abort('Web Audio API is not available');
       autoResumeAudioContext(SDL.audioContext);
       SDL.audio.nextPlayTime = 0; // Time in seconds when the next audio block is due to start.
 
@@ -2420,7 +2420,7 @@ var LibrarySDL = {
           var sizeSamples = sizeBytes / SDL.audio.bytesPerSample; // How many samples fit in the callback buffer?
           var sizeSamplesPerChannel = sizeSamples / SDL.audio.channels; // How many samples per a single channel fit in the cb buffer?
           if (sizeSamplesPerChannel != SDL.audio.samples) {
-            abort('Received mismatching audio buffer size!');
+            abort('Received mismatching audio buffer size');
           }
           // Allocate new sound buffer to be played.
           var source = SDL.audioContext['createBufferSource']();
@@ -2451,7 +2451,7 @@ var LibrarySDL = {
           // Uncomment to debug SDL buffer feed starves.
           if (SDL.audio.curBufferEnd) {
             var thisBufferStart = Math.round(playtime * SDL.audio.freq);
-            if (thisBufferStart != SDL.audio.curBufferEnd) out('SDL starved ' + (thisBufferStart - SDL.audio.curBufferEnd) + ' samples!');
+            if (thisBufferStart != SDL.audio.curBufferEnd) out(`SDL starved ${thisBufferStart - SDL.audio.curBufferEnd} samples`);
           }
           SDL.audio.curBufferEnd = Math.round(playtime * SDL.audio.freq + sizeSamplesPerChannel);
           */
@@ -2475,7 +2475,7 @@ var LibrarySDL = {
       SDL.allocateChannels(32);
 
     } catch(e) {
-      err(`Initializing SDL audio threw an exception: "${e.toString()}"! Continuing without audio`);
+      err(`Initializing SDL audio threw an exception: "${e.toString()}". Continuing without audio`);
       SDL.audio = null;
       SDL.allocateChannels(0);
       if (obtained) {
@@ -2645,7 +2645,7 @@ var LibrarySDL = {
       var raw = Browser.preloadedAudios[filename];
       if (!raw) {
 #if expectToReceiveOnModule('freePreloadedMediaOnUse')
-        if (raw === null) err('Trying to reuse preloaded audio, but freePreloadedMediaOnUse is set!');
+        if (raw === null) err('Trying to reuse preloaded audio, but freePreloadedMediaOnUse is set');
 #endif
         if (!Module['noAudioDecoding']) warnOnce('Cannot find preloaded audio ' + filename);
 
@@ -2792,7 +2792,7 @@ var LibrarySDL = {
         }
       }
       if (channel == -1) {
-        err(`All ${SDL.numChannels}  channels in use!`);
+        err(`All ${SDL.numChannels}  channels in use`);
         return -1;
       }
     }

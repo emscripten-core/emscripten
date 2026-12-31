@@ -305,7 +305,7 @@ addToLibrary({
       default:
         if (directive != 'version' && directive != 'pragma' && directive != 'extension' && directive != 'line') { // GLSL shader compiler specific #directives.
 #if ASSERTIONS
-          err('Unrecognized preprocessor directive #' + directive + '!');
+          err(`Unrecognized preprocessor directive #${directive}`);
 #endif
         }
 
