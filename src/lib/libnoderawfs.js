@@ -194,7 +194,14 @@ addToLibrary({
         fs.closeSync(nfd);
         throw new FS.ErrnoError(ENOTDIR);
       }
-      var newMode = NODEFS.getMode(pathTruncated);
+      // Use the mode of the opened file, not of the path: if the path is a
+      // symlink, lstat() would report the link itself.
+      var newMode = st.mode;
+      if (NODEFS.isWindows) {
+        // Windows does not report the 'x' permission bit, so propagate read
+        // bits to execute bits.
+        newMode |= (newMode & S_IRUGO) >> 2;
+      }
       var node = { id: st.ino, mode: newMode, node_ops: NODERAWFS, path }
       return FS.createStream({ nfd, position: 0, path, flags, node, seekable: true });
     },

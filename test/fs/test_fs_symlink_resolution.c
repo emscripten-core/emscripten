@@ -1,4 +1,6 @@
 #include <unistd.h>
+#include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <assert.h>
@@ -30,6 +32,21 @@ void setup() {
   symlink("../b/c", "a/link");
 }
 
+void check_dir_contains(const char *path, const char *name) {
+  DIR *dir = opendir(path);
+  assert(dir);
+  int found = 0;
+  struct dirent *ent;
+  errno = 0;
+  while ((ent = readdir(dir))) {
+    if (strcmp(ent->d_name, name) == 0) {
+      found = 1;
+    }
+  }
+  assert(errno == 0);
+  assert(found);
+  closedir(dir);
+}
 
 int main() {
   setup();
@@ -43,5 +60,11 @@ int main() {
 
   assert(truncate("a/link/../x.txt", 0) == 0);
   assert(chmod("a/link/../x.txt", 0777) == 0);
+
+  // A directory opened by the name of a symlink lists the target's entries.
+  create_file("b/c/y.txt");
+  check_dir_contains("b/c", "y.txt");
+  check_dir_contains("a/link/", "y.txt");
+  check_dir_contains("a/link", "y.txt");
   printf("done\n");
 }
