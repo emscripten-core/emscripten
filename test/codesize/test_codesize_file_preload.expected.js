@@ -738,6 +738,9 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       heap[outIdx++] = 128 | (u & 63);
     } else if (u <= 65535) {
       if (outIdx + 2 >= endIdx) break;
+      // Lone surrogates (0xD800-0xDFFF) cannot be encoded in UTF-8. Like
+      // TextEncoder, write U+FFFD instead, which also takes three bytes.
+      if (u >> 11 == 27) u = 65533;
       heap[outIdx++] = 224 | (u >> 12);
       heap[outIdx++] = 128 | ((u >> 6) & 63);
       heap[outIdx++] = 128 | (u & 63);

@@ -200,6 +200,9 @@ addToLibrary({
         heap[outIdx++] = 0x80 | (u & 63);
       } else if (u <= 0xFFFF) {
         if (outIdx + 2 >= endIdx) break;
+        // Lone surrogates (0xD800-0xDFFF) cannot be encoded in UTF-8. Like
+        // TextEncoder, write U+FFFD instead, which also takes three bytes.
+        if (u >> 11 == 0x1B) u = 0xFFFD;
         heap[outIdx++] = 0xE0 | (u >> 12);
         heap[outIdx++] = 0x80 | ((u >> 6) & 63);
         heap[outIdx++] = 0x80 | (u & 63);
