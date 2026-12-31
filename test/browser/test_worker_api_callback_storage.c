@@ -46,5 +46,5 @@ int main(void) {
   send_call(&pending[0]);
   send_call(&pending[1]);
   assert(emscripten_get_worker_queue_size(worker) == 2);
-  return 1; // Only the final callback should exit successfully.
+  return 99; // Only the final callback should exit successfully.
 }
