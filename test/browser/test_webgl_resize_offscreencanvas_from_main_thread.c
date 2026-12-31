@@ -15,11 +15,8 @@
 // If not defined, the pthread that owns the OffscreenCanvas is using emscripten_set_main_loop() so periodically yields back to the event loop.
 // #define TEST_SYNC_BLOCKING_LOOP
 
-// Set by the pthread once it has resized the OffscreenCanvas. Creating the
-// first WebGL context can take several seconds (e.g. while the browser starts
-// up its GPU process), so the main thread must wait for this instead of a
-// fixed amount of time.
-static atomic_bool pthread_resized_canvas = false;
+// Set by the pthread once it has resized the OffscreenCanvas.
+_Atomic bool pthread_resized_canvas = false;
 
 void thread_local_main_loop() {
   int w = 0, h = 0;
@@ -46,7 +43,7 @@ void *thread_main(void *arg) {
   // To start off, change the size of the OffscreenCanvas, main thread will test that it sees this change.
   printf("pthread resizing OffscreenCanvas to size 355x233.\n");
   emscripten_set_canvas_element_size("#canvas", 355, 233);
-  atomic_store(&pthread_resized_canvas, true);
+  pthread_resized_canvas = true;
 
   // In pthread, keep polling the canvas size until we see it being changed from the main thread.
 #ifdef TEST_SYNC_BLOCKING_LOOP
@@ -64,7 +61,7 @@ void *thread_main(void *arg) {
 }
 
 void resize_canvas(void* arg) {
-  if (!atomic_load(&pthread_resized_canvas)) {
+  if (!thread_resized_canvas) {
     // The pthread has not yet resized the canvas, check again later.
     emscripten_async_call(resize_canvas, 0, 100);
     return;
