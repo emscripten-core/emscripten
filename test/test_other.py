@@ -7740,6 +7740,27 @@ int main() {
         self.require_jspi()
     self.do_other_test('test_dlopen_blocking.c', cflags=['libside.so'])
 
+  @requires_pthreads
+  def test_dlopen_missing_pthread(self):
+    create_file('main.c', r'''
+#include <assert.h>
+#include <dlfcn.h>
+#include <emscripten/eventloop.h>
+#include <stdio.h>
+
+void done(void* arg) {
+  puts("done");
+}
+
+int main() {
+  assert(!dlopen("/missing.so", RTLD_NOW));
+  // Doesn't run if the failed dlopen aborted the program.
+  emscripten_set_timeout(done, 0, NULL);
+  return 0;
+}
+''')
+    self.do_runf('main.c', 'done\n', cflags=['-Wno-experimental', '-sMAIN_MODULE=2', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'])
+
   def test_dlsym_rtld_default(self):
     create_file('side.c', r'''
     int baz() {

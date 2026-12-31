@@ -1115,6 +1115,10 @@ var LibraryDylink = {
       var result = withStackSave(() => __wasmfs_identify(stringToUTF8OnStack(libName)));
       return result === EEXIST ? libName : undefined;
 #else
+#if PTHREADS
+      // The FS lives on the main thread, so a worker can't look there.
+      if (ENVIRONMENT_IS_PTHREAD) return undefined;
+#endif
       try {
         FS.lookupPath(libName);
         return libName;
