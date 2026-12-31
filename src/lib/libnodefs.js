@@ -42,7 +42,9 @@ addToLibrary({
 #if ASSERTIONS
       assert(code in ERRNO_CODES, `unexpected node error code: ${code} (${e})`);
 #endif
-      return ERRNO_CODES[code];
+      // An unmapped code (e.g. Node's ERR_OUT_OF_RANGE) must still be reported
+      // as an error; an undefined errno would reach the syscall layer as 0.
+      return ERRNO_CODES[code] ?? EIO;
     },
     tryFSOperation(f) {
       try {
@@ -54,6 +56,23 @@ addToLibrary({
         if (e.code === 'UNKNOWN') throw new FS.ErrnoError(EINVAL);
         throw new FS.ErrnoError(NODEFS.convertNodeCode(e));
       }
+    },
+    // Node.js fs.readSync/fs.writeSync reject transfers larger than 2^31 - 1
+    // bytes (writeSync throws ERR_OUT_OF_RANGE, readSync wraps length to 32
+    // bits). Split larger transfers into chunks.
+    MAX_IO_CHUNK: 1 << 30,
+    doChunkedIO(func, nfd, buffer, offset, length, position) {
+      if (length <= NODEFS.MAX_IO_CHUNK) {
+        return func(nfd, buffer, offset, length, position);
+      }
+      var done = 0;
+      while (done < length) {
+        var len = Math.min(length - done, NODEFS.MAX_IO_CHUNK);
+        var n = func(nfd, buffer, offset + done, len, position == null ? position : position + done);
+        done += n;
+        if (n < len) break;
+      }
+      return done;
     },
     mount(mount) {
 #if ASSERTIONS
@@ -277,12 +296,12 @@ addToLibrary({
       },
       read(stream, buffer, offset, length, position) {
         return NODEFS.tryFSOperation(() =>
-          fs.readSync(stream.nfd, buffer, offset, length, position)
+          NODEFS.doChunkedIO(fs.readSync, stream.nfd, buffer, offset, length, position)
         );
       },
       write(stream, buffer, offset, length, position) {
         return NODEFS.tryFSOperation(() =>
-          fs.writeSync(stream.nfd, buffer, offset, length, position)
+          NODEFS.doChunkedIO(fs.writeSync, stream.nfd, buffer, offset, length, position)
         );
       },
       llseek(stream, offset, whence) {

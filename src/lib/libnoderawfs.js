@@ -21,7 +21,7 @@ addToLibrary({
             e.code = 'EBADF';
           }
           if (e.code) {
-            throw new FS.ErrnoError(ERRNO_CODES[e.code]);
+            throw new FS.ErrnoError(ERRNO_CODES[e.code] ?? EIO);
           }
           throw e;
         }
@@ -248,7 +248,7 @@ addToLibrary({
     read(stream, buffer, offset, length, position) {
       var seeking = typeof position !== 'undefined';
       if (!seeking && stream.seekable) position = stream.position;
-      var bytesRead = fs.readSync(stream.nfd, buffer, offset, length, position);
+      var bytesRead = NODEFS.doChunkedIO(fs.readSync, stream.nfd, buffer, offset, length, position);
       // update position marker when non-seeking
       if (!seeking) stream.position += bytesRead;
       return bytesRead;
@@ -260,7 +260,7 @@ addToLibrary({
       }
       var seeking = typeof position !== 'undefined';
       if (!seeking && stream.seekable) position = stream.position;
-      var bytesWritten = fs.writeSync(stream.nfd, buffer, offset, length, position);
+      var bytesWritten = NODEFS.doChunkedIO(fs.writeSync, stream.nfd, buffer, offset, length, position);
       // update position marker when non-seeking
       if (!seeking) stream.position += bytesWritten;
       return bytesWritten;
