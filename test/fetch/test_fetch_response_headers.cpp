@@ -10,12 +10,19 @@
 #include <stdlib.h>
 #include <emscripten/fetch.h>
 
+// Tests on hosts without a page URL pass an absolute server URL.
+#ifndef SERVER
+#define SERVER ""
+#endif
+
 int result = 1;
 
 int main() {
   static const char* const headers[] = {
     "X-Emscripten-Test",
     "1",
+    "X-Emscripten-Test",
+    "2",
     0,
   };
   const size_t n_values = sizeof(headers) / sizeof(headers[0]) - 1;
@@ -39,14 +46,10 @@ int main() {
     }
     assert(fetch->__attributes.requestHeaders[n_values] == 0);
 
-    printf("Finished downloading %llu bytes\n", fetch->numBytes);
-    // Compute rudimentary checksum of data
-    uint8_t checksum = 0;
-    for (int i = 0; i < fetch->numBytes; ++i) {
-      checksum ^= fetch->data[i];
-    }
-    printf("Data checksum: %02X\n", checksum);
-    assert(checksum == 0x08);
+    // The server responds with the header value it received, where repeated
+    // names are combined.
+    printf("Header value: %.*s\n", (int)fetch->numBytes, fetch->data);
+    assert(fetch->numBytes == 4 && strncmp(fetch->data, "1, 2", 4) == 0);
     emscripten_fetch_close(fetch);
 #ifdef SKIP_SYNC_FETCH_TESTS
     exit(0);
@@ -69,7 +72,7 @@ int main() {
     assert(false && "Shouldn't fail!");
   };
 
-  emscripten_fetch_t *fetch = emscripten_fetch(&attr, "gears.png");
+  emscripten_fetch_t *fetch = emscripten_fetch(&attr, SERVER "/header/X-Emscripten-Test");
 #ifndef SKIP_SYNC_FETCH_TESTS
   if (result != 0) {
     result = 2;

@@ -36,6 +36,9 @@ See docs/process.md for more on how version tagging works.
   `getaddrinfo` completing through an `em_promise_t`, so a real DNS lookup
   under `-sNODERAWSOCKETS` can be awaited without blocking from any stack.
   (#27881)
+- The fetch library (`-sFETCH`) now works in environments without
+  `XMLHttpRequest`, such as Node.js, by using the JS `fetch()` function there.
+  (#28692)
 
 7.0.5 - 12/11/26
 ----------------

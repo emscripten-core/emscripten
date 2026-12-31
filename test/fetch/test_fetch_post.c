@@ -13,6 +13,11 @@
 #include <assert.h>
 #include <emscripten/fetch.h>
 
+// Tests on hosts without a page URL pass an absolute server URL.
+#ifndef SERVER
+#define SERVER ""
+#endif
+
 void onError(emscripten_fetch_t *fetch) {
   printf("onError: %d %s\n", fetch->status, fetch->statusText);
   assert(false);
@@ -35,7 +40,7 @@ void doGet() {
   attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY;
   attr.onsuccess = onGetSuccess;
   attr.onerror = onError;
-  emscripten_fetch(&attr, "newfile.txt");
+  emscripten_fetch(&attr, SERVER "/newfile.txt");
 }
 
 void onPostSuccess(emscripten_fetch_t *fetch) {
@@ -57,7 +62,7 @@ int main() {
   attr.onerror = onError;
   attr.requestData = "Hello, world!";
   attr.requestDataSize = strlen(attr.requestData);
-  emscripten_fetch(&attr, "upload?file=newfile.txt");
+  emscripten_fetch(&attr, SERVER "/upload?file=newfile.txt");
 
   // This return code should be ignored
   return 99;

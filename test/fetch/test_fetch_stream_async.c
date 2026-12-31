@@ -8,6 +8,11 @@
 #include <stdlib.h>
 #include <emscripten/fetch.h>
 
+// Tests on hosts without a page URL pass an absolute server URL.
+#ifndef SERVER
+#define SERVER ""
+#endif
+
 void downloadSucceeded(emscripten_fetch_t *fetch) {
   printf("Finished downloading %llu bytes from URL %s.\n", fetch->numBytes, fetch->url);
   // The data is now available at fetch->data[0] through fetch->data[fetch->numBytes-1];
@@ -43,5 +48,5 @@ int main() {
   attr.onprogress = downloadProgress;
   attr.onerror = downloadFailed;
   attr.timeoutMSecs = 2*60*1000;
-  emscripten_fetch(&attr, "myfile.dat");
+  emscripten_fetch(&attr, SERVER "/myfile.dat");
 }

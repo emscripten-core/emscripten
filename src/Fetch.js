@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#if FETCH_STREAMING
+#if FETCH_STREAMING || ENVIRONMENT_MAY_BE_NODE
 /**
  * A class that mimics the XMLHttpRequest API using the modern Fetch API.
  * This implementation is specifically tailored to only handle 'arraybuffer'
@@ -14,10 +14,15 @@ class FetchXHR {
   // --- Public XHR Properties ---
 
   // Event Handlers
+  /** @type {?Function} */
   onload = null;
+  /** @type {?Function} */
   onerror = null;
+  /** @type {?Function} */
   onprogress = null;
+  /** @type {?Function} */
   onreadystatechange = null;
+  /** @type {?Function} */
   ontimeout = null;
 
   // Request Configuration
@@ -27,6 +32,7 @@ class FetchXHR {
 
   // Response / State Properties
   readyState = 0; // 0: UNSENT
+  /** @type {*} */
   response = null;
   responseURL = '';
   status = 0;
@@ -35,9 +41,14 @@ class FetchXHR {
   // --- Internal Properties ---
   _method = '';
   _url = '';
-  _headers = {};
+  url_ = '';
+  _headers = new Headers();
+  /** @type {?string} */
+  _authorization = null;
+  /** @type {AbortController} */
   _abortController = null;
   _aborted = false;
+  /** @type {Headers} */
   _responseHeaders = null;
 
   // When enabled the the data will be streamed using progress events. If the full result is needed
@@ -69,7 +80,7 @@ class FetchXHR {
     // Reset internal state for the new request
     this._method = method;
     this._url = url;
-    this._headers = {};
+    this._headers = new Headers();
     this._responseHeaders = null;
 
     // The async parameter is part of the XHR API but is an error here because
@@ -79,11 +90,9 @@ class FetchXHR {
     }
 
     // Handle Basic Authentication if user/password are provided.
-    // This creates a base64-encoded string and sets the Authorization header.
-    if (user) {
-      const credentials = btoa(`${user}:${password ?? ''}`);
-      this._headers['Authorization'] = `Basic ${credentials}`;
-    }
+    // This creates a base64-encoded string for the Authorization header, which
+    // send() sets unless that header was set explicitly.
+    this._authorization = user ? `Basic ${btoa(`${user}:${password ?? ''}`)}` : null;
 
     this._changeReadyState(1); // 1: OPENED
   }
@@ -97,7 +106,8 @@ class FetchXHR {
     if (this.readyState !== 1) {
       throw new Error('setRequestHeader can only be called when state is OPENED.');
     }
-    this._headers[header] = value;
+    // As with XHR, the values of a repeated header are combined.
+    this._headers.append(header, value);
   }
 
   /**
@@ -148,6 +158,10 @@ class FetchXHR {
       );
     }
 
+    if (this._authorization && !this._headers.has('Authorization')) {
+      this._headers.set('Authorization', this._authorization);
+    }
+
     const fetchOptions = {
       method: this._method,
       headers: this._headers,
@@ -159,6 +173,9 @@ class FetchXHR {
     let failure = null;
     try {
       const response = await fetch(this._url, fetchOptions);
+      // The request may be aborted while waiting, or by any of the handlers
+      // called below, after which nothing more is reported.
+      if (this._aborted) return;
 
       // Populate response properties once headers are received
       this.status = response.status;
@@ -166,15 +183,15 @@ class FetchXHR {
       this.responseURL = response.url;
       this._responseHeaders = response.headers;
       this._changeReadyState(2); // 2: HEADERS_RECEIVED
+      if (this._aborted) return;
 
       // Start processing the body
       this._changeReadyState(3); // 3: LOADING
+      if (this._aborted) return;
 
-      if (!response.body) {
-        throw new Error("Response has no body to read.");
-      }
-
-      const reader = response.body.getReader();
+      // The body is null for responses that cannot have one, such as a
+      // response to HEAD or a 204. Treat it as an empty body.
+      const reader = response.body?.getReader();
       const contentLength = +response.headers.get('Content-Length');
 
       let receivedLength = 0;
@@ -182,8 +199,9 @@ class FetchXHR {
       // user to collect the data as it comes in.
       const chunks = this._streamData ? null : [];
 
-      while (true) {
+      while (reader) {
         const { done, value } = await reader.read();
+        if (this._aborted) return;
         if (done) {
           break;
         }
@@ -211,7 +229,7 @@ class FetchXHR {
         // Combine chunks into a single Uint8Array.
         const allChunks = new Uint8Array(receivedLength);
         let position = 0;
-        for (const chunk of chunks) {
+        for (const chunk of /** @type {!Array} */ (chunks)) {
           allChunks.set(chunk, position);
           position += chunk.length;
         }
@@ -515,30 +533,53 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
   var userNameStr = userName ? UTF8ToString(userName) : undefined;
   var passwordStr = password ? UTF8ToString(password) : undefined;
 
-#if FETCH_STREAMING == 1
-  if (fetchAttrStreamData) {
-    var xhr = new FetchXHR();
-  } else {
-    var xhr = new XMLHttpRequest();
-  }
-#elif FETCH_STREAMING == 2
-  // This setting forces using FetchXHR for all requests. Used only in testing.
+#if FETCH_STREAMING == 2 || (ENVIRONMENT_MAY_BE_NODE && !ENVIRONMENT_MAY_BE_WEB && !ENVIRONMENT_MAY_BE_WEBVIEW && !ENVIRONMENT_MAY_BE_WORKER)
+  // Node has no XMLHttpRequest, so a build for Node alone uses FetchXHR for all
+  // requests, as does FETCH_STREAMING=2, which is used only in testing.
   var xhr = new FetchXHR();
 #else
-  var xhr = new XMLHttpRequest();
+#if FETCH_STREAMING || ENVIRONMENT_MAY_BE_NODE
+  // Hosts without XMLHttpRequest, such as Node, use FetchXHR for all requests.
+#if FETCH_STREAMING
+  if (fetchAttrStreamData || typeof XMLHttpRequest == 'undefined') {
+#else
+  if (typeof XMLHttpRequest == 'undefined') {
 #endif
+    var xhr = new FetchXHR();
+  } else
+#endif
+  {
+#if ASSERTIONS && !FETCH_STREAMING
+    assert(!fetchAttrStreamData, 'streaming is only supported when FETCH_STREAMING is enabled');
+#endif
+    var xhr = new XMLHttpRequest();
+  }
+#endif
+  var id = Fetch.xhrs.allocate(xhr);
+#if FETCH_DEBUG
+  dbg(`fetch: id=${id}`);
+#endif
+  {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.id, 'id', 'u32') }}};
   xhr.withCredentials = !!{{{ makeGetValue('fetch_attr', C_STRUCTS.emscripten_fetch_attr_t.withCredentials, 'u8') }}};;
   xhr._streamData = fetchAttrStreamData;
 #if FETCH_DEBUG
   dbg(`fetch: xhr.timeout: ${xhr.timeout}, xhr.withCredentials: ${xhr.withCredentials}`);
   dbg(`fetch: xhr.open(requestMethod="${requestMethod}", url: "${url}", userName: ${userNameStr}, password: ${passwordStr}`);
 #endif
-  xhr.open(requestMethod, url_, !fetchAttrSynchronous, userNameStr, passwordStr);
+  try {
+    xhr.open(requestMethod, url_, !fetchAttrSynchronous, userNameStr, passwordStr);
+  } catch (e) {
+    // FetchXHR does not support synchronous requests.
+#if FETCH_DEBUG
+    dbg(`fetch: xhr.open() failed with exception: ${e}`);
+#endif
+    {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.readyState, 4, 'i16') }}}
+    stringToUTF8(e.message, fetch + {{{ C_STRUCTS.emscripten_fetch_t.statusText }}}, 64);
+    onerror(fetch, e);
+    return;
+  }
   if (!fetchAttrSynchronous) xhr.timeout = timeoutMsecs; // XHR timeout field is only accessible in async XHRs, and must be set after .open() but before .send().
   xhr.url_ = url_; // Save the url for debugging purposes (and for comparing to the responseURL that server side advertised)
-#if ASSERTIONS && !FETCH_STREAMING
-  assert(!fetchAttrStreamData, 'streaming is only supported when FETCH_STREAMING is enabled');
-#endif
   xhr.responseType = 'arraybuffer';
 
   if (overriddenMimeType) {
@@ -564,11 +605,6 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
     }
   }
 
-  var id = Fetch.xhrs.allocate(xhr);
-#if FETCH_DEBUG
-  dbg(`fetch: id=${id}`);
-#endif
-  {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.id, 'id', 'u32') }}};
   var data = (dataPtr && dataLength) ? {{{ getHeapViewOrCopy('HEAPU8', 'dataPtr', 'dataPtr + dataLength') }}} : null;
   // TODO: Support specifying custom headers to the request.
 
