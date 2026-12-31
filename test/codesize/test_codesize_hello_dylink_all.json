@@ -1,7 +1,7 @@
 {
-  "a.out.js": 266427,
+  "a.out.js": 266489,
   "a.out.nodebug.wasm": 535643,
-  "total": 802070,
+  "total": 802132,
   "sent": [
     "IMG_Init",
     "IMG_Load",

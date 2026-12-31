@@ -7669,6 +7669,16 @@ Module.preRun = () => {
     self.set_setting('MAIN_MODULE', 2)
     self.do_other_test('test_dlopen_async.c', ['--pre-js=pre.js', '--embed-file', 'tmp.so@/usr/lib/libside.so'])
 
+  @parameterized({
+    '': ([],),
+    'O2': (['-O2'],),
+  })
+  def test_dlopen_retry(self, args):
+    create_file('side.c', 'int foo = 42;\n')
+    self.run_process([EMCC, 'side.c', '-o', 'side.so', '-sSIDE_MODULE'])
+    self.do_runf('other/test_dlopen_retry.c', 'done\n',
+                 cflags=['-sMAIN_MODULE=2', '--embed-file', 'side.so@/tmp.so'] + args)
+
   def test_dlopen_promise(self):
     create_file('side.c', 'int foo = 42;\n')
     self.run_process([EMCC, 'side.c', '-o', 'libside.so', '-sSIDE_MODULE'])
