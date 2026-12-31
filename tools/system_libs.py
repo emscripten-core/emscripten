@@ -84,7 +84,8 @@ def get_base_cflags(force_object_files=False, preprocess=True):
   source_dir = utils.path_from_root()
   flags += [f'-ffile-prefix-map={source_dir}={DETERMINISTIC_PREFIX}']
   # Built-in headers such as stddef.h live outside the Emscripten tree.
-  flags += [f'-ffile-prefix-map={get_clang_resource_dir()}=/emsdk/clang']
+  resource_dir = get_clang_resource_dir()
+  flags += [f'-ffile-prefix-map={resource_dir}=/emsdk/upstream/lib/clang/{Path(resource_dir).name}']
   flags += [f'-fdebug-compilation-dir={DETERMINISTIC_PREFIX}']
   return flags
 
