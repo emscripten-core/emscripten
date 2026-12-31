@@ -482,6 +482,12 @@ fs.exists = function(path, callback) {};
 fs.existsSync = function(path) {};
 
 /**
+ * @param {string} path
+ * @param {number=} mode
+ */
+fs.accessSync = function(path, mode) {};
+
+/**
  * @constructor
  */
 fs.Stats = function() {};
