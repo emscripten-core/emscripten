@@ -98,8 +98,7 @@ behavior.
   If you already have the bytes of the generated ``.wasm`` file, supply them
   as a ``Uint8Array`` at startup so the runtime can skip loading the file.
 
-  Include ``wasmBinary`` in ``INCOMING_MODULE_JS_API`` alongside any other
-  properties you supply. For example, if you link with
+  For example, if you link with
   ``-sMODULARIZE -sINCOMING_MODULE_JS_API=wasmBinary -o app.mjs``, pass the
   bytes to the factory:
 
