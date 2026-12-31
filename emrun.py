@@ -1625,11 +1625,13 @@ def subprocess_env():
 
 # Removes a directory tree even if it was readonly, and doesn't throw exception on failure.
 def remove_tree(d):
-  os.chmod(d, stat.S_IWRITE)
+  # Directories need the read and execute permissions as well, or their contents
+  # cannot be listed and deleted on POSIX systems.
+  os.chmod(d, stat.S_IRWXU)
   try:
     def remove_readonly_and_try_again(func, path, exc_info):
       if not (os.stat(path).st_mode & stat.S_IWRITE):
-        os.chmod(path, stat.S_IWRITE)
+        os.chmod(path, stat.S_IRWXU)
         func(path)
       else:
         raise exc_info[1]

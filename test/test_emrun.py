@@ -26,6 +26,8 @@ from common import (
 )
 from decorators import also_with_pthreads, parameterized
 
+from emrun import remove_tree
+
 
 class emrun(RunnerCore):
   emrun_proc = None
@@ -114,6 +116,15 @@ class emrun(RunnerCore):
         host = m.group(1)
         break
     self.assertEqual(host, expected_host)
+
+  def test_remove_tree(self):
+    # emrun uses remove_tree() to delete its temporary Firefox profile.
+    os.makedirs('profile/subdir')
+    create_file('profile/prefs.js', '')
+    create_file('profile/subdir/readonly', '')
+    os.chmod('profile/subdir/readonly', 0o444)
+    remove_tree('profile')
+    self.assertNotExists('profile')
 
   def test_program_arg_separator(self):
     # Verify that trying to pass argument to the page without the `--` separator will
