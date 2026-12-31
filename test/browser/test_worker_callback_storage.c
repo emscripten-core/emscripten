@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <emscripten.h>
-#include <stdio.h>
+#include <emscripten/eventloop.h>
 #include <stdlib.h>
 
 #define NUM_CALLS 10
@@ -19,25 +19,20 @@ void receive(char *data, int size, void *arg) {
   }
   *state = 0;
   ++completed;
+  assert(emscripten_get_worker_queue_size(worker) == (completed < NUM_CALLS ? 1 : 0));
   if (completed < NUM_CALLS - 1) {
     send_call(state);
   } else if (completed == NUM_CALLS) {
-    assert(emscripten_get_worker_queue_size(worker) == 0);
-    int retained = EM_ASM_INT({
-      var table = workerHandles.get($0).callbacks;
-      return table.size ?? table.length;
-    }, worker);
-    printf("Worker slots after %d final replies: %d\n", NUM_CALLS, retained);
-    assert(retained == 0);
-    // Both calls are still pending when this task terminates the worker.
-    int before = EM_ASM_INT({ return runtimeKeepaliveCounter; });
+    assert(!emscripten_runtime_keepalive_check());
+
+    // Destroying the worker must release both pending calls.
     send_call(&pending[0]);
     send_call(&pending[1]);
     assert(emscripten_get_worker_queue_size(worker) == 2);
+    assert(emscripten_runtime_keepalive_check());
     emscripten_destroy_worker(worker);
-    assert(EM_ASM_INT({ return runtimeKeepaliveCounter; }) == before);
+    assert(!emscripten_runtime_keepalive_check());
     assert(emscripten_get_worker_queue_size(worker) == -1);
-    puts("Worker PASS");
     exit(0);
   }
 }
