@@ -590,7 +590,14 @@ gears_idle(void)
 {
    static int frames = 0;
    static double tRot0 = -1.0, tRate0 = -1.0;
-   double dt, t = glutGet(GLUT_ELAPSED_TIME) / 1000.0;
+   double dt;
+#if ANIMATE
+   double t = glutGet(GLUT_ELAPSED_TIME) / 1000.0;
+#else
+   // Hold the gears still, so that the reftest image does not depend on how much
+   // time passes before the first frame is drawn.
+   double t = 0;
+#endif
 
    if (tRot0 < 0.0)
       tRot0 = t;
