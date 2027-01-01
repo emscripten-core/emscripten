@@ -1050,8 +1050,9 @@ var LibraryDylink = {
 
     if (flags.loadAsync) {
       if (binary instanceof WebAssembly.Module) {
-        var instance = new WebAssembly.Instance(binary, info);
-        return Promise.resolve(postInstantiation(binary, instance));
+        return WebAssembly.instantiate(binary, info).then(
+          (instance) => postInstantiation(binary, instance),
+        );
       }
       return WebAssembly.instantiate(binary, info).then(
         ({ module, instance }) => postInstantiation(module, instance),
