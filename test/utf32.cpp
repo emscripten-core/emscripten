@@ -50,6 +50,15 @@ int main() {
     }, wstr.c_str(), memory, 6*sizeof(utf32));
     assert(memory[5] == 0);
 
+    // A buffer with room for the null terminator only.
+    memory[1] = 42;
+    EM_ASM({
+      var numBytesWritten = stringToUTF32("abc", $0, 4);
+      if (numBytesWritten != 0) throw 'stringToUTF32 wrote an invalid length ' + numBytesWritten;
+    }, memory);
+    assert(memory[0] == 0);
+    assert(memory[1] == 42);
+
     delete[] memory;
     printf("OK (long).\n");
   } else {
