@@ -5,16 +5,26 @@
 
 from subprocess import PIPE
 
-from common import EMCC, RunnerCore, copy_asset, create_file, env_modify, read_file, test_file
+from common import (
+  EMCC,
+  PYTHON,
+  RunnerCore,
+  copy_asset,
+  create_file,
+  env_modify,
+  read_file,
+  test_file,
+)
 from decorators import (
   also_with_wasm2js,
   also_with_wasm64,
+  crossplatform,
   parameterized,
   requires_node_25,
   with_env_modify,
 )
 
-from tools.utils import delete_file
+from tools.utils import WINDOWS, delete_file
 
 
 class jslib(RunnerCore):
@@ -1260,3 +1270,20 @@ addToLibrary({
       }
     ''')
     self.do_runf('src.c', 'done\n', cflags=['--js-library', 'lib.js'])
+
+  @with_env_modify({'LC_ALL': 'latin-1', 'PYTHONUTF8': '0', 'PYTHONCOERCECLOCALE': '0'})
+  @crossplatform
+  def test_jslib_unicode(self):
+    # First verify that we have correct overridden the default python file encoding.
+    # The follow program should fail, assuming the above LC_CTYPE + PYTHONUTF8
+    # are having the desired effect.
+    # This means that files open()'d by emscripten without an explicit encoding will
+    # cause this test to fail, hopefully catching any places where we forget to do this.
+
+    # On Windows when Unicode support is enabled, this test code does not fail.
+    if not (WINDOWS and self.run_process(['chcp'], stdout=PIPE, shell=True).stdout.strip() == 'Active code page: 65001'):
+      create_file('expect_fail.py', 'print(len(open(r"%s").read()))' % test_file('jslib/test_jslib_unicode.js'))
+      self.assert_fail([PYTHON, 'expect_fail.py'], 'UnicodeDecodeError', expect_traceback=True)
+
+    self.cflags += ['-sMODULARIZE', '--js-library', test_file('jslib/test_jslib_unicode.js'), '--extern-post-js', test_file('modularize_post_js.js'), '--post-js', test_file('jslib/test_jslib_unicode_postjs.js')]
+    self.do_runf_out_file('jslib/test_jslib_unicode.c')
