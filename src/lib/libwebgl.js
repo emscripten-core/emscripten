@@ -3361,8 +3361,9 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
   },
 
   glCreateProgram: () => {
-    var id = GL.getNewId(GL.programs);
     var program = GLctx.createProgram();
+    if (!program) return 0;
+    var id = GL.getNewId(GL.programs);
     // Store additional information needed for each shader program:
     program.name = id;
     // Lazy cache results of
