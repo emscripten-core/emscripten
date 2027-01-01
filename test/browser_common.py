@@ -589,10 +589,14 @@ def make_test_server(in_queue, out_queue, port):
         self.wfile.write(b'OK')
 
       elif info.path == '/check':
+        # Only serve the harness page that was opened last, see wait_for_harness().
+        is_current = info.query == BrowserCore.harness_query
+        if is_current:
+          BrowserCore.harness_loaded.set()
         self.send_response(200)
         self.send_header('Content-type', 'text/html')
         self.end_headers()
-        if not in_queue.empty():
+        if is_current and not in_queue.empty():
           # there is a new test ready to be served
           url, dir = in_queue.get()
           if common.EMTEST_VERBOSE:
@@ -772,9 +776,16 @@ class BrowserCore(RunnerCore):
   # single test (hundreds of minutes)
   MAX_UNRESPONSIVE_TESTS = 10
   BROWSER_TIMEOUT = int(os.getenv('EMTEST_TIMEOUT', '60'))
+  # How long to wait for a launched browser to load the test harness page, before
+  # opening the page again.
+  BROWSER_LAUNCH_TIMEOUT = 30
 
   unresponsive_tests = 0
   num_tests_ran = 0
+  # Set once the most recently launched browser has loaded the test harness page.
+  harness_loaded = threading.Event()
+  # The query string of the test harness page that was opened last.
+  harness_query = ''
 
   def __init__(self, *args, **kwargs):
     self.capture_stdio = EMTEST_CAPTURE_STDIO
@@ -794,8 +805,33 @@ class BrowserCore(RunnerCore):
     BrowserCore.num_tests_ran = 0
 
   @classmethod
+  def wait_for_harness(cls):
+    """Wait until the browser has loaded the test harness page.
+
+    Browsers occasionally launch without ever loading the page that they were
+    given on the command line (seen with Chrome 123 on Windows when the system is
+    busy). Open the page again if that happens, or otherwise the next test would
+    time out.
+    """
+    # Wait longer after each attempt, in case that the system is just slow.
+    for attempt in range(3):
+      if cls.harness_loaded.wait(cls.BROWSER_LAUNCH_TIMEOUT * 2 ** attempt):
+        return
+      logger.warning('The browser did not load the test harness page, opening it again.')
+      if is_chrome():
+        # Launching Chrome again with the same data directory opens a new tab in
+        # the browser that is already running.
+        url = f'{cls.HARNESS_URL}?{attempt + 1}'
+        BrowserCore.harness_query = urlparse(url).query
+        subprocess.Popen(cls.browser_args + get_browser_config().open_url_args(url))
+      else:
+        cls.browser_restart()
+
+  @classmethod
   def browser_open(cls, url):
     assert has_browser()
+    BrowserCore.harness_query = urlparse(url).query
+    BrowserCore.harness_loaded.clear()
     browser_args = EMTEST_BROWSER
     parallel_harness = worker_id is not None
 
@@ -838,6 +874,7 @@ class BrowserCore(RunnerCore):
     if hasattr(config, 'launch_prefix'):
       browser_args = list(config.launch_prefix) + browser_args
 
+    cls.browser_args = browser_args
     logger.info(f'Launching browser: {browser_args}')
 
     if (WINDOWS and is_firefox()) or is_safari():
@@ -966,6 +1003,7 @@ class BrowserCore(RunnerCore):
       self.browser_restart()
     BrowserCore.num_tests_ran += 1
 
+    self.wait_for_harness()
     self.assert_out_queue_empty('previous test')
     if common.EMTEST_VERBOSE:
       print('[browser launch:', html_file, ']')
