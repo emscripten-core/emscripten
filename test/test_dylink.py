@@ -1211,20 +1211,14 @@ Module.postRun = async () => {
     for name in ('a', 'b'):
       create_file('side.c', f'int dep(void);\nint {name}(void) {{ return dep(); }}\n')
       self.run_process([EMCC, 'side.c', 'libdep.so', '-o', f'lib{name}.so', '-sSIDE_MODULE'] + args[:2])
-    self.do_runf('other/test_dlopen_queued.c', 'loaded a\nloaded b\nfailed missing\nloaded a\n',
-                 cflags=['-sMAIN_MODULE=2', '-sEXIT_RUNTIME', '--embed-file', 'liba.so', '--embed-file', 'libb.so'] + args)
-
-  @parameterized({
-    '': ([],),
-    'pthreads': (['-pthread', '-Wno-experimental'],),
-  })
-  def test_dlopen_queued_throw(self, args):
-    if args:
-      self.require_pthreads()
-    create_file('side.c', 'int foo = 42;\n')
-    self.run_process([EMCC, 'side.c', '-o', 'libside.so', '-sSIDE_MODULE'] + args)
-    self.do_runf('other/test_dlopen_queued_throw.c', 'failed dir\nloaded side\n',
-                 cflags=['-sMAIN_MODULE=2', '-sEXIT_RUNTIME', '--embed-file', 'libside.so'] + args)
+    create_file('pre.js', '''
+Module.locateFile = (file, dir) => {
+  if (file == 'throws.so') throw new Error('not found');
+  return dir + file;
+};
+''')
+    self.do_runf('other/test_dlopen_queued.c', 'loaded a\nloaded b\nfailed missing\nfailed throws\nloaded a\n',
+                 cflags=['-sMAIN_MODULE=2', '-sEXIT_RUNTIME', '--pre-js=pre.js', '--embed-file', 'liba.so', '--embed-file', 'libb.so'] + args)
 
   @parameterized({
     # Under node this should work even without ASYNCIFY because we can do

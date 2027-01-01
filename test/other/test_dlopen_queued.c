@@ -31,6 +31,8 @@ int main(void) {
     emscripten_promise_then(b, onfulfilled, NULL, "b"));
   emscripten_promise_destroy(b);
   emscripten_dlopen("missing.so", RTLD_NOW, "missing", onsuccess, onerror);
+  // locateFile throws for this one.
+  emscripten_dlopen("throws.so", RTLD_NOW, "throws", onsuccess, onerror);
   path[3] = 'a';
   emscripten_dlopen(path, RTLD_NOW, "a", onsuccess, onerror);
   memset(path, 0, sizeof path);
