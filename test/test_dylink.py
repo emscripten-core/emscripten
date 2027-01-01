@@ -606,7 +606,7 @@ int main() {
     exports = self.parse_wasm('out.wasm')[1]
     exports_linkable = self.parse_wasm('out_linkable.wasm')[1]
 
-    self.assertLess(len(exports), 20)
+    self.assertLess(len(exports), 25)
     self.assertGreater(len(exports_linkable), 1000)
     self.assertIn('sendmsg', exports_linkable)
     self.assertNotIn('sendmsg', exports)
@@ -795,8 +795,6 @@ int main() {
   })
   def test_ld_library_path(self, args):
     if '-pthread' in args:
-      self.skipTest('Problems with readFile from pthread')
-    if '-pthread' in args:
       self.require_pthreads()
     create_file('hello1_dep.c', r'''
 #include <stdio.h>
@@ -894,7 +892,7 @@ int main() {
 }
 ''')
     os.mkdir('subdir')
-    self.run_process([EMCC, '-o', 'subdir/libhello1_dep.so', 'hello1_dep.c', '-sSIDE_MODULE'])
+    self.run_process([EMCC, '-o', 'subdir/libhello1_dep.so', 'hello1_dep.c', '-sSIDE_MODULE'] + args)
     self.run_process([EMCC, '-o', 'hello1.wasm', 'hello1.c', '-sSIDE_MODULE', 'subdir/libhello1_dep.so'] + args)
     self.run_process([EMCC, '-o', 'hello2.wasm', 'hello2.c', '-sSIDE_MODULE'] + args)
     self.run_process([EMCC, '-o', 'hello3.wasm', 'hello3.c', '-sSIDE_MODULE'] + args)
@@ -1237,6 +1235,22 @@ int main() {
       if asyncify == 2:
         self.require_jspi()
     self.do_runf_out_file(test_file('other', 'test_dlopen_blocking.c'), cflags=['libside.so'])
+
+  @requires_pthreads
+  def test_dlopen_missing_pthread(self):
+    create_file('main.c', r'''
+#include <assert.h>
+#include <dlfcn.h>
+#include <stdio.h>
+
+int main() {
+  assert(!dlopen("/missing.so", RTLD_NOW));
+  puts("done");
+  return 0;
+}
+''')
+    output = self.do_runf('main.c', 'done\n', cflags=['-Wno-experimental', '-sASSERTIONS', '-sMAIN_MODULE=2', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'])
+    self.assertNotContained('Aborted', output)
 
   def test_dlsym_rtld_default(self):
     create_file('side.c', r'''

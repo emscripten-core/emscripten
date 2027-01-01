@@ -1,7 +1,7 @@
 {
-  "a.out.js": 266430,
-  "a.out.nodebug.wasm": 535643,
-  "total": 802073,
+  "a.out.js": 266547,
+  "a.out.nodebug.wasm": 535780,
+  "total": 802327,
   "sent": [
     "IMG_Init",
     "IMG_Load",
@@ -2086,6 +2086,7 @@
     "_emscripten_check_timers",
     "_emscripten_find_dylib",
     "_emscripten_next_timer",
+    "_emscripten_read_file",
     "_emscripten_run_callback_on_thread",
     "_emscripten_set_offscreencanvas_size_on_thread",
     "_emscripten_stack_alloc",
@@ -3759,6 +3760,7 @@
     "$_emscripten_check_timers",
     "$_emscripten_find_dylib",
     "$_emscripten_next_timer",
+    "$_emscripten_read_file",
     "$_emscripten_run_callback_on_thread",
     "$_emscripten_set_offscreencanvas_size_on_thread",
     "$_emscripten_stack_alloc",

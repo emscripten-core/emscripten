@@ -485,6 +485,7 @@ native_sigs = {
   '_emscripten_find_dylib': 'ppppp',
   '_emscripten_proxy_dlsync': '_p',
   '_emscripten_proxy_dlsync_async': '_pp',
+  '_emscripten_read_file': 'ppp',
   '_emscripten_run_callback_on_thread': '_pp_ppp',
   '_emscripten_run_js_on_main_thread': '__p_p_',
   '_emscripten_run_js_on_main_thread_done': '_pp__',
