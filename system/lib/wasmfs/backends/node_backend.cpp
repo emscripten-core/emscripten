@@ -92,7 +92,7 @@ public:
   int close() {
     int ret = 0;
     if (--openCount == 0) {
-      ret = _wasmfs_node_close(fd);
+      ret = -_wasmfs_node_close(fd);
       *this = NodeState(path);
     }
     return ret;
