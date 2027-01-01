@@ -28,7 +28,7 @@ void second(void* arg) {
 void on_timeout(void* arg) {
   // All the microtasks run before the timer, including the nested one.
   assert(count == 3);
-  // Nothing else is pending, so only the microtask keeps the runtime alive.
+  // The timer is done, so this checks that a microtask keeps the runtime alive.
   emscripten_queue_microtask(last, NULL);
 }
 
