@@ -51,7 +51,7 @@ struct async_data {
   char filename[];
 };
 
-// This thread's emscripten_dlopen calls. The first one is loading.
+// Per thread, because a load and its callbacks run on the thread that asked.
 static thread_local struct async_data* async_queue;
 
 void __dl_vseterr(const char*, va_list);

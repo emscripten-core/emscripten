@@ -1383,7 +1383,7 @@ var LibraryDylink = {
     }
 
     {{{ runtimeKeepalivePush() }}}
-    // Async, so that an error thrown while the load starts is caught too.
+    // Async, so that a throw calls onerror instead of blocking the queue.
     var load = async () => dlopenInternal(handle, { loadAsync: true });
     load().then(successCallback, errorCallback);
   },

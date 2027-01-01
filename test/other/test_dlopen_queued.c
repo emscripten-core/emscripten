@@ -22,7 +22,7 @@ em_promise_result_t onfulfilled(void** result, void* name, void* handle) {
 }
 
 int main(void) {
-  // liba.so and libb.so both need libdep.so.
+  // Both libraries need libdep.so, so loading them at the same time would fail.
   char path[] = "liba.so";
   emscripten_dlopen(path, RTLD_NOW, "a", onsuccess, onerror);
   path[3] = 'b';
