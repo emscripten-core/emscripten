@@ -14064,6 +14064,13 @@ void foo() {}
 
   @parameterized({
     '': ([],),
+    'pthreads': (['-pthread', '-sPROXY_TO_PTHREAD'],),
+  })
+  def test_emscripten_queue_microtask(self, args):
+    self.do_runf('other/test_emscripten_queue_microtask.c', 'done\n', cflags=['-sEXIT_RUNTIME'] + args)
+
+  @parameterized({
+    '': ([],),
     'pthreads': (['-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'],),
   })
   def test_emscripten_main_loop(self, args):

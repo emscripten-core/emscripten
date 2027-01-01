@@ -135,6 +135,14 @@ LibraryJSEventLoop = {
     emSetImmediate(tick);
   },
 
+  emscripten_queue_microtask: (cb, userData) => {
+    {{{ runtimeKeepalivePush(); }}}
+    queueMicrotask(() => {
+      {{{ runtimeKeepalivePop(); }}}
+      callUserCallback({{{ makeDynCall('vp', 'cb') }}}, userData);
+    });
+  },
+
   emscripten_set_timeout: (cb, msecs, userData) =>
     safeSetTimeout(() => {{{ makeDynCall('vp', 'cb') }}}(userData), msecs),
 
