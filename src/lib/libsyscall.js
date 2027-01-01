@@ -713,10 +713,8 @@ var SyscallsLibrary = {
   __syscall_getcwd: (buf, size) => {
     if (!size) return -EINVAL;
     var cwd = FS.cwd();
-    var cwdLengthInBytes = lengthBytesUTF8(cwd) + 1;
-    if (size < cwdLengthInBytes) return -ERANGE;
-    stringToUTF8(cwd, buf, size);
-    return cwdLengthInBytes;
+    if (size <= lengthBytesUTF8(cwd)) return -ERANGE;
+    return stringToUTF8(cwd, buf, size) + 1;
   },
   __syscall_truncate64__i53abi: true,
   __syscall_truncate64: (path, length) => {
