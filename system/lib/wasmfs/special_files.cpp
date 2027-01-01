@@ -29,6 +29,7 @@ class NullFile : public DataFile {
   ssize_t read(uint8_t* buf, size_t len, off_t offset) override { return 0; }
 
   int flush() override { return 0; }
+  bool isReadReady() override { return true; }
   off_t getSize() override { return 0; }
   int setSize(off_t size) override { return -EPERM; }
 
@@ -159,6 +160,7 @@ class RandomFile : public DataFile {
   };
 
   int flush() override { return 0; }
+  bool isReadReady() override { return true; }
   off_t getSize() override { return 0; }
   int setSize(off_t size) override { return -EPERM; }
 
