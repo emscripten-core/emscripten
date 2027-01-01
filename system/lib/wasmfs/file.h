@@ -24,6 +24,7 @@
 #include <wasi/api.h>
 
 namespace wasmfs {
+class WaitQueue;
 
 // Note: The general locking strategy for all Files is to only hold 1 lock at a
 // time to prevent deadlock. This methodology can be seen in getDirs().
@@ -55,6 +56,11 @@ public:
     DirectoryKind = 2,
     SymlinkKind = 3
   };
+
+  // The queue is notified whenever this file's poll() result may change, or
+  // null if it never changes (so poll() does not need to wait on it). This is
+  // called without the file lock
+  virtual WaitQueue* getWaitQueue() { return nullptr; }
 
   const FileKind kind;
 

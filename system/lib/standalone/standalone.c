@@ -225,6 +225,8 @@ weak double emscripten_date_now(void) {
   return clock_gettime_ms(CLOCK_REALTIME);
 }
 
+weak bool emscripten_is_main_browser_thread(void) { return true; }
+
 // C++ ABI
 
 #if EMSCRIPTEN_NOCATCH
@@ -318,6 +320,17 @@ int _wasmfs_stdin_get_char(void) {
   }
   return c;
 }
+
+// Standalone mode has no JS that could suspend the program, so this behaves
+// like a build without ASYNCIFY or JSPI, where poll() on the main thread times
+// out immediately instead of waiting.
+int _wasmfs_poll_wait(void* key, int ms) {
+  (void)key;
+  (void)ms;
+  return 0;
+}
+
+void _wasmfs_poll_notify(void* key) { (void)key; }
 
 // In the non-standalone build we define this helper function in JS to avoid
 // signature mismatch issues.
