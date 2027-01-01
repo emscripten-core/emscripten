@@ -28,7 +28,7 @@ import jsrun
 import line_endings
 from retryable_unittest import RetryableTestCase
 
-from tools import building, config, shared, utils
+from tools import building, config, shared, utils, webassembly
 from tools.feature_matrix import Feature
 from tools.settings_metadata import COMPILE_TIME_SETTINGS
 from tools.utils import (
@@ -1111,6 +1111,9 @@ class RunnerCore(RetryableTestCase, metaclass=RunnerMeta):
         self.fail(f'JS subprocess failed ({error.cmd}): {error.returncode} (expected={assert_returncode}).  Output:\n{ret}')
 
     return ret
+
+  def assertIsObjectFile(self, filename):
+    self.assertTrue(webassembly.is_wasm(filename))
 
   def assertExists(self, filename, msg=None):
     if not msg:
