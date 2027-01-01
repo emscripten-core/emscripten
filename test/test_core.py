@@ -2552,6 +2552,10 @@ The current type of b is: 9
       self.set_setting('EXIT_RUNTIME')
     self.do_core_test('test_atexit.c')
 
+  def test_cxa_finalize(self):
+    self.set_setting('EXIT_RUNTIME')
+    self.do_core_test('test_cxa_finalize.c')
+
   def test_force_exit(self):
     self.set_setting('EXIT_RUNTIME')
     self.do_runf_out_file('test_force_exit.c')

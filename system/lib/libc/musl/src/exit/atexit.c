@@ -17,6 +17,7 @@ static struct fl
 	struct fl *next;
 	void (*f[COUNT])(void *);
 	void *a[COUNT];
+	void *dso[COUNT];
 } builtin, *head;
 
 static int finished_atexit;
@@ -24,25 +25,48 @@ static int slot;
 static _Atomic int lock[1];
 _Atomic int *const __atexit_lockptr = lock;
 
-void __funcs_on_exit()
+static void run_exit_funcs(void *dso)
 {
-	void (*func)(void *), *arg;
-	LOCK(lock);
-	for (; head; head=head->next, slot=COUNT) while(slot-->0) {
-		func = head->f[slot];
-		arg = head->a[slot];
+	struct fl *p = head;
+	int i = slot;
+	while (p) {
+		if (i == 0) {
+			p = p->next;
+			i = COUNT;
+			continue;
+		}
+		--i;
+		if (!p->f[i] || (dso && p->dso[i] != dso)) continue;
+
+		void (*func)(void *) = p->f[i];
+		void *arg = p->a[i];
+		p->f[i] = 0;
+		struct fl *saved_head = head;
+		int saved_slot = slot;
 		UNLOCK(lock);
 		func(arg);
 		LOCK(lock);
+		/* New registrations must run before older ones. */
+		if (head != saved_head || slot != saved_slot) {
+			p = head;
+			i = slot;
+		}
 	}
-	/* Unlock to prevent deadlock if a global dtor
-	 * attempts to call atexit. */
+}
+
+void __funcs_on_exit()
+{
+	LOCK(lock);
+	run_exit_funcs(0);
 	finished_atexit = 1;
 	UNLOCK(lock);
 }
 
 void ___cxa_finalize(void *dso)
 {
+	LOCK(lock);
+	run_exit_funcs(dso);
+	UNLOCK(lock);
 }
 
 int ___cxa_atexit(void (*func)(void *), void *arg, void *dso)
@@ -74,6 +98,7 @@ int ___cxa_atexit(void (*func)(void *), void *arg, void *dso)
 	/* Append function to the list. */
 	head->f[slot] = func;
 	head->a[slot] = arg;
+	head->dso[slot] = dso;
 	slot++;
 
 	UNLOCK(lock);
