@@ -164,6 +164,34 @@ static void load_library_done(struct dso* p) {
   // which could be an arbitrarily long time in the future.
 }
 
+// Read a regular file into a malloc'd buffer. Returns NULL on failure.
+void* _emscripten_read_file(const char* name, size_t* out_size) {
+  struct stat statbuf;
+  if (stat(name, &statbuf) != 0 || !S_ISREG(statbuf.st_mode)) {
+    return NULL;
+  }
+  int fd = open(name, O_RDONLY);
+  if (fd < 0) {
+    return NULL;
+  }
+  void* data = NULL;
+  off_t size = lseek(fd, 0, SEEK_END);
+  if (size != (off_t)-1) {
+    lseek(fd, 0, SEEK_SET);
+    data = malloc(size);
+    if (data) {
+      if (read(fd, data, size) == size) {
+        *out_size = size;
+      } else {
+        free(data);
+        data = NULL;
+      }
+    }
+  }
+  close(fd);
+  return data;
+}
+
 static struct dso* load_library_start(const char* name, int flags) {
   if (!(flags & (RTLD_LAZY | RTLD_NOW))) {
     error("invalid mode for dlopen(): Either RTLD_LAZY or RTLD_NOW is required");
@@ -179,25 +207,7 @@ static struct dso* load_library_start(const char* name, int flags) {
   // If the file exists in the filesystem, load it here into linear memory which
   // makes the data available to JS, and to other threads.  This data gets
   // free'd later once all threads have loaded the DSO.
-  struct stat statbuf;
-  if (stat(name, &statbuf) == 0 && S_ISREG(statbuf.st_mode)) {
-    int fd = open(name, O_RDONLY);
-    if (fd >= 0) {
-      off_t size = lseek(fd, 0, SEEK_END);
-      if (size != (off_t)-1) {
-        lseek(fd, 0, SEEK_SET);
-        p->file_data = malloc(size);
-        if (p->file_data) {
-          if (read(fd, p->file_data, size) == size) {
-            p->file_data_size = size;
-          } else {
-            free(p->file_data);
-          }
-        }
-      }
-      close(fd);
-    }
-  }
+  p->file_data = _emscripten_read_file(name, &p->file_data_size);
 
   return p;
 }
@@ -476,10 +486,17 @@ static int path_find(const char *name, const char *s, char *buf, size_t buf_size
   }
 }
 
-// Resolve filename using LD_LIBRARY_PATH
+// Resolve filename using LD_LIBRARY_PATH and rpath, or verify an absolute path.
 const char* _emscripten_find_dylib(char* buf, const char* rpath, const char* file, size_t buflen) {
+  if (file[0] == '/') {
+    struct stat statbuf;
+    if (stat(file, &statbuf) == 0 && S_ISREG(statbuf.st_mode)) {
+      return file;
+    }
+    return NULL;
+  }
   if (strchr(file, '/')) {
-    // Absolute path, leave it alone
+    // Relative path with directory component, leave it alone
     return NULL;
   }
   const char* env_path = getenv("LD_LIBRARY_PATH");
@@ -495,11 +512,11 @@ const char* _emscripten_find_dylib(char* buf, const char* rpath, const char* fil
 }
 
 static const char* find_dylib(char* buf, const char* file, size_t buflen) {
-  const char* res = _emscripten_find_dylib(buf, NULL, file, buflen);
-  if (res) {
-    return res;
+  if (strchr(file, '/')) {
+    return file;
   }
-  return file;
+  const char* res = _emscripten_find_dylib(buf, NULL, file, buflen);
+  return res ? res : file;
 }
 
 // Search for library name to see if it's already loaded

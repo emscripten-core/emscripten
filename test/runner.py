@@ -113,6 +113,7 @@ misc_tests = [
   'other',
   'jslib',
   'internals',
+  'dylink',
 ]
 
 aliases = {'misc': misc_tests}
