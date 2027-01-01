@@ -186,7 +186,7 @@ possible to use normal dead code elimination, by building with
 normally, with no special behavior for keeping code alive. It is then your
 responsibility to make sure that code that side modules need is kept alive. You
 can do this either by adding to :ref:`EXPORTED_FUNCTIONS` or tagging the symbol
-``EMSCRIPTEN_KEEPALIVE`` in the source code. See ``other.test_minimal_dynamic``
+``EMSCRIPTEN_KEEPALIVE`` in the source code. See ``dylink.test_minimal_dynamic``
 for an example of this in action.
 
 If you are doing load time dynamic linking then any symbols needed by

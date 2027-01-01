@@ -220,7 +220,7 @@ def handle_early_exit_flags(args, newargs):
   if '--version' in args:
     print(cmdline.version_string())
     print('''\
-Copyright (C) 2026 the Emscripten authors (see AUTHORS.txt)
+Copyright (C) 2027 the Emscripten authors (see AUTHORS.txt)
 This is free and open source software under the MIT license.
 There is NO warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 ''')
