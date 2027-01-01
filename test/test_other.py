@@ -77,6 +77,7 @@ from decorators import (
   also_with_modularize,
   also_with_nodefs_both,
   also_with_noderawfs,
+  also_with_proxy_to_pthread,
   also_with_pthreads,
   also_with_standalone_wasm,
   also_with_wasm2js,
@@ -12567,6 +12568,10 @@ void foo() {}
 
   def test_emscripten_set_immediate_loop(self):
     self.do_runf('emscripten_set_immediate_loop.c')
+
+  @also_with_proxy_to_pthread
+  def test_emscripten_queue_microtask(self):
+    self.do_runf('other/test_emscripten_queue_microtask.c', 'done\n', cflags=['-sEXIT_RUNTIME'])
 
   @parameterized({
     '': ([],),
