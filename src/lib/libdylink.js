@@ -1093,35 +1093,16 @@ var LibraryDylink = {
   },
 
 #if FILESYSTEM
-  $findLibraryFS__deps: [
-    '_emscripten_find_dylib',
-#if WASMFS
-    '_wasmfs_identify',
-    '_wasmfs_read_file',
-#endif
-  ],
+  $findLibraryFS__deps: ['_emscripten_find_dylib'],
   $findLibraryFS: (libName, rpath) => {
     // If we're preloading a dynamic library, the runtime is not ready to call
-    // __wasmfs_identify or __emscripten_find_dylib. So just quit out.
+    // __emscripten_find_dylib. So just quit out.
     //
     // This means that DT_NEEDED for the main module and transitive dependencies
     // of it won't work with this code path. Similarly, it means that calling
     // loadDynamicLibrary in a preRun hook can't use this code path.
     if (!runtimeInitialized) {
       return undefined;
-    }
-    if (PATH.isAbs(libName)) {
-#if WASMFS
-      var result = withStackSave(() => __wasmfs_identify(stringToUTF8OnStack(libName)));
-      return result === EEXIST ? libName : undefined;
-#else
-      try {
-        FS.lookupPath(libName);
-        return libName;
-      } catch (e) {
-        return undefined;
-      }
-#endif
     }
     var rpathResolved = (rpath?.paths || []).map((p) => replaceORIGIN(rpath?.parentLibPath, p));
     return withStackSave(() => {
@@ -1159,6 +1140,9 @@ var LibraryDylink = {
      * @param {number=} handle
      * @param {Object=} localScope
      */`,
+#if FILESYSTEM
+  $loadDynamicLibrary__deps: ['_emscripten_read_file', 'free'],
+#endif
   $loadDynamicLibrary: function(libName, flags = {global: true, nodelete: true}, localScope, handle) {
 #if DYLINK_DEBUG
     dbg(`loadDynamicLibrary: ${libName} handle: ${handle}`);
@@ -1230,10 +1214,26 @@ var LibraryDylink = {
       dbg(`checking filesystem: ${libName}: ${f ? 'found' : 'not found'}`);
 #endif
       if (f) {
-        var libData = FS.readFile(f, {encoding: 'binary'});
+        var libData = withStackSave(() => {
+          var sizePtr = stackAlloc({{{ POINTER_SIZE }}});
+          var dataPtr = __emscripten_read_file(stringToUTF8OnStack(f), sizePtr);
+          if (!dataPtr) return;
+          var start = {{{ from64Expr('dataPtr') }}};
+          var size = {{{ makeGetValue('sizePtr', 0, '*') }}};
+          var copy = HEAPU8.slice(start, start + size);
+          _free(dataPtr);
+          return copy;
+        });
+        if (!libData) {
+          var e = new Error(`failed to read ${f}`);
+          if (flags.loadAsync) {
+            return Promise.reject(e);
+          }
+          throw e;
+        }
         return flags.loadAsync ? Promise.resolve(libData) : libData;
       }
-#endif
+#endif // FILESYSTEM
 
       var libFile = locateFile(libName);
       if (flags.loadAsync) {
