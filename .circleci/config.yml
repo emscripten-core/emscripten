@@ -125,6 +125,10 @@ commands:
         description: "install a canary version of node"
         type: boolean
         default: false
+      configure_emscripten:
+        description: "configure ~/emsdk/.emscripten to use this node version"
+        type: boolean
+        default: true
     steps:
       - run:
           name: setup node v<< parameters.node_version >>
@@ -137,10 +141,12 @@ commands:
               wget https://nodejs.org/dist/v${version}/node-v${version}-linux-x64.tar.xz
             fi
             tar xf node-v${version}-linux-x64.tar.xz
-            echo "NODE_JS_TEST = '~/node-v${version}-linux-x64/bin/node'" >> ~/emsdk/.emscripten
-            echo "JS_ENGINES = [NODE_JS_TEST]" >> ~/emsdk/.emscripten
-            echo "if os.path.exists(os.path.expanduser(V8_ENGINE)): JS_ENGINES.append(V8_ENGINE)" >> ~/emsdk/.emscripten
-            cat ~/emsdk/.emscripten
+            if [[ << parameters.configure_emscripten >> == "true" ]]; then
+              echo "NODE_JS_TEST = '~/node-v${version}-linux-x64/bin/node'" >> ~/emsdk/.emscripten
+              echo "JS_ENGINES = [NODE_JS_TEST]" >> ~/emsdk/.emscripten
+              echo "if os.path.exists(os.path.expanduser(V8_ENGINE)): JS_ENGINES.append(V8_ENGINE)" >> ~/emsdk/.emscripten
+              cat ~/emsdk/.emscripten
+            fi
             echo "export PATH=\"$HOME/node-v${version}-linux-x64/bin:\$PATH\"" >> $BASH_ENV
   install-node-oldest:
     description: "install node 18.3.0 (oldest)"
@@ -149,28 +155,34 @@ commands:
           # Keep this in sync with `OLDEST_SUPPORTED_NODE` in `feature_matrix.py`
           node_version: "18.3.0"
   install-node-lts:
-    description: "install node 22.21.0 (current LTS)"
+    description: "install node 22.24.0 (oldest supported LTS)"
     steps:
       - install-node-version:
-         node_version: "22.21.0"
+          # Keep this in sync with the oldest still-supported LTS release at
+          # https://nodejs.org/en/about/previous-releases (v22 EOL is 2027-04-30).
+          node_version: "22.24.0"
   install-node-newest:
-    description: "install node 26.3.0 (newest)"
+    description: "install node 26.15.1 (newest)"
+    parameters:
+      configure_emscripten:
+        description: "configure ~/emsdk/.emscripten to use this node version"
+        type: boolean
+        default: true
     steps:
       - install-node-version:
-         node_version: "26.3.0"
+          # Keep this in sync with the latest stable release at
+          # https://nodejs.org/en/about/previous-releases.
+          node_version: "26.15.1"
+          configure_emscripten: << parameters.configure_emscripten >>
   install-v8:
     description: "install v8 using jsvu"
     steps:
+      - install-node-newest:
+          configure_emscripten: false
       - run:
           name: get v8
           command: |
-            # We can't use a more recent version of node here because the linux
-            # image we are using doesn't have a recent enough glibc.
-            cd $HOME
-            wget https://nodejs.org/dist/v15.14.0/node-v15.14.0-linux-x64.tar.xz
-            tar -xf node-v15.14.0-linux-x64.tar.xz
-            export PATH="`pwd`/node-v15.14.0-linux-x64/bin:${PATH}"
-            npm install jsvu@3 -g
+            npm install jsvu -g
             jsvu --os=default --engines=v8
   install-emsdk:
     description: "Install emsdk"
@@ -892,14 +904,12 @@ jobs:
       - checkout
       - pip-install
       - install-emsdk
+      - install-node-newest:
+          configure_emscripten: false
       - run:
           name: install jsc
           command: |
-            cd $HOME
-            wget https://nodejs.org/dist/v18.12.0/node-v18.12.0-linux-x64.tar.xz
-            tar -xf node-v18.12.0-linux-x64.tar.xz
-            export PATH="`pwd`/node-v18.12.0-linux-x64/bin:${PATH}"
-            npm install jsvu@3 -g
+            npm install jsvu -g
             jsvu --os=default --engines=javascriptcore
             echo "JSC_ENGINE = '~/.jsvu/bin/javascriptcore'" >> ~/emsdk/.emscripten
             echo "JS_ENGINES = [JSC_ENGINE]" >> ~/emsdk/.emscripten
@@ -914,14 +924,12 @@ jobs:
       - checkout
       - pip-install
       - install-emsdk
+      - install-node-newest:
+          configure_emscripten: false
       - run:
           name: install spidermonkey
           command: |
-            cd $HOME
-            wget https://nodejs.org/dist/v18.12.0/node-v18.12.0-linux-x64.tar.xz
-            tar -xf node-v18.12.0-linux-x64.tar.xz
-            export PATH="`pwd`/node-v18.12.0-linux-x64/bin:${PATH}"
-            npm install jsvu@3 -g
+            npm install jsvu -g
             jsvu --os=default --engines=spidermonkey
             echo "SPIDERMONKEY_ENGINE = '~/.jsvu/bin/spidermonkey'" >> ~/emsdk/.emscripten
             echo "JS_ENGINES = [SPIDERMONKEY_ENGINE]" >> ~/emsdk/.emscripten
@@ -1017,7 +1025,7 @@ jobs:
             core2.test_unistd_unlink_rawfs
             core2.test_unistd_write_broken_link_rawfs
             "
-      # Run a few test with the most recent LTS version of node
+      # Run a few tests with the oldest supported LTS version of node
       - install-node-lts
       - run-tests:
           # Run tests that on older versions of node would require flags, but
