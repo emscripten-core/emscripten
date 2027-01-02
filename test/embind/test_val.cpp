@@ -3,12 +3,13 @@
 // University of Illinois/NCSA Open Source License.  Both these licenses can be
 // found in the LICENSE file.
 
-#include <cstdio>
-#include <iostream>
 #include <cmath>
+#include <cstdio>
 #include <emscripten/bind.h>
 #include <emscripten/emscripten.h>
 #include <emscripten/val.h>
+#include <iostream>
+#include <string_view>
 
 using namespace emscripten;
 using namespace std;
@@ -158,6 +159,10 @@ int main() {
   ensure_js("a == 1");
   val::global().set("a", val(string("1")));
   ensure_js("a == '1'");
+
+  const string_view slice("a\0b!", 3);
+  ensure(val(slice).as<string>() == string("a\0b", 3));
+  ensure(val(string_view{}).as<string>().empty());
 
   test("val(const char* v)");
   val::global().set("a", val("1"));
