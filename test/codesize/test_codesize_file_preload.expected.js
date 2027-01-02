@@ -1619,7 +1619,8 @@ var FS = {
           }
           continue;
         }
-        current_path = PATH.join2(current_path, parts[i]);
+        // The path is already normalized and we handled '.' and '..' above.
+        current_path += (current_path === "/" ? "" : "/") + parts[i];
         try {
           current = FS.lookupNode(current, parts[i]);
         } catch (e) {

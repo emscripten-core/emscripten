@@ -410,6 +410,12 @@ void test_fs_mkdirTree() {
   EM_ASM(
     FS.mkdirTree("foo/bar"); // Relative path
   );
+#if !WASMFS
+  EM_ASM(
+    assert(FS.lookupPath("foo//./bar/../bar").path === "/test1/foo/bar");
+    assert(FS.lookupPath("../test1/foo").path === "/test1/foo");
+  );
+#endif
   chdir("/");
 
   assert(stat("/test1/foo", &s) == 0);
