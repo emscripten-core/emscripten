@@ -1707,7 +1707,6 @@ window.close = () => {
     self.btest_exit('full_es2_sdlproc.c', cflags=['-sGL_TESTING', '-sFULL_ES2', '-lGL', '-lSDL', '-lglut', '-sGL_ENABLE_GET_PROC_ADDRESS'])
 
   @requires_graphics_hardware
-  @flaky('https://github.com/emscripten-core/emscripten/issues/25329')
   def test_glgears_deriv(self):
     self.reftest('hello_world_gles_deriv.c', 'gears.png', reference_slack=2, cflags=['-lGL', '-lglut'])
     self.assertNotIn('gl-matrix', read_file('test.html'), 'Should not include glMatrix when not needed')
@@ -2450,6 +2449,10 @@ void *getBindBuffer() {
   def test_worker_api_3(self):
     self.compile_btest('browser/test_worker_api_3_worker.c', ['-o', 'worker.js', '-sBUILD_AS_WORKER'])
     self.btest('browser/test_worker_api_3.c', expected='5')
+
+  def test_worker_api_callback_storage(self):
+    self.compile_btest('browser/test_worker_api_3_worker.c', ['-o', 'worker.js', '-sBUILD_AS_WORKER'])
+    self.btest_exit('browser/test_worker_api_callback_storage.c')
 
   def test_worker_api_sleep(self):
     self.compile_btest('browser/test_worker_api_sleep_worker.c', ['-o', 'worker.js', '-sBUILD_AS_WORKER', '-sASYNCIFY'])

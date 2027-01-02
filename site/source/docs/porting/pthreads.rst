@@ -23,6 +23,13 @@ There should be no other changes required. In C/C++ code, the preprocessor check
     best you can do is two separate builds, one with and one
     without threads, and pick between them at runtime.
 
+Pooling
+========
+
+Emscripten pools pthread workers for reuse whether or not you set an initial
+pool size with ``-sPTHREAD_POOL_SIZE``. This is why you may see idle workers in
+your browser's debugger after the pthreads have exited.
+
 Additional flags
 ================
 
