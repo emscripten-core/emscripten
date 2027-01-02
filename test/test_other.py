@@ -10396,9 +10396,10 @@ int main () {
     self.assert_fail(cmd + ['-sSTRICT'], 'ReferenceError: TOTAL_MEMORY is not defined')
 
   def test_strict_mode_link_cxx(self):
-    # In strict mode C++ programs fail to link unless run with `em++`.
     self.run_process([EMXX, '-sSTRICT', test_file('hello_libcxx.cpp')])
-    self.assert_fail([EMCC, '-sSTRICT', test_file('hello_libcxx.cpp')], 'undefined symbol: std::__2::cout')
+    cmd = [EMCC, '-sSTRICT', test_file('hello_libcxx.cpp')]
+    self.assert_fail(cmd, 'undefined symbol: std::__2::cout')
+    self.run_process(cmd + ['-lstdc++'])
 
   def test_strict_mode_override(self):
     create_file('empty.c', '')
@@ -11504,6 +11505,11 @@ int main(void) {
     self.run_process([EMCC, test_file('unistd/close.c'), '-nodefaultlibs'] + libs)
     self.run_process([EMCC, test_file('unistd/close.c'), '-nolibc', '-lc'])
     self.run_process([EMCC, test_file('unistd/close.c'), '-nostartfiles'])
+
+    # std::uncaught_exceptions() needs both libc++ and libc++abi.
+    create_file('main.cpp', '#include <exception>\nint main() { return std::uncaught_exceptions(); }')
+    for flag in ['-nostdlib', '-nodefaultlibs']:
+      self.run_process([EMCC, 'main.cpp', flag, '-lstdc++'] + libs)
 
   def test_argument_match(self):
     # Verify that emcc arguments match precisely.  We had a bug where only the prefix
