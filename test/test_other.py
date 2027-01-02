@@ -9511,7 +9511,7 @@ int main() {
       self.skipTest("test doesn't work with frozen cache")
     cache_dir = os.path.abspath('cache')
     with env_modify({'EMCC_BATCH_BUILD': batch_build, 'EM_CACHE': cache_dir}):
-      self.run_process([EMBUILDER, 'build', 'libemmalloc'])
+      self.run_process([EMBUILDER, 'build', 'libemmalloc', 'libhtml5'])
     libc = os.path.join(cache_dir, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
     self.assertExists(libc)
 
@@ -9521,6 +9521,13 @@ int main() {
     # Check that the embedded location of the source file is correct.
     self.assertIn('DW_AT_name\t("/emsdk/emscripten/system/lib/emmalloc.c")', dwdump)
     self.assertIn('DW_AT_comp_dir\t("/emsdk/emscripten")', dwdump)
+
+    # emscripten_wget.c also references headers from Clang's resource directory.
+    libhtml5 = os.path.join(cache_dir, 'sysroot', 'lib', 'wasm32-emscripten', 'libhtml5.a')
+    sources = self.run_process([LLVM_DWARFDUMP, libhtml5, '--show-sources'], stdout=PIPE).stdout
+    clang_major = shared.get_clang_version().split('.')[0]
+    prefix = f'/emsdk/upstream/lib/clang/{clang_major}/include/'
+    self.assertTrue(any(path.startswith(prefix) for path in utils.normalize_path(sources).splitlines()))
 
   @parameterized({
     'O0': (['-O0'],),

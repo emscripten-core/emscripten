@@ -59,6 +59,11 @@ def glob_in_path(path: str, glob_pattern: str, excludes: set[str] = set()): # ru
   return sorted(f for f in files if os.path.basename(f) not in excludes)
 
 
+@utils.memoize
+def get_clang_resource_dir():
+  return shared.check_call([shared.CLANG_CC, '--target=wasm32', '-print-resource-dir'], stdout=subprocess.PIPE).stdout.strip()
+
+
 def get_base_cflags(force_object_files=False, preprocess=True):
   # Always build system libraries with debug information.  Non-debug builds
   # will ignore this at link time because we link with `-strip-debug`.
@@ -78,6 +83,10 @@ def get_base_cflags(force_object_files=False, preprocess=True):
 
   source_dir = utils.path_from_root()
   flags += [f'-ffile-prefix-map={source_dir}={DETERMINISTIC_PREFIX}']
+  # Built-in headers such as stddef.h live outside the Emscripten tree.
+  resource_dir = get_clang_resource_dir()
+  clang_version = os.path.basename(os.path.normpath(resource_dir))
+  flags += [f'-ffile-prefix-map={resource_dir}=/emsdk/upstream/lib/clang/{clang_version}']
   flags += [f'-fdebug-compilation-dir={DETERMINISTIC_PREFIX}']
   return flags
 
