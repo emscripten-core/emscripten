@@ -248,13 +248,13 @@ var LibraryHtml5WebGL = {
 
   emscripten_webgl_get_drawing_buffer_size__proxy: 'sync_on_webgl_context_handle_thread',
   emscripten_webgl_get_drawing_buffer_size: (contextHandle, width, height) => {
-    var GLContext = GL.getContext(contextHandle);
+    var ctx = GL.getContext(contextHandle);
 
-    if (!GLContext || !GLContext.GLctx || !width || !height) {
+    if (!ctx || !ctx.GLctx || !width || !height) {
       return EMSCRIPTEN_RESULT_INVALID_PARAM;
     }
-    {{{ makeSetValue('width', '0', 'GLContext.GLctx.drawingBufferWidth', 'i32') }}};
-    {{{ makeSetValue('height', '0', 'GLContext.GLctx.drawingBufferHeight', 'i32') }}};
+    {{{ makeSetValue('width', '0', 'ctx.GLctx.drawingBufferWidth', 'i32') }}};
+    {{{ makeSetValue('height', '0', 'ctx.GLctx.drawingBufferHeight', 'i32') }}};
     return EMSCRIPTEN_RESULT_SUCCESS;
   },
 
@@ -328,7 +328,7 @@ var LibraryHtml5WebGL = {
 
   emscripten_webgl_enable_extension__proxy: 'sync_on_webgl_context_handle_thread',
   emscripten_webgl_enable_extension: (contextHandle, extension) => {
-    var context = GL.getContext(contextHandle);
+    var ctx = GL.getContext(contextHandle).GLctx;
     var extString = UTF8ToString(extension);
 #if GL_EXTENSIONS_IN_PREFIXED_FORMAT
     if (extString.startsWith('GL_')) extString = extString.slice(3); // Allow enabling extensions both with "GL_" prefix and without.
@@ -340,20 +340,20 @@ var LibraryHtml5WebGL = {
 
 #if MIN_WEBGL_VERSION == 1
     // Obtain function entry points to WebGL 1 extension related functions.
-    if (extString == 'ANGLE_instanced_arrays') webgl_enable_ANGLE_instanced_arrays(GLctx);
-    if (extString == 'OES_vertex_array_object') webgl_enable_OES_vertex_array_object(GLctx);
-    if (extString == 'WEBGL_draw_buffers') webgl_enable_WEBGL_draw_buffers(GLctx);
+    if (extString == 'ANGLE_instanced_arrays') webgl_enable_ANGLE_instanced_arrays(ctx);
+    if (extString == 'OES_vertex_array_object') webgl_enable_OES_vertex_array_object(ctx);
+    if (extString == 'WEBGL_draw_buffers') webgl_enable_WEBGL_draw_buffers(ctx);
 #endif
 
 #if MAX_WEBGL_VERSION >= 2
-    if (extString == 'WEBGL_draw_instanced_base_vertex_base_instance') webgl_enable_WEBGL_draw_instanced_base_vertex_base_instance(GLctx);
-    if (extString == 'WEBGL_multi_draw_instanced_base_vertex_base_instance') webgl_enable_WEBGL_multi_draw_instanced_base_vertex_base_instance(GLctx);
+    if (extString == 'WEBGL_draw_instanced_base_vertex_base_instance') webgl_enable_WEBGL_draw_instanced_base_vertex_base_instance(ctx);
+    if (extString == 'WEBGL_multi_draw_instanced_base_vertex_base_instance') webgl_enable_WEBGL_multi_draw_instanced_base_vertex_base_instance(ctx);
 #endif
 
-    if (extString == 'WEBGL_multi_draw') webgl_enable_WEBGL_multi_draw(GLctx);
-    if (extString == 'EXT_polygon_offset_clamp') webgl_enable_EXT_polygon_offset_clamp(GLctx);
-    if (extString == 'EXT_clip_control') webgl_enable_EXT_clip_control(GLctx);
-    if (extString == 'WEBGL_polygon_mode') webgl_enable_WEBGL_polygon_mode(GLctx);
+    if (extString == 'WEBGL_multi_draw') webgl_enable_WEBGL_multi_draw(ctx);
+    if (extString == 'EXT_polygon_offset_clamp') webgl_enable_EXT_polygon_offset_clamp(ctx);
+    if (extString == 'EXT_clip_control') webgl_enable_EXT_clip_control(ctx);
+    if (extString == 'WEBGL_polygon_mode') webgl_enable_WEBGL_polygon_mode(ctx);
 
 #elif ASSERTIONS || GL_ASSERTIONS
     if (['ANGLE_instanced_arrays',
@@ -370,7 +370,7 @@ var LibraryHtml5WebGL = {
     }
 #endif
 
-    var ext = context.GLctx.getExtension(extString);
+    var ext = ctx.getExtension(extString);
     return !!ext;
   },
 
