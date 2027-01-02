@@ -194,6 +194,15 @@ typedef enum mi_memory_order_e {
   mi_memory_order_seq_cst
 } mi_memory_order;
 
+// On x86/x64 any load is acquire and any store is release, but we still need to prevent
+// the compiler from reordering other accesses around them (issue #1126)
+static inline void mi_msc_compiler_barrier(mi_memory_order mo) {
+  if (mo != mi_memory_order_relaxed) {
+    #pragma warning(suppress:4996)  // deprecated
+    _ReadWriteBarrier();
+  }
+}
+
 static inline uintptr_t mi_atomic_fetch_add_explicit(_Atomic(uintptr_t)*p, uintptr_t add, mi_memory_order mo) {
   (void)(mo);
   return (uintptr_t)MI_MSC_64(_InterlockedExchangeAdd)((volatile msc_intptr_t*)p, (msc_intptr_t)add);
@@ -233,8 +242,9 @@ static inline uintptr_t mi_atomic_load_explicit(_Atomic(uintptr_t) const* p, mi_
   (void)(mo);
   // assert(mo<=mi_memory_order_acquire); // others are not used by mimalloc
   #if defined(_M_IX86) || defined(_M_X64)
-    // on x86/x64 we have a strong memory model so any load is acquire
-    return (uintptr_t)MI_MSC_XX(__iso_volatile_load)((volatile const intptr_t*)p);
+    const uintptr_t u = (uintptr_t)MI_MSC_XX(__iso_volatile_load)((volatile const intptr_t*)p);
+    mi_msc_compiler_barrier(mo);
+    return u;
   #elif defined(_M_ARM) || defined(_M_ARM64)
     if (mo == mi_memory_order_relaxed) {
       return (uintptr_t)MI_MSC_XX(__iso_volatile_load)((volatile const intptr_t*)p);
@@ -258,6 +268,7 @@ static inline void mi_atomic_store_explicit(_Atomic(uintptr_t)*p, uintptr_t x, m
   (void)(mo);
   // assert(mo<=mi_memory_order_release); // others are not used by mimalloc
   #if defined(_M_IX86) || defined(_M_X64)
+    mi_msc_compiler_barrier(mo);
     MI_MSC_XX(__iso_volatile_store)((volatile intptr_t*)p, x);
   #elif defined(_M_ARM) || defined(_M_ARM64)
     if (mo == mi_memory_order_relaxed) {
@@ -280,7 +291,9 @@ static inline int64_t mi_atomic_loadi64_explicit(_Atomic(int64_t)*p, mi_memory_o
   (void)(mo);
   // assert(mo<=mi_memory_order_acquire); // others are not used by mimalloc
   #if defined(_M_IX86) || defined(_M_X64)
-    return __iso_volatile_load64((volatile const int64_t*)p);
+    const int64_t i = __iso_volatile_load64((volatile const int64_t*)p);
+    mi_msc_compiler_barrier(mo);
+    return i;
   #elif defined(_M_ARM) || defined(_M_ARM64)
     if (mo == mi_memory_order_relaxed) {
       return __iso_volatile_load64((volatile const int64_t*)p);
@@ -305,6 +318,7 @@ static inline void mi_atomic_storei64_explicit(_Atomic(int64_t)*p, int64_t x, mi
   (void)(mo);
   // assert(mo<=mi_memory_order_release); // others are not used by mimalloc
   #if defined(_M_IX86) || defined(_M_X64)
+    mi_msc_compiler_barrier(mo);
     __iso_volatile_store64((volatile int64_t*)p,x);
   #elif defined(_M_ARM) || defined(_M_ARM64)
     if (mo == mi_memory_order_relaxed) {
@@ -606,6 +620,27 @@ static inline void mi_mutex_done(mi_mutex_t* lock) {
 size_t _mi_thread_id(void) mi_attr_noexcept;
 mi_decl_noreturn mi_decl_cold void _mi_reentry_fatal(const char* msg);
 
+// Hint to the cpu that we are in a spin loop
+#if defined(_WIN32)
+#define mi_cpu_relax()  YieldProcessor()
+#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
+#define mi_cpu_relax()  __builtin_ia32_pause()
+#elif (defined(__GNUC__) || defined(__clang__)) && defined(__aarch64__)
+#define mi_cpu_relax()  __asm__ volatile("isb" ::: "memory")  // `yield` is a nop on most arm64 cores
+#elif (defined(__GNUC__) || defined(__clang__)) && defined(__arm__) && (__ARM_ARCH >= 7)
+#define mi_cpu_relax()  __asm__ volatile("yield" ::: "memory")
+#elif (defined(__GNUC__) || defined(__clang__)) && defined(__riscv)
+#define mi_cpu_relax()  __asm__ volatile(".4byte 0x0100000f" ::: "memory")  // `pause` (zihintpause); a nop on older cores
+#endif
+
+#ifndef MI_LOCK_SPIN
+#if defined(mi_cpu_relax)
+#define MI_LOCK_SPIN    (256) // spin iterations before blocking (as critical sections are usually very short in our codebase)
+#else
+#define MI_LOCK_SPIN    (0)   // do not spin without a cpu relax hint
+#endif
+#endif
+
 typedef struct mi_lock_s {
   mi_mutex_t       mutex;
   _Atomic(size_t)  owner;   // thread id of the owner (or 0)
@@ -632,6 +667,15 @@ static inline void mi_lock_acquire(mi_lock_t* lock) {
     if mi_unlikely(++lock->count > MI_MAX_REENTRY) { _mi_reentry_fatal("too many re-entrant lock acquisitions (recursion through a user callback?)"); }
     return;
   }
+  #if MI_LOCK_SPIN > 0
+  for (int i = 0; i < MI_LOCK_SPIN; i++) {  // spin briefly before blocking
+    if (mi_atomic_load_relaxed(&lock->owner) == 0 && mi_mutex_try_acquire(&lock->mutex)) {
+      mi_lock_set_owner(lock, tid);
+      return;
+    }
+    mi_cpu_relax();
+  }
+  #endif
   mi_mutex_acquire(&lock->mutex);
   mi_lock_set_owner(lock, tid);
 }

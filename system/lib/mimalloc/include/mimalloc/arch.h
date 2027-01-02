@@ -29,6 +29,13 @@ terms of the MIT license. A copy of the license can be found in the file
 #endif
 #endif
 
+// Backtrace support where `backtrace` is always in libc (issue #1542)
+#if !defined(MI_HAS_EXECINFOH) && !defined(MI_HAS_UNWINDH) && !defined(_WIN32)
+#if (defined(__GLIBC__) && !defined(__UCLIBC__)) || defined(__APPLE__) || (defined(__ANDROID__) && __ANDROID_API__ >= 33)
+#define MI_HAS_EXECINFOH  1
+#endif
+#endif
+
 // C++ versus C
 #if defined(__cplusplus)
 #define mi_decl_externc         extern "C"
@@ -269,9 +276,23 @@ static inline void* mi_ptr_unpack(const void* auth, mi_addr_tagged_t addrt) {
 #define MI_MIN_VABITS     (43)    /* 8 TiB */
 #endif
 
-// Always use the page map in `mi_free` on CHERI as we cannot derive the page meta-data from a (bounded) user pointer,
-// and on WebAssembly as it cannot do large aligned allocations well (needed for aligned page meta-data).
-#if (MI_CHERI || defined(__wasi__) || defined(__EMSCRIPTEN__)) && !defined(MI_FREE_USE_PAGEMAP)
+// Is the virtual address space limited to a few GiB on a 64-bit system? (like iOS without extended virtual addressing)
+// If so, we use a smaller arena reserve and page meta data alignment (similar to 32-bit systems).
+#if !defined(MI_LIMITED_VA)
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if (MI_INTPTR_SIZE > 4) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST  // iOS, tvOS, watchOS, visionOS
+#define MI_LIMITED_VA     1
+#else
+#define MI_LIMITED_VA     0
+#endif
+#endif
+
+// Use the page map in `mi_free` by default on CHERI as we cannot derive the page meta-data from a (bounded) user pointer,
+// on WebAssembly as it cannot do large aligned allocations well (needed for aligned page meta-data), and on 32-bit
+// systems to not exhaust the virtual address space with aligned OS allocations.
+#if (MI_CHERI || defined(__wasi__) || defined(__EMSCRIPTEN__) || (MI_SIZE_SIZE <= 4)) && !defined(MI_FREE_USE_PAGEMAP)
 #define MI_FREE_USE_PAGEMAP  1
 #endif
 
@@ -286,7 +307,7 @@ static inline void* mi_ptr_unpack(const void* auth, mi_addr_tagged_t addrt) {
 #endif
 #elif defined(__wasm__) || defined(__EMSCRIPTEN__) || defined(__wasi__)
 #define MI_OS_PROBABLE_PAGE_SIZE  (64*MI_KiB) // fixed WebAssembly page size
-#elif defined(PAGE_SIZE)                      // only defined if constant (FreeBSD, musl on x86, bionic without flexible page sizes, ...)
+#elif defined(PAGE_SIZE) && !MI_LIBC_MUSL     // only defined if constant (FreeBSD, bionic without flexible page sizes, ...) (but not when building musl itself)
 #define MI_OS_PROBABLE_PAGE_SIZE  PAGE_SIZE
 #elif defined(__linux__) && (defined(__powerpc64__) || defined(__ppc64__) || defined(__PPC64__))
 #define MI_OS_PROBABLE_PAGE_SIZE  (64*MI_KiB) // default for ppc64(le) distributions
@@ -307,6 +328,15 @@ static inline void* mi_ptr_unpack(const void* auth, mi_addr_tagged_t addrt) {
 #define MI_OS_HAS_GUARD_PAGES  0
 #else
 #define MI_OS_HAS_GUARD_PAGES  1
+#endif
+#endif
+
+// Does the OS have lightweight guard marks? (`MADV_GUARD_INSTALL` on Linux 6.13+, detected at runtime)
+#if !defined(MI_OS_HAS_GUARD_MARKS)
+#if MI_OS_HAS_GUARD_PAGES && defined(__linux__)
+#define MI_OS_HAS_GUARD_MARKS  1
+#else
+#define MI_OS_HAS_GUARD_MARKS  0
 #endif
 #endif
 

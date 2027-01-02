@@ -53,10 +53,11 @@ static size_t mi_arena_align_extra_slices(size_t alignment) {
 
 // Claim `slice_count` free slices such that the start plus `align_offset` is `alignment` aligned.
 // For a large alignment, we claim extra slices and release the unaligned front and back again.
-static bool mi_arena_try_claim(mi_arena_t* arena, size_t slice_count, size_t alignment, size_t align_offset, size_t tseq, size_t* pslice_index) {
+// If `any_bin` is set, the size bins of the chunks are ignored (used as a last resort).
+static bool mi_arena_try_claim(mi_arena_t* arena, size_t slice_count, size_t alignment, size_t align_offset, size_t tseq, bool any_bin, size_t* pslice_index) {
   const size_t extra = mi_arena_align_extra_slices(alignment);
   size_t slice_index;
-  if (!mi_bbitmap_try_find_and_clearN(arena->slices_free, tseq, slice_count + extra, &slice_index)) return false;
+  if (!mi_bbitmap_try_find_and_clearN_ex(arena->slices_free, tseq, slice_count + extra, any_bin, &slice_index)) return false;
   if (extra > 0) {
     mi_assert_internal(mi_is_power_of_two(alignment) && align_offset % MI_ARENA_SLICE_SIZE == 0);
     const size_t start = mi_addr(mi_arena_slice_start(arena, slice_index)) + align_offset;
@@ -70,15 +71,18 @@ static bool mi_arena_try_claim(mi_arena_t* arena, size_t slice_count, size_t ali
   return true;
 }
 
-static mi_decl_noinline void* mi_arena_try_alloc_at(
-  mi_arena_t* arena, size_t slice_count, size_t alignment, size_t align_offset, bool commit, size_t tseq, mi_memid_t* memid)
-{
-  mi_assert_internal(arena!=NULL);
-  mi_assert_internal(slice_count>0);
-  size_t slice_index;
-  if (!mi_arena_try_claim(arena, slice_count, alignment, align_offset, tseq, &slice_index)) return NULL;
+// with overcommit, committed memory is only counted once it is first touched (see `mi_arena_reserve`)
+static bool mi_arena_counts_touched(mi_arena_t* arena) {
+  return (_mi_os_has_overcommit() && !arena->memid.is_pinned /* huge pages, issue #1236 */);
+}
 
-  // claimed it!
+static void mi_arena_stat_touched(mi_arena_t* arena, size_t touched_slices) {
+  if (touched_slices > 0 && mi_arena_counts_touched(arena)) {
+    mi_subproc_stat_increase(arena->subproc, committed, _mi_size_of_slices(touched_slices));
+  }
+}
+
+static void* mi_arena_alloc_claimed(mi_arena_t* arena, size_t slice_index, size_t slice_count, bool commit, mi_memid_t* memid) {
   void* p = mi_arena_slice_start(arena, slice_index);
   *memid = mi_memid_create_arena(arena, slice_index, slice_count);
   memid->is_pinned = arena->memid.is_pinned;
@@ -87,7 +91,7 @@ static mi_decl_noinline void* mi_arena_try_alloc_at(
   // set the dirty bits and track which slices become accessible
   size_t touched_slices = 0;  // todo: properly count touched pages for non-zero arenas with a separate bitmap?
   if (arena->memid.initially_zero) {
-    // dirty bits are never cleared, so check first to avoid writing to the shared bitmap
+    // dirty bits are only cleared by a purge, so check first to avoid writing to the shared bitmap
     size_t already_dirty = slice_count;
     if (mi_bitmap_is_setN(arena->slices_dirty, slice_index, slice_count)) {
       memid->initially_zero = false;
@@ -131,11 +135,7 @@ static mi_decl_noinline void* mi_arena_try_alloc_at(
     }
     else {
       // already fully committed.
-      // if the OS has overcommit, and this is the first time we access these pages, then
-      // count the commit now (as at arena reserve we didn't count those commits as these are on-demand)
-      if (_mi_os_has_overcommit() && touched_slices > 0 && !arena->memid.is_pinned /* huge pages, issue #1236 */) {
-        mi_subproc_stat_increase( arena->subproc, committed, _mi_size_of_slices(touched_slices));
-      }
+      mi_arena_stat_touched(arena, touched_slices);
     }
 
     mi_assert_internal(mi_bitmap_is_setN(arena->slices_committed, slice_index, slice_count));
@@ -153,7 +153,10 @@ static mi_decl_noinline void* mi_arena_try_alloc_at(
     // no need to commit, but check if it is already fully committed
     const size_t already_committed = mi_bitmap_popcountN(arena->slices_committed, slice_index, slice_count);
     memid->initially_committed = (already_committed == slice_count);
-    if (!memid->initially_committed) {
+    if (memid->initially_committed) {
+      mi_arena_stat_touched(arena, touched_slices);
+    }
+    else {
       // partly committed.. adjust stats
       mi_bitmap_clearN(arena->slices_committed, slice_index, slice_count);
       mi_subproc_stat_decrease(arena->subproc, committed, _mi_size_of_slices(already_committed));
@@ -168,6 +171,45 @@ static mi_decl_noinline void* mi_arena_try_alloc_at(
   return p;
 }
 
+static mi_decl_noinline void* mi_arena_try_alloc_at(
+  mi_arena_t* arena, size_t slice_count, size_t alignment, size_t align_offset, bool commit, size_t tseq, bool any_bin, mi_memid_t* memid)
+{
+  size_t slice_index;
+  if (!mi_arena_try_claim(arena, slice_count, alignment, align_offset, tseq, any_bin, &slice_index)) return NULL;
+  return mi_arena_alloc_claimed(arena, slice_index, slice_count, commit, memid);
+}
+
+bool _mi_arena_try_extend(mi_memid_t* memid, size_t extra_slices) {
+  mi_assert_internal(memid != NULL && memid->memkind == MI_MEM_ARENA);
+  if (extra_slices == 0) return true;
+
+  size_t start, count;
+  mi_arena_t* const arena = mi_arena_from_memid(*memid, &start, &count);
+  const size_t end = start + count;
+  mi_assert_internal(extra_slices > 0 && end <= arena->slice_count);
+  if (extra_slices > arena->slice_count - end ||
+      count + extra_slices > mi_arena_max_object_size() / MI_ARENA_SLICE_SIZE) return false;
+
+  if (!mi_bbitmap_try_clearN(arena->slices_free, end, extra_slices)) return false;
+  mi_memid_t tail;
+  if (mi_arena_alloc_claimed(arena, end, extra_slices, true, &tail) == NULL) return false;
+  memid->mem.arena.slice_count = (uint32_t)(count + extra_slices);
+  if (!tail.initially_zero) { memid->initially_zero = false; }
+  return true;
+}
+
+// Free the slices of `memid` beyond the first `slice_count` slices.
+void _mi_arena_shrink(mi_subproc_t* subproc, mi_memid_t* memid, size_t slice_count) {
+  mi_assert_internal(memid != NULL && memid->memkind == MI_MEM_ARENA && slice_count > 0);
+  size_t start, count;
+  mi_arena_t* const arena = mi_arena_from_memid(*memid, &start, &count);
+  if (slice_count >= count) return;
+  mi_memid_t tail = mi_memid_create_arena(arena, start + slice_count, count - slice_count);
+  tail.is_pinned = memid->is_pinned;
+  _mi_arenas_free(subproc, mi_arena_slice_start(arena, start + slice_count), _mi_size_of_slices(count - slice_count), tail);
+  memid->mem.arena.slice_count = (uint32_t)slice_count;
+}
+
 /* -----------------------------------------------------------
   Arena allocation
 ----------------------------------------------------------- */
@@ -178,13 +220,14 @@ typedef struct mi_arena_alloc_visit_info_s {
   size_t      align_offset;
   bool        commit;
   size_t      tseq;
+  bool        any_bin;
   mi_memid_t* memid;
 } mi_arena_alloc_visit_info_t;
 
 static bool mi_arena_try_alloc_visit(mi_arena_t* arena, const void* arg, void** result) {
   const mi_arena_alloc_visit_info_t* info = (const mi_arena_alloc_visit_info_t*)arg;
   mi_assert_internal(result != NULL);
-  *result = mi_arena_try_alloc_at(arena, info->slice_count, info->alignment, info->align_offset, info->commit, info->tseq, info->memid);
+  *result = mi_arena_try_alloc_at(arena, info->slice_count, info->alignment, info->align_offset, info->commit, info->tseq, info->any_bin, info->memid);
   if (*result != NULL) return false; // break
   return true; // continue
 }
@@ -192,11 +235,11 @@ static bool mi_arena_try_alloc_visit(mi_arena_t* arena, const void* arg, void** 
 // allocate slices from the arenas
 static mi_decl_noinline void* mi_arenas_try_find_free(
   mi_heap_t* heap, size_t slice_count, size_t alignment, size_t align_offset,
-  bool commit, bool allow_large, mi_arena_t* req_arena, size_t tseq, int numa_node, mi_memid_t* memid)
+  bool commit, bool allow_large, mi_arena_t* req_arena, size_t tseq, int numa_node, bool any_bin, mi_memid_t* memid)
 {
   // mi_assert_internal(slice_count <= _mi_slice_count_of_size(MI_ARENA_MAX_CHUNK_OBJ_SIZE));
   // search arena's
-  const mi_arena_alloc_visit_info_t info = { slice_count, alignment, align_offset, commit, tseq, memid };
+  const mi_arena_alloc_visit_info_t info = { slice_count, alignment, align_offset, commit, tseq, any_bin, memid };
   void* p = NULL;
   if (!mi_forall_suitable_arenas(heap, req_arena, tseq, true /* only numa matching */, numa_node, allow_large, &mi_arena_try_alloc_visit, &info, &p)) {
     return p;
@@ -208,11 +251,13 @@ static mi_decl_noinline void* mi_arenas_try_find_free(
   return p;
 }
 
-// Allocate slices from the arena's -- potentially allocating a fresh arena
+// Allocate slices from the arena's -- potentially allocating a fresh arena.
+// If that fails, and `allow_any_bin` is set or we cannot fall back to the OS, search once more while
+// ignoring the size bins of the chunks (as a last resort).
 mi_decl_noinline void* _mi_arenas_try_alloc(
   mi_heap_t* heap,
   size_t slice_count, size_t alignment, size_t align_offset,
-  bool commit, bool allow_large,
+  bool commit, bool allow_large, bool allow_any_bin,
   mi_arena_t* req_arena, size_t tseq, int numa_node, mi_memid_t* memid)
 {
   // mi_assert(slice_count <= MI_ARENA_MAX_CHUNK_OBJ_SLICES);
@@ -224,34 +269,35 @@ mi_decl_noinline void* _mi_arenas_try_alloc(
   if (claim_count * MI_ARENA_SLICE_SIZE > MI_ARENA_MAX_SIZE) return NULL;
 
   // try to find free slices in the arena's
-  p = mi_arenas_try_find_free(heap, slice_count, alignment, align_offset, commit, allow_large, req_arena, tseq, numa_node, memid);
+  p = mi_arenas_try_find_free(heap, slice_count, alignment, align_offset, commit, allow_large, req_arena, tseq, numa_node, false, memid);
   if (p != NULL) return p;
 
-  // did we need a specific arena?
-  if (req_arena != NULL) return NULL;
-
-  // don't create arena's if OS allocation is disallowed
-  if (mi_option_is_enabled(mi_option_disallow_os_alloc)) return NULL;
-
-  // otherwise, try to reserve a new arena -- but one thread at a time.. (todo: allow 2 or 4 to reduce contention?)
-  mi_subproc_t* const subproc = heap->subproc;
-  const size_t arena_count = mi_arenas_get_count(subproc);
-  mi_lock(&subproc->arena_reserve_lock) {
-    if (arena_count == mi_arenas_get_count(subproc)) {
-      // we are the first to enter the lock, reserve a fresh arena
-      mi_arena_id_t arena_id = _mi_arena_id_none();
-      _mi_arena_reserve(subproc, _mi_size_of_slices(claim_count), allow_large, &arena_id);
+  // only reserve a new arena if no specific arena is required and OS allocation is allowed
+  const bool os_allowed = (req_arena == NULL && !mi_option_is_enabled(mi_option_disallow_os_alloc));
+  if (os_allowed) {
+    // try to reserve a new arena -- but one thread at a time.. (todo: allow 2 or 4 to reduce contention?)
+    mi_subproc_t* const subproc = heap->subproc;
+    const size_t arena_count = mi_arenas_get_count(subproc);
+    mi_lock(&subproc->arena_reserve_lock) {
+      if (arena_count == mi_arenas_get_count(subproc)) {
+        // we are the first to enter the lock, reserve a fresh arena
+        mi_arena_id_t arena_id = _mi_arena_id_none();
+        _mi_arena_reserve(subproc, _mi_size_of_slices(claim_count), allow_large, &arena_id);
+      }
+      else {
+        // another thread already reserved a new arena
+      }
     }
-    else {
-      // another thread already reserved a new arena
-    }
+    // try once more to allocate in the new arena
+    p = mi_arenas_try_find_free(heap, slice_count, alignment, align_offset, commit, allow_large, req_arena, tseq, numa_node, false, memid);
+    if (p != NULL) return p;
   }
-  // try once more to allocate in the new arena
-  mi_assert_internal(req_arena == NULL);
-  p = mi_arenas_try_find_free(heap, slice_count, alignment, align_offset, commit, allow_large, req_arena, tseq, numa_node, memid);
-  if (p != NULL) return p;
 
-  return NULL;
+  // last resort: ignore the size bins
+  if (allow_any_bin || !os_allowed) {
+    p = mi_arenas_try_find_free(heap, slice_count, alignment, align_offset, commit, allow_large, req_arena, tseq, numa_node, true, memid);
+  }
+  return p;
 }
 
 // Allocate from the OS (if allowed)
@@ -291,7 +337,7 @@ void* _mi_arenas_alloc_aligned( mi_heap_t* heap,
       alignment <= MI_ARENA_SLICE_ALIGN && align_offset == 0)                 // and good alignment
   {
     const size_t slice_count = _mi_slice_count_of_size(size);
-    void* p = _mi_arenas_try_alloc(heap, slice_count, alignment, 0, commit, allow_large, req_arena, tseq, numa_node, memid);
+    void* p = _mi_arenas_try_alloc(heap, slice_count, alignment, 0, commit, allow_large, false /* allow any bin */, req_arena, tseq, numa_node, memid);
     if (p != NULL) return p;
   }
 
@@ -308,7 +354,8 @@ void* _mi_arenas_alloc(mi_heap_t* heap, size_t size, bool commit, bool allow_lar
 /* -----------------------------------------------------------
   Arena free
 ----------------------------------------------------------- */
-static void mi_arena_schedule_purge(mi_arena_t* arena, size_t slice_index, size_t slices);
+static long mi_arena_purge_on_free(mi_arena_t* arena, size_t slice_index, size_t slice_count);
+static void mi_arena_schedule_purge(mi_arena_t* arena, size_t slice_index, size_t slice_count, long delay);
 static void mi_arenas_try_purge(bool force, bool visit_all, mi_subproc_t* subproc, size_t tseq);
 
 void _mi_arenas_free(mi_subproc_t* subproc, void* p, size_t size, mi_memid_t memid) {
@@ -345,11 +392,8 @@ void _mi_arenas_free(mi_subproc_t* subproc, void* p, size_t size, mi_memid_t mem
       return;
     }
 
-    // potentially decommit
-    if (!arena->memid.is_pinned /* && !arena->memid.initially_committed */) { // todo: allow decommit even if initially committed?
-      // (delay) purge the page
-      mi_arena_schedule_purge(arena, slice_index, slice_count);
-    }
+    // purge now while we still own the range, or get the delay of the purge
+    const long delay = mi_arena_purge_on_free(arena, slice_index, slice_count);
 
     // and make it available to others again
     bool all_inuse = mi_bbitmap_setN(arena->slices_free, slice_index, slice_count);
@@ -357,6 +401,10 @@ void _mi_arenas_free(mi_subproc_t* subproc, void* p, size_t size, mi_memid_t mem
       _mi_error_message(EAGAIN, "trying to free an already freed arena block: %p, size %zu\n", mi_arena_slice_start(arena,slice_index), _mi_size_of_slices(slice_count));
       return;
     };
+
+    // schedule a delayed purge only once the range is free: otherwise a concurrent purger
+    // can clear the purge bits but fail to claim the range, and the purge is lost
+    if (delay > 0) { mi_arena_schedule_purge(arena, slice_index, slice_count, delay); }
   }
   else if (memid.memkind == MI_MEM_MALLOC) {
     _mi_free_subproc_safe(p);
@@ -410,39 +458,57 @@ static bool mi_arena_purge(mi_arena_t* arena, size_t slice_index, size_t slice_c
   void* const p = mi_arena_slice_start(arena, slice_index);
   const size_t already_committed = mi_bitmap_popcountN(arena->slices_committed, slice_index, slice_count);
   const bool all_committed = (already_committed == slice_count);
-  const bool needs_recommit = _mi_os_purge_ex(arena->subproc, p, size, all_committed /* allow reset? */, _mi_size_of_slices(already_committed), mi_fun_auth_at(mi_commit_fun_t, &arena->commit_fun), arena->commit_fun_arg);
+  bool is_zero = false;
+  const bool needs_recommit = _mi_os_purge_ex(arena->subproc, p, size, all_committed /* allow reset? */, _mi_size_of_slices(already_committed), mi_fun_auth_at(mi_commit_fun_t, &arena->commit_fun), arena->commit_fun_arg, &is_zero);
 
   if (needs_recommit || !all_committed) {
     // Discard partial commitment tracking so the range will be recommitted on reuse.
     mi_bitmap_clearN(arena->slices_committed, slice_index, slice_count);
+  }
+  else if (is_zero && arena->memid.initially_zero && mi_arena_counts_touched(arena)) {
+    // still committed but no longer touched (e.g. `MADV_DONTNEED` on Linux): the commit is counted again on the next touch
+    const size_t dirty = mi_bitmap_popcountN(arena->slices_dirty, slice_index, slice_count);
+    mi_subproc_stat_decrease(arena->subproc, committed, _mi_size_of_slices(dirty));
+  }
+  if (is_zero && arena->memid.initially_zero) {
+    // the range reads as zero again
+    mi_bitmap_clearN(arena->slices_dirty, slice_index, slice_count);
   }
 
   return needs_recommit;
 }
 
 
-// Schedule a purge. This is usually delayed to avoid repeated decommit/commit calls.
-// Note: assumes we (still) own the area as we may purge immediately
-static void mi_arena_schedule_purge(mi_arena_t* arena, size_t slice_index, size_t slice_count) {
+// Purge a range that is being freed directly (if the delay is 0 or the range is large), or return the
+// delay (> 0) for a scheduled purge. Assumes we (still) own the range.
+static long mi_arena_purge_on_free(mi_arena_t* arena, size_t slice_index, size_t slice_count) {
   const long delay = mi_arena_purge_delay();
-  if (arena->memid.is_pinned || delay < 0 || _mi_preloading()) return;  // is purging allowed at all?
+  if (arena->memid.is_pinned || delay < 0 || _mi_preloading()) return 0;  // is purging allowed at all?
 
   mi_assert_internal(mi_bbitmap_is_clearN(arena->slices_free, slice_index, slice_count));
   if (delay == 0 || _mi_size_of_slices(slice_count) >= mi_option_get_size(mi_option_arena_purge_immediate_size)) {
-    // purge directly
+    // purge now unless paused by `mi_debug_show_arenas`; the range is already unregistered from the page map and
+    // the atomic update orders that before reading the guard (pairing with the guard update in `mi_debug_show_arenas`)
+    if (mi_atomic_add_acq_rel(&_mi_process.arena_purge_guard, (size_t)0) == MI_ARENA_PURGE_PAUSED) return 1;  // purge as soon as possible
     mi_arena_purge(arena, slice_index, slice_count);
+    return 0;
   }
-  else {
-    // schedule purge: first set the purge bits, then lower the arena expiration, and if we lowered it,
-    // the global one as well. These are (always writing) read-modify-writes that are ordered with the
-    // exchanges in `mi_arenas_try_purge` (and `mi_arena_try_purge`): either the purger sees our
-    // expiration (and purge bits), or we see its reset to 0 and publish our expiration again.
-    mi_bitmap_setN(arena->slices_purge, slice_index, slice_count, NULL);
-    const mi_msecs_t expire = _mi_clock_now() + delay;
-    const mi_msecs_t prev = mi_atomic_mini64_nonzero_acq_rel(&arena->purge_expire, expire);
-    if (prev == 0 || expire < prev) {
-      mi_atomic_mini64_nonzero_acq_rel(&arena->subproc->purge_expire, expire);
-    }
+  return delay;
+}
+
+// Schedule a delayed purge of a free range (to avoid repeated decommit/commit calls).
+static void mi_arena_schedule_purge(mi_arena_t* arena, size_t slice_index, size_t slice_count, long delay) {
+  // first set the purge bits, then lower the arena expiration, and if we lowered it,
+  // the global one as well. These are (always writing) read-modify-writes that are ordered with the
+  // exchanges in `mi_arenas_try_purge` (and `mi_arena_try_purge`): either the purger sees our
+  // expiration (and purge bits), or we see its reset to 0 and publish our expiration again.
+  mi_bitmap_setN(arena->slices_purge, slice_index, slice_count, NULL);
+  mi_assert_internal(delay > 0);
+  const mi_msecs_t now = _mi_clock_now();
+  const mi_msecs_t expire = (now > INT64_MAX - delay ? INT64_MAX : now + delay);  // saturate as the `purge_delay` can be up to LONG_MAX
+  const mi_msecs_t prev = mi_atomic_mini64_nonzero_acq_rel(&arena->purge_expire, expire);
+  if (prev == 0 || expire < prev) {
+    mi_atomic_mini64_nonzero_acq_rel(&arena->subproc->purge_expire, expire);
   }
 }
 
@@ -526,7 +592,7 @@ static void mi_arenas_try_purge(bool force, bool visit_all, mi_subproc_t* subpro
 {
   // try purge can be called often so try to only run when needed
   const long delay = mi_arena_purge_delay();
-  if (_mi_preloading() || delay <= 0) return;  // nothing will be scheduled
+  if (_mi_preloading() || delay < 0) return;  // purging is disabled
 
   // check if any arena needs purging?
   const mi_msecs_t now = _mi_clock_now();

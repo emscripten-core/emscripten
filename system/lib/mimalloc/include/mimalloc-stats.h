@@ -12,7 +12,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #include <string.h>   // memset
 #include <stdint.h>   // int64_t
 
-#define MI_STAT_VERSION   6  // increased on every backward incompatible change
+#define MI_STAT_VERSION   7  // increased on every backward incompatible change
 
 // alignment for atomic fields
 #if defined(_MSC_VER)
@@ -86,6 +86,8 @@ typedef struct mi_stat_counter_s {
   MI_STAT_COUNTER(pages_stat_updates)      /* calls to successful page_stat_update */ \
   MI_STAT_COUNTER(pages_stat_update_count) /* total free/allocs */ \
   MI_STAT_COUNTER(profile_samples)         /* total sampled profiled allocations */ \
+  MI_STAT_COUNTER(page_os_extended)        /* times an os allocation was extended */ \
+  MI_STAT_COUNTER(page_os_remapped)        /* times an os allocation was remapped */ \
   /* deprecated */ \
   MI_STAT_COUNT(malloc_normal)              /* allocated bytes <= MI_LARGE_OBJ_SIZE_MAX */ \
   MI_STAT_COUNT(malloc_huge)                /* allocated bytes in huge pages */ \
@@ -100,13 +102,14 @@ typedef enum mi_chunkbin_e {
   MI_CBIN_MEDIUM,   // slice_count == 8
   MI_CBIN_LARGE,    // slice_count == MI_SIZE_BITS  (only used if MI_ENABLE_LARGE_PAGES is 1)
   MI_CBIN_HUGE,     // slice_count > MI_BCHUNK_BITS
-  MI_CBIN_NONE,     // no bin assigned yet (the chunk is completely free)
+  MI_CBIN_NONE,     // no bin assigned yet (the chunk is completely free, or starts with arena meta-data)
   MI_CBIN_COUNT
 } mi_chunkbin_t;
 
 
 // Define the statistics structure
-#define MI_BIN_HUGE             (73U)   // see types.h
+#define MI_BIN_SINGLETON        (73U)             // single-block pages; usually with a large size, but can also be small with large alignment or reserved space.
+#define MI_BIN_HUGE             MI_BIN_SINGLETON  // for compatibility
 #define MI_STAT_COUNT(stat)     mi_stat_count_t stat;
 #define MI_STAT_COUNTER(stat)   mi_stat_counter_t stat;
 
@@ -122,9 +125,9 @@ typedef struct mi_stats_s
   mi_stat_counter_t _stat_counter_reserved[4];
 
   // size segregated statistics
-  mi_stat_count_t   malloc_bins[MI_BIN_HUGE+1];   // allocation per size bin
-  mi_stat_count_t   page_bins[MI_BIN_HUGE+1];     // pages allocated per size bin
-  mi_stat_count_t   chunk_bins[MI_CBIN_COUNT];    // chunks per page sizes
+  mi_stat_count_t   malloc_bins[MI_BIN_SINGLETON+1];  // allocation per size bin
+  mi_stat_count_t   page_bins[MI_BIN_SINGLETON+1];    // pages allocated per size bin
+  mi_stat_count_t   chunk_bins[MI_CBIN_COUNT];        // chunks per page sizes
 } mi_stats_t;
 
 #undef MI_STAT_COUNT

@@ -133,7 +133,7 @@ static void mi_stat_counter_add_mt(mi_stat_counter_t* stat, mi_stat_counter_t* s
 // add all stats of `src` into `stats` (and zero them in `src` if `take` is set)
 #define MI_STATS_ADD_ALL() \
   MI_STAT_FIELDS() \
-  for (size_t i = 0; i <= MI_BIN_HUGE; i++) { \
+  for (size_t i = 0; i <= MI_BIN_SINGLETON; i++) { \
     if (MI_STATS) { MI_STAT_COUNT(malloc_bins[i]) } \
     MI_STAT_COUNT(page_bins[i]) \
   } \
@@ -159,6 +159,15 @@ static void mi_stats_add_clear(mi_stats_t* stats, mi_stats_t* src) {
 #undef MI_STATS_ADD_ALL
 #undef MI_STAT_COUNT
 #undef MI_STAT_COUNTER
+
+// copy with atomic loads (by adding into zero) as `stats_from` can be updated concurrently
+static bool mi_stats_copy(mi_stats_t* stats_to, const mi_stats_t* stats_from) mi_attr_noexcept {
+  if (stats_to == NULL || stats_to->size != sizeof(mi_stats_t) || stats_to->version != MI_STAT_VERSION) return false;
+  if (stats_from == NULL || stats_from->size != stats_to->size) return false;
+  mi_stats_init(stats_to);
+  mi_stats_add_into(stats_to, (mi_stats_t*)stats_from);
+  return true;
+}
 
 /* -----------------------------------------------------------
   Display statistics
@@ -296,7 +305,7 @@ static bool mi_stats_print_bins(const mi_stat_count_t* bins, const mi_stat_count
                                (mi_block_size_is_medium(blocksize) ? "M" :
                                  (blocksize <= MI_LARGE_MAX_OBJ_SIZE ? "L" : "H")));
       _mi_snprintf(buf, 64, "bin%2s  %3lu", pagekind, (long)i);
-      if (i!=MI_BIN_HUGE) {
+      if (i!=MI_BIN_SINGLETON) {
         mi_print_stat_bin(&bins[i], buf, (int64_t)blocksize, bins[i].total, out, arg);
       }
       else {
@@ -369,7 +378,12 @@ mi_decl_export void mi_process_info_print_out(mi_output_fun* out, void* arg) mi_
   mi_print_newline(out, arg);
 }
 
-void _mi_stats_print(const char* name, size_t id, const mi_stats_t* stats, mi_output_fun* out0, void* arg0) mi_attr_noexcept {
+void _mi_stats_print(const char* name, size_t id, const mi_stats_t* stats_from, mi_output_fun* out0, void* arg0) mi_attr_noexcept {
+  // print from a copy as the statistics can be updated concurrently
+  mi_stats_t_decl(stats_copy);
+  if (!mi_stats_copy(&stats_copy, stats_from)) return;
+  const mi_stats_t* const stats = &stats_copy;
+
   // wrap the output function to be line buffered
   char buf[256]; _mi_memzero_var(buf);
   buffered_t buffer = { out0, arg0, NULL, 0, 255 };
@@ -383,7 +397,7 @@ void _mi_stats_print(const char* name, size_t id, const mi_stats_t* stats, mi_ou
   if (stats->allocated.total != 0) {
     #if MI_STATS
     mi_print_header_bins("blocks", out, arg);
-    mi_stats_print_bins(stats->malloc_bins, &stats->malloc_huge, MI_BIN_HUGE, out, arg);
+    mi_stats_print_bins(stats->malloc_bins, &stats->malloc_huge, MI_BIN_SINGLETON, out, arg);
     #endif
     #if MI_STATS
     mi_print_stat_size(&stats->allocated, "allocated", out, arg);
@@ -415,6 +429,8 @@ void _mi_stats_print(const char* name, size_t id, const mi_stats_t* stats, mi_ou
     mi_print_stat_counter(&stats->pages_unown_cas_retry, "unown retry", out, arg);
     mi_print_stat_counter(&stats->pages_extended, "extended", out, arg);
     mi_print_stat_counter(&stats->pages_retire, "retire", out, arg);
+    mi_print_stat_counter(&stats->page_os_extended, "os extend", out, arg);
+    mi_print_stat_counter(&stats->page_os_remapped, "os remap", out, arg);
     mi_print_stat_counter(&stats->pages_stat_updates, "stat updates", out, arg);
     mi_print_average(stats->pages_stat_updates.total, stats->pages_stat_update_count.total, "stat avg", out, arg);
     mi_print_average(stats->page_searches_count.total, stats->page_searches.total, "searches", out, arg);
@@ -494,6 +510,11 @@ void mi_stats_reset(void) mi_attr_noexcept {
   mi_heap_t* heap_main = mi_heap_main();
   mi_heap_get_stats(heap_main);
   mi_heap_stats_merge_to_subproc(heap_main);
+}
+
+// deprecated: `mi_stats_reset` already merges the statistics of the current thread into the main ones
+void mi_stats_merge(void) mi_attr_noexcept {
+  mi_stats_reset();
 }
 
 
@@ -623,15 +644,8 @@ mi_decl_export void mi_process_info_print(void) mi_attr_noexcept {
 // --------------------------------------------------------
 
 size_t mi_stats_get_bin_size(size_t bin) mi_attr_noexcept {
-  if (bin > MI_BIN_HUGE) return 0;
+  if (bin > MI_BIN_SINGLETON) return 0;
   return _mi_bin_size(bin);
-}
-
-static bool mi_stats_copy(mi_stats_t* stats_to, const mi_stats_t* stats_from) mi_attr_noexcept {
-  if (stats_to == NULL || stats_to->size != sizeof(mi_stats_t) || stats_to->version != MI_STAT_VERSION) return false;
-  if (stats_from == NULL || stats_from->size != stats_to->size) return false;
-  mi_memcpy(stats_to, stats_from, stats_to->size);
-  return true;
 }
 
 bool mi_subproc_stats_get_exclusive(mi_subproc_id_t subproc_id, mi_stats_t* stats) mi_attr_noexcept {
@@ -823,13 +837,13 @@ static char* mi_stats_get_json_from(const mi_stats_t* stats, size_t output_size,
 
   // size bins
   mi_json_buf_print(&hbuf, "  \"malloc_bins\": [\n");
-  for (size_t i = 0; i <= MI_BIN_HUGE; i++) {
-    mi_json_buf_print_count_bin(&hbuf, "    ", &stats->malloc_bins[i], i, i!=MI_BIN_HUGE);
+  for (size_t i = 0; i <= MI_BIN_SINGLETON; i++) {
+    mi_json_buf_print_count_bin(&hbuf, "    ", &stats->malloc_bins[i], i, i!=MI_BIN_SINGLETON);
   }
   mi_json_buf_print(&hbuf, "  ],\n");
   mi_json_buf_print(&hbuf, "  \"page_bins\": [\n");
-  for (size_t i = 0; i <= MI_BIN_HUGE; i++) {
-    mi_json_buf_print_count_bin(&hbuf, "    ", &stats->page_bins[i], i, i!=MI_BIN_HUGE);
+  for (size_t i = 0; i <= MI_BIN_SINGLETON; i++) {
+    mi_json_buf_print_count_bin(&hbuf, "    ", &stats->page_bins[i], i, i!=MI_BIN_SINGLETON);
   }
   mi_json_buf_print(&hbuf, "  ],\n");
   mi_json_buf_print(&hbuf, "  \"chunk_bins\": [\n");
@@ -857,7 +871,9 @@ char* mi_subproc_stats_get_json(mi_subproc_id_t subproc_id, size_t buf_size, cha
 }
 
 char* mi_heap_stats_get_json(mi_heap_t* heap, size_t buf_size, char* buf) mi_attr_noexcept {
-  return mi_stats_get_json_from(mi_heap_get_stats(heap), buf_size, buf);
+  mi_stats_t_decl(stats);
+  if (!mi_heap_stats_get(heap, &stats)) return NULL;
+  return mi_stats_get_json_from(&stats, buf_size, buf);
 }
 
 char* mi_stats_get_json(size_t buf_size, char* buf) mi_attr_noexcept {

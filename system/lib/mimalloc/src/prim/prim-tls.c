@@ -36,7 +36,9 @@ mi_decl_hidden mi_decl_thread mi_ptr_signed(mi_theap_t) __mi_theap_default = MI_
 mi_decl_hidden mi_decl_thread mi_ptr_signed(mi_theap_t) __mi_theap_cached = MI_THEAP_LOCAL_INIT;
 #endif
 
+#if MI_NO_THREAD_POINTER
 mi_decl_hidden mi_decl_thread void* __mi_thread_id_helper = NULL;
+#endif
 
 mi_thread_id_t _mi_thread_id(void) mi_attr_noexcept {
   const mi_thread_id_t tid = _mi_prim_thread_id();
@@ -52,13 +54,6 @@ mi_thread_id_t _mi_thread_id(void) mi_attr_noexcept {
 
 // If we can, we use one of the 64 direct TLS slots (but fall back to expansion slots if needed)
 // See <https://en.wikipedia.org/wiki/Win32_Thread_Information_Block> for the offsets.
-#if MI_SIZE_SIZE==4
-#define MI_TLS_DIRECT_FIRST             (0x0E10 / MI_SIZE_SIZE)
-#else
-#define MI_TLS_DIRECT_FIRST             (0x1480 / MI_SIZE_SIZE)
-#endif
-#define MI_TLS_DIRECT_SLOTS             (64)
-#define MI_TLS_EXPANSION_SLOTS          (1024)
 
 #if !MI_WIN_DIRECT_TLS
 // We initially use the last of the expansion slots as the default NULL.
@@ -152,6 +147,27 @@ static void mi_win_tls_slot_set(size_t slot, size_t extended_slot, void* value) 
   else {
     mi_assert_internal(extended_slot < MI_TLS_EXPANSION_SLOTS);
     TlsSetValue((DWORD)(extended_slot + MI_TLS_DIRECT_SLOTS), value);  // use TlsSetValue to initialize the TlsExpansion array if needed
+  }
+}
+
+// keys are created lazily on first use so multiple threads can race to create the same key
+mi_decl_noinline bool _mi_win_tls_key_create(DWORD* pkey, void* init) {
+  static mi_lock_t key_lock = MI_LOCK_INITIALIZER;
+  mi_lock(&key_lock) {
+    if (*pkey == MI_WIN_TLS_KEY_INVALID) { *pkey = TlsAlloc(); }
+  }
+  if mi_unlikely(*pkey == MI_WIN_TLS_KEY_INVALID) {
+    _mi_error_message(ENOMEM, "unable to allocate a thread local variable (error %lu)\n", GetLastError());
+    return false;
+  }
+  return mi_win_tls_key_set(pkey, init);
+}
+
+void _mi_win_tls_key_delete(DWORD* pkey) {
+  const DWORD key = *pkey;
+  if (key!=MI_WIN_TLS_KEY_INVALID) {
+    *pkey = MI_WIN_TLS_KEY_INVALID;
+    TlsFree(key);  // also clears the slot in all threads
   }
 }
 
@@ -250,8 +266,7 @@ void _mi_theap_cached_set(mi_theap_t* theap, mi_tld_t* tld) {
 // if another thread deletes its heap (see `heap/process.c:_mi_thread_init_with_heap`)
 void _mi_theap_default_set(mi_theap_t* theap, mi_tld_t* tld)  {
   mi_assert_internal(theap != NULL);
-  mi_assert_internal(theap->tld != NULL);
-  mi_assert_internal(mi_theap_matches_thread(theap));
+  mi_assert_internal(mi_theap_matches_thread(theap));   // (`theap->tld` can be NULL if another thread deletes the heap concurrently)
   mi_assert_internal(tld!=NULL && tld->thread_id==_mi_prim_thread_id());  // only the owning thread accesses `tld->theap_default`
   _mi_tls_slots_init();
   const mi_ptr_signed(mi_theap_t) x = mi_tls_sign(theap, MI_TLS_TAG_THEAP_DEFAULT);
@@ -267,7 +282,9 @@ void _mi_theap_default_set(mi_theap_t* theap, mi_tld_t* tld)  {
   #endif
 
   // set theap main if needed
-  if (mi_theap_is_initialized(theap) && mi_is_heap_main(mi_theap_heap(theap))) {
+  // read `theap->heap` once and don't dereference it: another thread can delete a non-main heap concurrently
+  mi_heap_t* const heap = mi_theap_heap_peek(theap);
+  if (heap != NULL && heap == _mi_subproc_heap_main(mi_atomic_load_ptr_relaxed(mi_subproc_t,&theap->subproc))) {
     // ensure the main theap is passed to `_mi_thread_done` as on some platforms we cannot access TLS at thread termination (as it would allocate again)
     // (not the theap of another heap: another thread can delete that heap and free its theaps before this thread exits)
     _mi_prim_thread_associate_default_theap(mi_theap_thread_done_sign(theap));

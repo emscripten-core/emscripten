@@ -82,6 +82,12 @@ static inline void* mi_align_up_ptr(const void* p, size_t alignment) {
   return mi_ptr_with_addr(p, mi_addr_align_up(mi_addr(p), alignment));
 }
 
+// First pointer at or above p for which p + offset is aligned (power-of-two alignment).
+static inline void* mi_align_up_ptr_at(const void* p, size_t alignment, size_t offset) {
+  const size_t adjust = (0 - (mi_addr(p) + offset)) & (alignment - 1);
+  return mi_ptr_with_addr(p, mi_addr(p) + adjust);
+}
+
 // Align down
 static inline size_t mi_align_down(size_t sz, size_t alignment) {
   mi_assert_internal(alignment != 0);

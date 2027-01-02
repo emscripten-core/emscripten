@@ -16,6 +16,7 @@ void*         _mi_os_zalloc(mi_subproc_t* subproc, size_t size, mi_memid_t* memi
 void          _mi_os_free(mi_subproc_t* subproc, void* p, size_t size, mi_memid_t memid);
 void          _mi_os_free_ex(mi_subproc_t* subproc, void* p, size_t size, bool still_committed, mi_memid_t memid );
 
+bool          _mi_os_try_extend(mi_subproc_t* subproc, mi_memid_t* memid, size_t committed_end, size_t new_end, size_t reserve_end);
 size_t        _mi_os_page_size(void);
 size_t        _mi_os_alloc_granularity(void);
 size_t        _mi_os_guard_page_size(void);
@@ -32,10 +33,11 @@ bool          _mi_os_reset(mi_subproc_t* subproc, void* addr, size_t size, bool 
 bool          _mi_os_decommit(mi_subproc_t* subproc, void* addr, size_t size);
 mi_decl_nodiscard bool _mi_os_commit(mi_subproc_t* subproc, void* p, size_t size, bool* is_zero);
 mi_decl_nodiscard bool _mi_os_commit_ex(mi_subproc_t* subproc, void* addr, size_t size, bool* is_zero, size_t stat_already_committed);
-bool          _mi_os_guard(void* addr, size_t size, bool is_committed);
-bool          _mi_os_unguard(void* addr, size_t size, bool is_committed);
+bool          _mi_os_guard(void* addr, size_t size, bool is_committed, mi_guard_state_t* gstate);
+bool          _mi_os_unguard(void* addr, size_t size, bool is_committed, mi_guard_state_t* gstate);
 bool          _mi_os_purge(mi_subproc_t* subproc, void* p, size_t size);
-bool          _mi_os_purge_ex(mi_subproc_t* subproc, void* p, size_t size, bool allow_reset, size_t stats_size, mi_commit_fun_t* commit_fun, void* commit_fun_arg);
+bool          _mi_os_purge_ex(mi_subproc_t* subproc, void* p, size_t size, bool allow_reset, size_t stats_size, mi_commit_fun_t* commit_fun, void* commit_fun_arg, bool* is_zero);
+void          _mi_os_move(mi_subproc_t* subproc, void* dst, void* src, size_t size);  // remaps if possible (leaving `src` with unspecified contents)
 
 size_t        _mi_os_secure_guard_page_size(void);
 bool          _mi_os_secure_guard_page_set_at(mi_subproc_t* subproc, void* addr, mi_memid_t memid);

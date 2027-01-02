@@ -16,6 +16,7 @@ terms of the MIT license. A copy of the license can be found in the file
 
 bool          _mi_page_map_init(void);
 mi_decl_nodiscard bool _mi_page_map_register(mi_page_t* page);
+bool          _mi_page_map_resize(mi_page_t* page, size_t new_size);
 void          _mi_page_map_unregister(mi_page_t* page);
 void          _mi_page_map_unregister_range(void* start, size_t size);
 void          _mi_page_map_unsafe_destroy(void);
@@ -46,10 +47,10 @@ typedef struct mi_page_submap_s {
 } mi_page_submap_t;
 
 typedef struct mi_page_map_s {
-  size_t               reserved_size;    // full reserved size (mi_page_map_t + submaps)
+  size_t               reserved_size;    // full reserved size (header + submaps)
   mi_memid_t           memid;            // provenance
   mi_lock_t            lock;             // used when allocating new submaps
-  _Atomic(mi_ptr_signed(mi_page_submap_t)) submaps[1];
+  _Atomic(mi_ptr_signed(mi_page_submap_t)) submaps[MI_ZU(1) << MI_PAGE_MAP_SHIFT];  // maximal bound: only the reserved count is allocated (and `sizeof` is not used)
 } mi_page_map_t;
 
 // return submap index for looking up a (user) pointer
@@ -77,8 +78,10 @@ static inline mi_page_map_t* mi_page_map(void) {
   return (pmap==NULL ? NULL : (mi_page_map_t*)mi_meta_load(pmap));
 }
 
+// acquire: pairs with the release store in `page-map.c:mi_page_map_store_committed` so that a non-zero
+// count also makes the page map pointer visible (as used in `mi_checked_ptr_page`)
 static inline size_t mi_page_map_committed(void) {
-  return mi_atomic_load_relaxed(&mi_process_get_sealed()->page_map_committed);
+  return mi_atomic_load_acquire(&mi_process_get_sealed()->page_map_committed);
 }
 
 static inline mi_page_submap_t* mi_page_map_at(const mi_page_map_t* pmap, size_t idx) {

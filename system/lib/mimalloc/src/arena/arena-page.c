@@ -9,6 +9,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/prim/prim-tls.h"
 #include "mimalloc/util/stats.h"
 #include "mimalloc/util/memid.h"
+#include "mimalloc/alloc/free.h"          // _mi_free_subproc_safe
 #include "mimalloc/alloc/page.h"
 #include "mimalloc/arena/arena-alloc.h"
 #include "mimalloc/profile/sample-guarded.h"  // _mi_page_unguard_all
@@ -41,7 +42,7 @@ mi_page_t* mi_arena_page_at_slice(mi_arena_t* arena, size_t slice_index) {
     mi_page_t* const page = mi_page_meta_load(mi_arena_page_meta_at_slice(arena, slice_index));
     #if MI_PAGE_META_SMALL_IS_ALIGNED
     // pages with small blocks still have the page at the start of the slice (and set the `block_size` in pages_meta to 0)
-    if (page->block_size>0) return mi_page_meta_bounded(page);
+    if (mi_atomic_load_relaxed(&page->block_size) > 0) return mi_page_meta_bounded(page);
     #else
     return mi_page_meta_bounded(page);
     #endif
@@ -93,25 +94,21 @@ mi_arena_pages_t* _mi_heap_ensure_arena_pages(mi_heap_t* heap, mi_arena_t* arena
   mi_assert_internal(heap!=NULL);
   mi_assert(arena->arena_idx < MI_MAX_ARENAS);
   mi_arena_pages_t* arena_pages = mi_heap_arena_pages(heap, arena);
-  if (arena_pages==NULL) {
-    mi_lock(&heap->arena_pages_lock) {
-      arena_pages = mi_atomic_load_ptr_acquire(mi_arena_pages_t, &heap->arena_pages[arena->arena_idx]);
-      if (arena_pages == NULL) {  // still NULL?
-        if (mi_is_heap_main(heap)) {
-          // the page info for the main heap is always allocated as part of an arena
-          arena_pages = &arena->pages_main;
-        }
-        else {
-          // always allocate the arena pages info from the main heap
-          // todo: allocate into the current arena?
-          arena_pages = mi_arena_pages_alloc(arena);
-        }
-        mi_atomic_store_ptr_release(mi_arena_pages_t, &heap->arena_pages[arena->arena_idx], arena_pages);
-      }
-    }
+  if (arena_pages!=NULL) return arena_pages;
+  if (mi_is_heap_main(heap)) {
+    // the page info for the main heap is always allocated as part of an arena
+    arena_pages = &arena->pages_main;
+    mi_atomic_store_ptr_release(mi_arena_pages_t, &heap->arena_pages[arena->arena_idx], arena_pages);
+    return arena_pages;
   }
-  if (mi_is_heap_main(heap)) { mi_assert(arena_pages != NULL); }  // can never fail
-  return arena_pages;
+  // allocate without holding a lock as a profiler `on_alloc` for this allocation may re-enter here (issue #1545)
+  mi_arena_pages_t* const fresh = mi_arena_pages_alloc(arena);
+  if (fresh==NULL) return NULL;
+  if (!mi_atomic_cas_ptr_strong_acq_rel(mi_arena_pages_t, &heap->arena_pages[arena->arena_idx], &arena_pages, fresh)) {
+    _mi_free_subproc_safe(fresh);  // already installed concurrently (or by a re-entrant call)
+    return arena_pages;
+  }
+  return fresh;
 }
 
 
@@ -183,7 +180,7 @@ static bool mi_arena_try_find_abandoned_visit(mi_arena_t* arena, const void* arg
   mi_assert_internal(result != NULL);
   mi_theap_t* const theap = info->theap;
   mi_heap_t* const heap = mi_theap_heap(theap);
-  const size_t tseq = theap->tld->thread_seq;
+  const size_t tseq = mi_theap_tld(theap)->thread_seq;
   mi_arena_pages_t* const arena_pages = mi_heap_arena_pages(heap, arena);
   if (arena_pages != NULL) {
     size_t slice_index;
@@ -219,7 +216,7 @@ static bool mi_arena_try_find_abandoned_visit(mi_arena_t* arena, const void* arg
 mi_page_t* _mi_arenas_page_try_find_abandoned(mi_theap_t* theap, size_t slice_count, size_t block_size, mi_page_guards_t guards)
 {
   mi_heap_t* const heap = mi_theap_heap(theap);
-  const size_t tseq = theap->tld->thread_seq;
+  const size_t tseq = mi_theap_tld(theap)->thread_seq;
   mi_arena_t* const req_arena = heap->exclusive_arena;
 
   const size_t bin = _mi_bin(block_size);
@@ -302,7 +299,7 @@ void _mi_arenas_page_abandon(mi_page_t* page, mi_theap_t* current_theapx) {
   mi_heap_t* heap = mi_page_heap(page);
   if (page->memid.memkind==MI_MEM_ARENA && !mi_page_is_full(page)
       #if MI_QSBR
-      && !mi_page_is_singleton(page) // an arena singleton has size > MI_LARGE_MAX_OBJ_SIZE and bin==MI_BIN_HUGE
+      && !mi_page_is_singleton(page) // singleton pages are never reused for allocation
       #endif
      ) {
     // make available for allocations

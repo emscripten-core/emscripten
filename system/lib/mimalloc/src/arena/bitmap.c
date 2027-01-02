@@ -687,10 +687,25 @@ bool mi_bbitmap_try_clearNC(mi_bbitmap_t* bbitmap, size_t idx, size_t n) {
     // may have raced with a clearer (in on_find) so set the chunkmap bit conservatively
     mi_bbitmap_chunkmap_set(bbitmap, chunk_idx, false);
   }
-  // note: we don't set the size class for an explicit try_clearN (only used by purging)
+  // An explicit claim does not choose a size class.
   return cleared;
 }
 
+bool mi_bbitmap_try_clearN(mi_bbitmap_t* bbitmap, size_t idx, size_t n) {
+  const size_t maxbits = mi_bbitmap_max_bits(bbitmap);
+  if (n == 0 || idx >= maxbits || n > maxbits - idx) return false;
+  size_t claimed = 0;
+  while (claimed < n) {
+    const size_t pos = idx + claimed;
+    const size_t count = mi_min(n - claimed, MI_BCHUNK_BITS - pos % MI_BCHUNK_BITS);
+    if (!mi_bbitmap_try_clearNC(bbitmap, pos, count)) {
+      if (claimed > 0) { mi_bbitmap_setN(bbitmap, idx, claimed); }
+      return false;
+    }
+    claimed += count;
+  }
+  return true;
+}
 
 
 // ------- mi_bbitmap_is_xset ---------------------------------------
@@ -734,8 +749,9 @@ typedef bool (mi_bchunk_try_find_and_clear_fun_t)(mi_bchunk_t* chunk, size_t n, 
 // If it returns `true` stop the search.
 //
 // This is used for finding free blocks and it is important to be efficient (with 2-level bitscan)
-// but also reduce fragmentation (through size bins).
-static bool mi_bbitmap_try_find_and_clear_generic(mi_bbitmap_t* bbitmap, size_t tseq, size_t n, size_t* pidx, mi_bchunk_try_find_and_clear_fun_t* on_find)
+// but also reduce fragmentation (through size bins). If `any_bin` is set, we ignore the size bins
+// and consider all chunks (used as a last resort).
+static bool mi_bbitmap_try_find_and_clear_generic(mi_bbitmap_t* bbitmap, size_t tseq, size_t n, bool any_bin, size_t* pidx, mi_bchunk_try_find_and_clear_fun_t* on_find)
 {
   // we space out threads to reduce contention
   const size_t cmap_max_count  = mi_divide_up(mi_bbitmap_chunk_count(bbitmap),MI_BFIELD_BITS);
@@ -767,12 +783,15 @@ static bool mi_bbitmap_try_find_and_clear_generic(mi_bbitmap_t* bbitmap, size_t 
       cmap_bins[ibin] = cmap_bin & cmap_entry;
       cmap_bins[MI_CBIN_NONE] &= ~cmap_bin;      // clear bits that are in an assigned size bin
     }
+    if (any_bin) {
+      cmap_bins[MI_CBIN_NONE] = cmap_entry;      // consider all chunks at once
+    }
 
     // consider only chunks for a particular size bin at a time
     // this picks the best bin only within a cmap entry (~ 1GiB address space), but avoids multiple
     // iterations through all entries.
     mi_assert_internal(bbin < MI_CBIN_NONE);
-    for (mi_chunkbin_t ibin = MI_CBIN_SMALL; ibin <= MI_CBIN_NONE;
+    for (mi_chunkbin_t ibin = (any_bin ? MI_CBIN_NONE : MI_CBIN_SMALL); ibin <= MI_CBIN_NONE;
           // skip from bbin to NONE (so, say, a SMALL will never be placed in a OTHER, MEDIUM, or LARGE chunk to reduce fragmentation)
           ibin = (ibin == bbin ? MI_CBIN_NONE : mi_chunkbin_inc(ibin)))
     {
@@ -796,7 +815,7 @@ static bool mi_bbitmap_try_find_and_clear_generic(mi_bbitmap_t* bbitmap, size_t 
           mi_bbitmap_chunkmap_set(bbitmap, chunk_idx, false);
         }
         if (found) {
-          if (cidx==0 && ibin == MI_CBIN_NONE) { // only the first block determines the size bin
+          if (cidx==0 && ibin == MI_CBIN_NONE && !any_bin) { // only the first block determines the size bin
             // this chunk is now reserved for the `bbin` size class
             mi_bbitmap_set_chunk_bin(bbitmap, chunk_idx, bbin);
           }
@@ -826,64 +845,32 @@ static bool mi_bbitmap_try_find_and_clear_generic(mi_bbitmap_t* bbitmap, size_t 
   note: the compiler can inline the indirect function calls in combined-source builds
 -------------------------------------------------------------------------------- */
 
-bool mi_bbitmap_try_find_and_clear(mi_bbitmap_t* bbitmap, size_t tseq, size_t* pidx) {
-  return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, 1, pidx, &mi_bchunk_try_find_and_clear_1);
+bool mi_bbitmap_try_find_and_clear(mi_bbitmap_t* bbitmap, size_t tseq, bool any_bin, size_t* pidx) {
+  return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, 1, any_bin, pidx, &mi_bchunk_try_find_and_clear_1);
 }
 
-bool mi_bbitmap_try_find_and_clear8(mi_bbitmap_t* bbitmap, size_t tseq, size_t* pidx) {
-  return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, 8, pidx, &mi_bchunk_try_find_and_clear_8);
+bool mi_bbitmap_try_find_and_clear8(mi_bbitmap_t* bbitmap, size_t tseq, bool any_bin, size_t* pidx) {
+  return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, 8, any_bin, pidx, &mi_bchunk_try_find_and_clear_8);
 }
 
-// bool mi_bbitmap_try_find_and_clearX(mi_bbitmap_t* bbitmap, size_t tseq, size_t* pidx) {
-//   return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, MI_BFIELD_BITS, pidx, &mi_bchunk_try_find_and_clear_X);
+// bool mi_bbitmap_try_find_and_clearX(mi_bbitmap_t* bbitmap, size_t tseq, bool any_bin, size_t* pidx) {
+//   return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, MI_BFIELD_BITS, any_bin, pidx, &mi_bchunk_try_find_and_clear_X);
 // }
 
-bool mi_bbitmap_try_find_and_clearNX(mi_bbitmap_t* bbitmap, size_t tseq, size_t n, size_t* pidx) {
+bool mi_bbitmap_try_find_and_clearNX(mi_bbitmap_t* bbitmap, size_t tseq, size_t n, bool any_bin, size_t* pidx) {
   mi_assert_internal(n<=MI_BFIELD_BITS);
-  return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, n, pidx, &mi_bchunk_try_find_and_clearNX);
+  return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, n, any_bin, pidx, &mi_bchunk_try_find_and_clearNX);
 }
 
-bool mi_bbitmap_try_find_and_clearNC(mi_bbitmap_t* bbitmap, size_t tseq, size_t n, size_t* pidx) {
+bool mi_bbitmap_try_find_and_clearNC(mi_bbitmap_t* bbitmap, size_t tseq, size_t n, bool any_bin, size_t* pidx) {
   mi_assert_internal(n<=MI_BCHUNK_BITS);
-  return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, n, pidx, &mi_bchunk_try_find_and_clearNC);
+  return mi_bbitmap_try_find_and_clear_generic(bbitmap, tseq, n, any_bin, pidx, &mi_bchunk_try_find_and_clearNC);
 }
 
 
 /* --------------------------------------------------------------------------------
   mi_bbitmap_try_find_and_clear for huge objects spanning multiple chunks
 -------------------------------------------------------------------------------- */
-
-// Try to atomically clear `n` bits starting at `chunk_idx` where `n` can span over multiple chunks
-static bool mi_bbitmap_try_clearN_(mi_bbitmap_t* bbitmap, size_t chunk_idx, size_t n) {
-  mi_assert_internal((chunk_idx * MI_BCHUNK_BITS) + n <= mi_bbitmap_max_bits(bbitmap));
-  size_t m = n;      // bits to go
-  size_t count = 0;  // chunk count
-  while (m > 0) {
-    mi_bchunk_t* chunk = &bbitmap->chunks[chunk_idx + count];
-    bool did_temp_clear_bits = false;
-    if (!mi_bchunk_try_clearN(chunk, 0, (m > MI_BCHUNK_BITS ? MI_BCHUNK_BITS : m), NULL, &did_temp_clear_bits)) {
-      if (did_temp_clear_bits) {
-        // may have raced with a clearer (in on_find) so set the chunkmap bit conservatively
-        mi_bbitmap_chunkmap_set(bbitmap, chunk_idx + count, false);
-      }
-      goto rollback;
-    }
-    m = (m <= MI_BCHUNK_BITS ? 0 : m - MI_BCHUNK_BITS);
-    count++;
-  }
-  return true;
-
-rollback:
-  // we only need to reset chunks the we just fully cleared
-  while (count > 0) {
-    count--;
-    mi_bchunk_t* chunk = &bbitmap->chunks[chunk_idx + count];
-    mi_bchunk_setN(chunk, 0, MI_BCHUNK_BITS, NULL);
-    // since we may race with clearing, we need to set the chunkmap conservatively
-    mi_bbitmap_chunkmap_set(bbitmap, chunk_idx + count, false);
-  }
-  return false;
-}
 
 // Go through the bbitmap to find a sequence of `n` bits and clear them atomically where `n > MI_ARENA_MAX_CHUNK_OBJ_SIZE`
 // Since these are very large object allocations we always search from the start and only consider starting at the start
@@ -927,13 +914,13 @@ bool mi_bbitmap_try_find_and_clearN_(mi_bbitmap_t* bbitmap, size_t tseq, size_t 
     // did we find a suitable range?
     if (count == chunk_req) {
       // now try to claim it!
-      if (mi_bbitmap_try_clearN_(bbitmap, chunk_idx, n)) {
+      if (mi_bbitmap_try_clearN(bbitmap, chunk_idx * MI_BCHUNK_BITS, n)) {
         *pidx = (chunk_idx * MI_BCHUNK_BITS);
-        // fully used chunks are HUGE, but a partially used last chunk stays NONE so its tail can still be found
+        // fully used chunks are HUGE, but a partially used last chunk is OTHER so its tail can still be used (but not by small pages)
         const bool last_is_full = ((n % MI_BCHUNK_BITS) == 0);
         for (size_t i = 0; i < count; i++) {
           const bool is_full = (i + 1 < count || last_is_full);
-          mi_bbitmap_set_chunk_bin(bbitmap, chunk_idx + i, (is_full ? MI_CBIN_HUGE : MI_CBIN_NONE));
+          mi_bbitmap_set_chunk_bin(bbitmap, chunk_idx + i, (is_full ? MI_CBIN_HUGE : MI_CBIN_OTHER));
         }
         mi_assert_internal(*pidx + n <= mi_bbitmap_max_bits(bbitmap));
         return true;

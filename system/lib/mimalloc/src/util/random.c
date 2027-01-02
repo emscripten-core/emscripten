@@ -113,7 +113,7 @@ static void chacha_init(mi_random_ctx_t* ctx, const uint8_t key[32], uint64_t no
 
 static void chacha_split(mi_random_ctx_t* ctx, uint64_t nonce, mi_random_ctx_t* ctx_new) {
   mi_memzero(ctx_new, sizeof(*ctx_new));
-  ctx_new->weak = ctx->weak;
+  ctx_new->is_weak = ctx->is_weak;
   mi_memcpy(ctx_new->input, ctx->input, sizeof(ctx_new->input));
   ctx_new->input[12] = 0;
   ctx_new->input[13] = 0;
@@ -135,7 +135,7 @@ static bool mi_random_is_initialized(mi_random_ctx_t* ctx) {
 void _mi_random_split(mi_random_ctx_t* ctx, mi_random_ctx_t* ctx_new) {
   mi_assert_internal(ctx != ctx_new);
   if mi_unlikely(!mi_random_is_initialized(ctx)) { _mi_random_init(ctx); }
-  else if mi_unlikely(ctx->weak) { _mi_random_init(ctx); }  // try again to get strong randomness (as it may have been unavailable early on)
+  else if mi_unlikely(ctx->is_weak) { _mi_random_init(ctx); }  // try again to get strong randomness (as it may have been unavailable early on)
   const size_t nonce_rnd = _mi_random_next(ctx);
   chacha_split(ctx, mi_addr(ctx_new) ^ nonce_rnd /*nonce*/, ctx_new);
 }
@@ -190,17 +190,17 @@ void _mi_random_init(mi_random_ctx_t* ctx) {
       key[i+2] = (uint8_t)(x>>16);
       key[i+3] = (uint8_t)(x>>24);
     }
-    ctx->weak = true;
+    ctx->is_weak = true;
   }
   else {
-    ctx->weak = false;
+    ctx->is_weak = false;
   }
   chacha_init(ctx, key, mi_addr(ctx) /*nonce*/ );
   mi_memzero(key, sizeof(key));
 }
 
 void _mi_random_reinit_if_weak(mi_random_ctx_t * ctx) {
-  if (ctx->weak) {
+  if (ctx->is_weak) {
     _mi_random_init(ctx);
   }
 }

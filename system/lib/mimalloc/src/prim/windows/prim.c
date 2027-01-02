@@ -427,9 +427,10 @@ int _mi_prim_commit(void* addr, size_t size, bool* is_zero) {
   return 0;
 }
 
-int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit) {
+int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit, bool* is_zero) {
   BOOL ok = VirtualFree(addr, size, MEM_DECOMMIT);
   *needs_recommit = true;  // for safety, assume always decommitted even in the case of an error.
+  *is_zero = (ok != 0);    // decommitted pages are zero on recommit
   return (ok ? 0 : (int)GetLastError());
 }
 
@@ -454,6 +455,11 @@ int _mi_prim_protect(void* addr, size_t size, mi_protect_t protect) {
   return (ok ? 0 : (int)GetLastError());
 }
 
+int _mi_prim_remap_move(void* src, void* dst, size_t size) {
+  MI_UNUSED(src); MI_UNUSED(dst); MI_UNUSED(size);
+  return ENOTSUP;
+}
+
 int _mi_prim_guard(void* addr, size_t size, bool set_guard, bool is_committed) {
   if (is_committed) {
     // protecting requires committed memory; on a set we first release the physical memory
@@ -463,8 +469,8 @@ int _mi_prim_guard(void* addr, size_t size, bool set_guard, bool is_committed) {
   }
   else if (set_guard) {
     // decommitting also works for (partly) reserved memory
-    bool needs_recommit;
-    return _mi_prim_decommit(addr, size, &needs_recommit);
+    bool needs_recommit, is_zero;
+    return _mi_prim_decommit(addr, size, &needs_recommit, &is_zero);
   }
   else {
     return 0;  // stays inaccessible until committed

@@ -34,6 +34,7 @@ typedef struct mi_os_mem_config_s {
   bool    has_virtual_reserve;    // supports virtual address space reservation? (if true we can reserve virtual address space without using commit or physical memory)
   bool    has_reset;              // can memory be reset? (if false, `_mi_prim_reset` is a no-op, e.g. on WebAssembly)
   bool    has_aligned_alloc;      // can the OS directly allocate at a requested alignment? (e.g. `VirtualAlloc2`, or `mmap` with `MAP_ALIGNED`)
+  bool    has_remap;              // can memory be moved to another address without copying? (see `_mi_prim_remap_move`)
   bool    has_transparent_huge_pages;  // true if transparent huge pages are enabled (on Linux)
   bool    is_elevated;            // running with elevated privileges (e.g. setuid)? (set in `_mi_os_init`)
   bool    has_pac;                // true if generic pointer authentication (`pacga`) is supported (only detected with `MI_PAC=ON`)
@@ -51,7 +52,7 @@ int _mi_prim_free(void* addr, size_t size );
 // If `commit` is false, the virtual memory range only needs to be reserved (with no access)
 // which will later be committed explicitly using `_mi_prim_commit`.
 // `is_zero` is set to true if the memory was zero initialized (as on most OS's)
-// The `hint_addr` address is either `NULL` or a preferred allocation address but can be ignored.
+// The `hint_addr` address is either `NULL` or a preferred allocation address but can be ignored (or fail if it is in use).
 // pre: !commit => !allow_large
 //      try_alignment >= _mi_os_page_size() and a power of 2
 int _mi_prim_alloc(void* hint_addr, size_t size, size_t try_alignment, bool commit, bool allow_large, bool* is_large, bool* is_zero, void** addr);
@@ -65,8 +66,10 @@ int _mi_prim_commit(void* addr, size_t size, bool* is_zero);
 // if the memory would need to be re-committed. For example, on Windows this is always true,
 // but on Linux we could use MADV_DONTNEED to decommit which does not need a recommit
 // (while on macOS we use MADV_FREE_REUSABLE which needs MADV_FREE_REUSE on recommit).
-// pre: needs_recommit != NULL
-int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit);
+// The `is_zero` result is true if the memory is guaranteed to read as zero afterwards (after a recommit
+// if `needs_recommit`), for example on Windows, or with MADV_DONTNEED on Linux.
+// pre: needs_recommit != NULL && is_zero != NULL
+int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit, bool* is_zero);
 
 // Reset memory. The range keeps being accessible but the content might be reset to zero at any moment.
 // If `eager`, the memory should be released immediately (e.g. `MADV_DONTNEED` instead of `MADV_FREE`).
@@ -80,6 +83,13 @@ int _mi_prim_reset(void* addr, size_t size, bool eager);
 //   and a remove is a no-op (it stays inaccessible until `_mi_prim_commit`).
 int _mi_prim_guard(void* addr, size_t size, bool set_guard, bool is_committed);
 
+// Set a lightweight guard mark on a range (`set_mark`) making it inaccessible and discarding its contents, or remove it.
+// Removing does not restore memory protection. Only used if `MI_OS_HAS_GUARD_MARKS`. Returns error code or 0 on success.
+int _mi_prim_guard_mark(void* addr, size_t size, bool set_mark);
+
+// Verify that guard marks are effective (on the given range). Returns error code or 0 on success.
+int _mi_prim_guard_mark_verify(void* addr, size_t size);
+
 // Memory access protection
 typedef enum mi_protect_e {
   MI_PROTECT_NONE,       // inaccessible
@@ -92,6 +102,12 @@ typedef enum mi_protect_e {
 // (and on platforms that have no memory protection, return 0 as well).
 // With `MI_PROTECT_READ_SEALED`, sealing is best effort (and only failing to make the range read-only is an error).
 int _mi_prim_protect(void* addr, size_t size, mi_protect_t protect);
+
+// Move the OS pages of `[src,src+size)` to `dst` without copying (replacing the pages at `dst`). Afterwards `src` is
+// still accessible but has unspecified contents. Returns error code or 0 on success; on error (e.g. `ENOTSUP` if
+// remapping is not supported) nothing was moved (but `dst` may have unspecified contents).
+// pre: `src`, `dst`, and `size` are OS page aligned, and both ranges are committed and do not overlap.
+int _mi_prim_remap_move(void* src, void* dst, size_t size);
 
 // Allocate huge (1GiB) pages possibly associated with a NUMA node.
 // `is_zero` is set to true if the memory was zero initialized (as on most OS's)

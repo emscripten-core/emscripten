@@ -12,6 +12,7 @@ terms of the MIT license. A copy of the license can be found in the file
 
 size_t        _mi_theap_random_next(mi_theap_t* theap);
 bool          _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld);
+void          _mi_theap_set_in_threadpool(mi_theap_t* theap);
 void          _mi_theap_meta_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld);
 mi_theap_t*   _mi_theap_alloc(mi_heap_t* heap, mi_tld_t* tld);
 mi_theap_t*   _mi_theap_create(mi_heap_t* heap, mi_tld_t* tld);   // `tld==NULL` uses the current thread
@@ -37,6 +38,7 @@ static inline mi_heap_t* mi_theap_heap_peek(const mi_theap_t* theap) {
   return mi_atomic_load_ptr_relaxed(mi_heap_t,&theap->heap);
 }
 
+
 static inline mi_heap_t* mi_theap_heap(const mi_theap_t* theap) {
   mi_heap_t* const heap = mi_theap_heap_peek(theap);
   mi_assert_internal(heap!=NULL);
@@ -45,6 +47,16 @@ static inline mi_heap_t* mi_theap_heap(const mi_theap_t* theap) {
 
 static inline bool mi_theap_is_initialized(const mi_theap_t* theap) {
   return (theap != NULL && mi_theap_heap_peek(theap) != NULL);
+}
+
+// The owning thread reads `theap->tld` without a lock but another thread can clear it concurrently when it deletes the heap
+// (see `heap/theap.c:_mi_heap_detach_theaps`). Relaxed is enough as the `tld` itself belongs to the owning thread.
+static inline mi_tld_t* mi_theap_tld(const mi_theap_t* theap) {
+  return mi_atomic_load_ptr_relaxed(mi_tld_t,&theap->tld);
+}
+
+static inline void mi_theap_tld_set(mi_theap_t* theap, mi_tld_t* tld) {
+  mi_atomic_store_ptr_relaxed(mi_tld_t,&theap->tld,tld);
 }
 
 static inline mi_subproc_t* mi_theap_subproc(const mi_theap_t* theap) {
@@ -61,7 +73,7 @@ static inline mi_page_t* mi_theap_get_free_small_page(mi_theap_t* theap, size_t 
 }
 
 static inline bool mi_theap_is_detached(mi_theap_t* theap) {
-  return (theap!=NULL && theap->tld->thread_id == MI_THREAD_ID_DETACHED);
+  return (theap!=NULL && mi_theap_tld(theap)->thread_id == MI_THREAD_ID_DETACHED);
 }
 
 #endif

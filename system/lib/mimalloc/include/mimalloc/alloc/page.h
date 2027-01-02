@@ -12,13 +12,14 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "../prim/prim-mte.h"  // mi_ptr_memtag_meta, mi_memtag_exclude_base, MI_ZERO_ON_FREE_MAX
 #include "../prim/os.h"
 #include "../heap/heap.h"
+#include "../heap/theap.h"
 #include "../heap/page-map.h"
 #include "../prim/prim-pac.h"
 #include "../arena/arena.h"
 #include "../track.h"
 
-mi_decl_restrict void* _mi_malloc_generic(mi_theap_t* theap, size_t size, size_t zero_huge_alignment, mi_page_t** ppage) mi_attr_noexcept mi_attr_malloc;
-mi_decl_restrict void* _mi_malloc_generic_no_sample(mi_theap_t* theap, size_t size, bool zero, mi_page_t** ppage) mi_attr_noexcept mi_attr_malloc;
+mi_decl_restrict void* _mi_malloc_generic(mi_theap_t* theap, size_t size, mi_singleton_align_t singleton_align, mi_page_t** ppage) mi_attr_noexcept mi_attr_malloc;
+mi_decl_restrict void* _mi_malloc_generic_no_sample(mi_theap_t* theap, size_t size, mi_singleton_align_t singleton_align, mi_page_t** ppage) mi_attr_noexcept mi_attr_malloc;
 
 void          _mi_page_retire(mi_page_t* page) mi_attr_noexcept;       // free the page if there are no other pages with many free blocks
 void          _mi_page_unfull(mi_page_t* page);
@@ -32,7 +33,7 @@ mi_decl_nodiscard bool _mi_page_init(mi_theap_t* theap, mi_page_t* page);
 void          _mi_page_update_stats(mi_page_t* page);
 
 void          _mi_theap_collect_retired(mi_theap_t* theap, bool force);
-void          _mi_theap_collect_huge_pages(mi_theap_t* theap);
+void          _mi_theap_collect_singleton_pages(mi_theap_t* theap);
 bool          _mi_theap_page_reclaim(mi_theap_t* theap, mi_page_t* page);  // true if an empty page was freed
 #if MI_DEBUG>1
 bool          _mi_page_is_valid(mi_page_t* page);
@@ -54,8 +55,9 @@ static inline mi_page_queue_t* mi_page_queue(const mi_theap_t* theap, size_t siz
 
 // Get the block size of a page
 static inline size_t mi_page_block_size(const mi_page_t* page) {
-  mi_assert_internal(page->block_size > 0);
-  return page->block_size;
+  const size_t block_size = mi_atomic_load_relaxed(&page->block_size);
+  mi_assert_internal(block_size > 0);
+  return block_size;
 }
 
 // Page start
@@ -95,9 +97,10 @@ static inline size_t mi_page_info_size(void) {
 }
 
 // Can the first block in a page with blocks of size `bsize` have a large cache offset? (see `MI_PAGE_LARGE_CACHE_OFFSET`; smaller blocks use a small cache offset)
+// This includes small blocks that are a multiple of 4 KiB as otherwise all their blocks map to the same cache set (issue #1543).
 static inline bool mi_block_size_has_large_cache_offset(size_t bsize) {
   #if MI_PAGE_LARGE_CACHE_OFFSET
-  return (bsize > MI_SMALL_MAX_OBJ_SIZE);
+  return (bsize > MI_SMALL_MAX_OBJ_SIZE || (bsize != 0 && (bsize % MI_PAGE_OSPAGE_BLOCK_ALIGN2) == 0));
   #else
   return false;
   #endif
@@ -118,10 +121,10 @@ static inline bool mi_block_size_is_medium(size_t bsize) {
 static inline size_t mi_natural_alignment_of_size(size_t bsize) {
   const size_t lowbit = bsize & (~bsize + 1);  // largest power of 2 that divides `bsize`
   if (bsize <= MI_SMALL_SIZE_MAX) return lowbit;                                            // small blocks start at a multiple of their size
-  if (mi_is_power_of_two(bsize) && bsize <= MI_PAGE_MAX_START_BLOCK_ALIGN2) return bsize;   // power-of-two blocks up to 4KiB
   if ((bsize % MI_PAGE_OSPAGE_BLOCK_ALIGN2) == 0) {                                         // multiples of 4KiB are 4KiB aligned (or cache offset unit aligned)
     return (mi_block_size_has_large_cache_offset(bsize) ? MI_PAGE_LARGE_CACHE_OFFSET_UNIT : MI_PAGE_OSPAGE_BLOCK_ALIGN2);
   }
+  if (mi_is_power_of_two(bsize) && bsize <= MI_PAGE_MAX_START_BLOCK_ALIGN2) return bsize;   // power-of-two blocks below 4KiB
   return (lowbit < MI_MAX_ALIGN_SIZE ? lowbit : MI_MAX_ALIGN_SIZE);                         // otherwise blocks start at least `MI_MAX_ALIGN_SIZE` aligned
 }
 
@@ -137,6 +140,10 @@ static inline bool mi_page_is_in_arena(const mi_page_t* page) {
 
 static inline bool mi_page_is_singleton(const mi_page_t* page) {
   return (page->reserved == 1);
+}
+
+static inline bool mi_page_is_os_singleton(const mi_page_t* page) {
+  return (mi_page_is_singleton(page) && page->memid.memkind == MI_MEM_OS);
 }
 
 // Get the usable block size of a page without fixed padding.
@@ -238,7 +245,7 @@ static inline size_t mi_page_last_used(const mi_page_t* page) {
   #if MI_SIZE_SIZE >= 8
   return (page->xused.used_alloc >> 32) & 0xFFFF;
   #else
-  return page->xlast_used;
+  return page->xused.last_used;
   #endif
 }
 
@@ -246,7 +253,7 @@ static inline size_t mi_page_last_alloc(const mi_page_t* page) {
   #if MI_SIZE_SIZE >= 8
   return (page->xused.used_alloc >> 48) & 0xFFFF;
   #else
-  return page->xlast_alloc;
+  return page->xused.last_alloc;
   #endif
 }
 
@@ -307,11 +314,24 @@ static inline bool mi_page_reuse_is_delayed(const mi_page_t* page) {
 }
 
 static inline bool mi_page_is_small(const mi_page_t* page) {
-  return (page->block_size <= MI_SMALL_MAX_OBJ_SIZE && !mi_page_is_singleton(page));
+  return (mi_page_block_size(page) <= MI_SMALL_MAX_OBJ_SIZE && !mi_page_is_singleton(page));
 }
 
-static inline bool mi_page_is_huge(const mi_page_t* page) {
-  return page->memid.is_huge;
+// Can `p` in `page` be freed by `mi_free_small` (and thus by `mi_free_sized` with a small size)? Either in a small page,
+// or in a singleton with `p` in its first small page (with the page meta data in front if `mi_free_small` relies on it).
+static inline bool mi_page_can_free_small(const mi_page_t* page, const void* p) {
+  if mi_likely(mi_page_is_small(page)) return true;
+  #if MI_PAGE_META_SMALL_IS_ALIGNED
+  const mi_addr_t start = mi_addr(page);
+  #else
+  const mi_addr_t start = mi_addr(mi_page_slice_start(page));
+  #endif
+  return (mi_page_is_singleton(page) && mi_align_down(mi_addr(p), MI_SMALL_PAGE_SIZE) == start);
+}
+
+// Can `p` in `page` be freed by `mi_free_sized(p,size)`? (as small sizes use `mi_free_small`)
+static inline bool mi_page_can_free_sized(const mi_page_t* page, const void* p, size_t size) {
+  return (size > MI_SMALL_SIZE_MAX || mi_page_can_free_small(page,p));
 }
 
 static inline size_t mi_page_min_commit_size(void) {
@@ -448,10 +468,20 @@ static inline void mi_page_qsbr_set_in_queue(mi_page_t* page, bool in_queue) {
 }
 #endif
 
+// `page->theap` is only written by the owner but non-owners may peek at it (in `mi_free_block_mt_batch_in`),
+// so writes and peeks are relaxed atomic (while owner reads can stay plain).
+static inline void mi_page_theap_store(mi_page_t* page, mi_theap_t* theap) {
+  mi_atomic_store_ptr_relaxed(mi_theap_t, (_Atomic(mi_theap_t*)*)&page->theap, theap);
+}
+
+static inline mi_theap_t* mi_page_theap_peek(mi_page_t* page) {
+  return mi_atomic_load_ptr_relaxed(mi_theap_t, (_Atomic(mi_theap_t*)*)&page->theap);
+}
+
 static inline void mi_page_set_theap(mi_page_t* page, mi_theap_t* theap) {
   // mi_assert_internal(!mi_page_is_in_full(page));  // can happen when destroying pages on theap_destroy
-  page->theap = theap;
-  const mi_thread_id_t tid = (theap == NULL ? MI_THREAD_ID_ABANDONED : theap->tld->thread_id);
+  mi_page_theap_store(page, theap);
+  const mi_thread_id_t tid = (theap == NULL ? MI_THREAD_ID_ABANDONED : mi_theap_tld(theap)->thread_id);
   mi_assert_internal((tid & MI_PAGE_FLAG_MASK) == 0);
 
   // Preserve flags set by concurrent aligned allocations.
@@ -500,46 +530,42 @@ static inline mi_theap_t* mi_page_theap(const mi_page_t* page) {
 static inline mi_tld_t* mi_page_tld(const mi_page_t* page) {
   mi_assert_internal(!mi_page_is_abandoned(page));
   mi_assert_internal(page->theap != NULL);
-  return page->theap->tld;
+  return mi_theap_tld(page->theap);
 }
 
 
 static inline mi_heap_t* mi_page_heap(const mi_page_t* page) {
-  mi_heap_t* heap = page->heap;
+  // atomic as a cross-thread free may read it while `mi_heap_delete` moves the page (see `mi_heap_move_page`)
+  mi_heap_t* heap = mi_atomic_load_ptr_relaxed(mi_heap_t, (_Atomic(mi_heap_t*)*)&page->heap);
   mi_assert_internal(heap != NULL);
   return heap;
 }
 
-// A page visitor may free or move pages, so we remember the page map entry of a live page
-// to check later if it is still live (without accessing the page itself).
+// A page visitor may free or move pages, so we remember the theap of a live page and its page remove count
+// to check later if the page is still in the theap (without accessing the page itself). We cannot use the page map
+// as a freed page can be reused at the same address by another thread (ABA).
 typedef struct mi_page_ref_s {
-  const void* start;
-  mi_page_t*  entry;
+  mi_page_t*  page;
+  mi_theap_t* theap;          // NULL for an abandoned page (which must be claimed by the visitor so it stays live)
+  size_t      remove_count;   // `theap->page_remove_count` when the page was last known to be in the theap
+  size_t      bin;            // the queue of the page
+  size_t      bin_alt;        // and the other queue it can move to (its size class or full queue)
 } mi_page_ref_t;
 
-static inline mi_page_ref_t mi_page_ref(const mi_page_t* page) {
-  mi_page_ref_t ref = { NULL, NULL };
-  if (page != NULL) {
-    ref.start = mi_page_start(page);
-    ref.entry = _mi_safe_ptr_page(ref.start);
-  }
-  return ref;
-}
+// in page-queue.c (the theap of the page must stay alive while the reference is used)
+mi_page_ref_t _mi_page_ref(mi_page_t* page);
+bool          _mi_page_ref_is_live(mi_page_ref_t* ref);
 
-static inline bool mi_page_ref_is_live(mi_page_ref_t ref) {
-  return (ref.start == NULL || _mi_safe_ptr_page(ref.start) == ref.entry);
-}
-
-// Visit a page list where `fun` may free or move pages: we only continue at the next page if it
-// is still live (and may miss pages that are freed or moved). Returns `false` if `fun` did.
+// Visit a theap page list where `fun` may free or move pages: we only continue at the next page if it
+// is still in the theap (and may miss pages that are freed or moved). Returns `false` if `fun` did.
 typedef bool (mi_page_list_visit_fun)(mi_page_t* page, void* arg);
 
 static inline bool mi_page_list_visit(mi_page_t* page, mi_page_list_visit_fun* fun, void* arg) {
   while (page != NULL) {
     mi_page_t* const next = page->next;
-    const mi_page_ref_t next_ref = mi_page_ref(next);
+    mi_page_ref_t next_ref = _mi_page_ref(next);
     if (!fun(page, arg)) return false;
-    if (!mi_page_ref_is_live(next_ref)) break;
+    if (!_mi_page_ref_is_live(&next_ref)) break;
     page = next;
   }
   return true;
@@ -575,6 +601,11 @@ static inline mi_thread_free_t mi_tf_set_owned(mi_thread_free_t tf, bool owned) 
 // Thread free access
 static inline mi_block_t* mi_page_thread_free(const mi_page_t* page) {
   return mi_tf_block(mi_atomic_load_relaxed(&((mi_page_t*)page)->xthread_free));
+}
+
+// Use acquire to walk the thread free list (to synchronize with the release CAS of the pushing threads)
+static inline mi_block_t* mi_page_thread_free_acquire(const mi_page_t* page) {
+  return mi_tf_block(mi_atomic_load_acquire(&((mi_page_t*)page)->xthread_free));
 }
 
 // are there any available blocks?

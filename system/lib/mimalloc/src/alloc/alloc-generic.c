@@ -15,6 +15,7 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/prim/prim-tls.h"
 #include "mimalloc/util/stats.h"
 #include "mimalloc/alloc/alloc.h"
+#include "mimalloc/alloc/free.h"
 #include "mimalloc/alloc/page.h"
 #include "mimalloc/profile/sample-profile.h"
 #include "mimalloc/heap/subproc.h"
@@ -55,9 +56,11 @@ static mi_decl_noinline mi_page_t* mi_page_queue_find_free_ex(mi_theap_t* theap,
   size_t count = 0;
   long candidate_limit = 0;          // we reset this on the first candidate to limit the search
   long page_full_retain = (pq->block_size > MI_SMALL_MAX_OBJ_SIZE ? 0 : theap->page_full_retain); // only retain small pages
+  mi_assert_internal(mi_theap_contains_queue(theap, pq));
+  uint16_t* const xcollect_score = &theap->xcollect_score[pq - theap->pages];
   if (page_full_retain >= 0) {
     // adaptively retain more full pages when cross-thread frees keep reviving them (producer/consumer patterns)
-    page_full_retain += (long)(pq->xcollect_score >> MI_XCOLLECT_SCORE_SHIFT);
+    page_full_retain += (long)(*xcollect_score >> MI_XCOLLECT_SCORE_SHIFT);
   }
   mi_page_t* page_candidate = NULL;  // a page with free space
   #if (MI_SECURE_REUSE_DELAY > 0)
@@ -83,10 +86,10 @@ static mi_decl_noinline mi_page_t* mi_page_queue_find_free_ex(mi_theap_t* theap,
       immediate_available = mi_page_immediate_available(page);
       if (collected_xfree && immediate_available) {
         // a cross-thread free revived this page: retaining such pages avoids an abandon/reclaim round-trip
-        pq->xcollect_score = mi_min(pq->xcollect_score + MI_XCOLLECT_SCORE_INC, MI_XCOLLECT_SCORE_MAX);
+        *xcollect_score = (uint16_t)mi_min(*xcollect_score + MI_XCOLLECT_SCORE_INC, MI_XCOLLECT_SCORE_MAX);
       }
-      else if (pq->xcollect_score > 0) {
-        pq->xcollect_score--;
+      else if (*xcollect_score > 0) {
+        (*xcollect_score)--;
       }
     }
 
@@ -206,7 +209,7 @@ static mi_decl_noinline mi_page_t* mi_page_queue_find_free_ex(mi_theap_t* theap,
 
 // Look for a page with free blocks of `size` but don't try to search or allocate
 static inline mi_page_t* mi_page_queue_lookup_free_first(mi_theap_t* theap, mi_page_queue_t* pq) {
-  mi_assert_internal(!mi_page_queue_is_huge(pq));
+  mi_assert_internal(!mi_page_queue_is_singleton(pq));
   mi_page_t* page = pq->first;
   if mi_likely(page!=NULL && mi_page_free_quick_collect(page)) {
     // fast path
@@ -233,7 +236,7 @@ static inline mi_page_t* mi_page_queue_lookup_free_first(mi_theap_t* theap, mi_p
 // Find a page with free blocks of `size`.
 static inline mi_page_t* mi_page_queue_find_free(mi_theap_t* theap, mi_page_queue_t* pq) {
   // mi_page_queue_t* pq = mi_page_queue(theap, size);
-  mi_assert_internal(!mi_page_queue_is_huge(pq));
+  mi_assert_internal(!mi_page_queue_is_singleton(pq));
 
   // check the first page: we even do this with candidate search or otherwise we re-search every time
   mi_page_t* page = mi_page_queue_lookup_free_first(theap,pq);
@@ -247,54 +250,40 @@ static inline mi_page_t* mi_page_queue_find_free(mi_theap_t* theap, mi_page_queu
   return page;
 }
 
-// Huge pages contain just one block, and the segment contains just that page.
-// Huge pages are also use if the requested alignment is very large (> MI_BLOCK_ALIGNMENT_MAX)
-// so their size is not always `> MI_LARGE_OBJ_SIZE_MAX`.
-static mi_page_t* mi_huge_page_alloc(mi_theap_t* theap, size_t size, size_t page_alignment, mi_page_queue_t* pq) {
+// Allocate a singleton for a large block, a large alignment, or a reserve, from an arena or the OS.
+static mi_page_t* mi_singleton_page_alloc(mi_theap_t* theap, size_t size, mi_singleton_align_t singleton_align, mi_page_queue_t* pq) {
   _mi_theap_qsbr_collect_delayed(theap);
-  _mi_theap_collect_huge_pages(theap);
-  const size_t block_size = mi_bounds_size(_mi_os_good_alloc_size(size));
+  _mi_theap_collect_singleton_pages(theap);
+  const size_t block_size = mi_bounds_size(_mi_os_good_alloc_size(size == 0 ? 1 : size));  // (a reserve can have size 0)
   // on CHERI, very large blocks need a large alignment for exact bounds: use an OS aligned page then (see `mi_page_meta_in_front_block_start`)
   const size_t bounds_align = mi_bounds_align(block_size);
+  size_t page_alignment = mi_singleton_alignment(singleton_align);
   if mi_unlikely(bounds_align >= MI_PAGE_MAX_OVERALLOC_ALIGN) {
     page_alignment = mi_max(page_alignment, mi_max(bounds_align, 2*MI_PAGE_MAX_OVERALLOC_ALIGN));
   }
-  // mi_assert_internal(mi_bin(block_size) == MI_BIN_HUGE || page_alignment > 0);
-  #if MI_HUGE_PAGE_ABANDON
-  #error todo.
-  #else
-  // mi_page_queue_t* pq = mi_page_queue(theap, MI_LARGE_MAX_OBJ_SIZE+1);  // always in the huge queue regardless of the block size
-  mi_assert_internal(mi_page_queue_is_huge(pq));
-  #endif
-  mi_page_t* page = _mi_page_fresh_alloc(theap, pq, block_size, page_alignment);
+  mi_assert_internal(mi_page_queue_is_singleton(pq));
+  mi_page_t* page = _mi_page_fresh_alloc(theap, pq, block_size, page_alignment, singleton_align);
   if (page != NULL) {
     mi_assert_internal(mi_page_block_size(page) >= size);
     mi_assert_internal(mi_page_immediate_available(page));
-    mi_assert_internal(mi_page_is_huge(page));
     mi_assert_internal(mi_page_is_singleton(page));
-    #if MI_HUGE_PAGE_ABANDON
-    mi_assert_internal(mi_page_is_abandoned(page));
-    mi_page_set_theap(page, NULL);
-    #endif
-    // mi_theap_stat_increase(theap, malloc_huge, mi_page_block_size(page));
-    // mi_theap_stat_counter_increase(theap, malloc_huge_count, 1);
   }
   return page;
 }
 
 // Allocate a page
 // Note: in debug mode the size includes MI_PADDING_SIZE and might have overflowed.
-static mi_page_t* mi_find_page(mi_theap_t* theap, size_t size, size_t huge_alignment) mi_attr_noexcept {
+static mi_page_t* mi_find_page(mi_theap_t* theap, size_t size, mi_singleton_align_t singleton_align) mi_attr_noexcept {
   const size_t req_size = size - MI_PADDING_SIZE;  // correct for padding_size in case of an overflow on `size`
   if mi_unlikely(req_size > MI_MAX_ALLOC_SIZE) {   // todo: remove as we check in generic_fallback ?
     _mi_error_message(EOVERFLOW, "allocation request is too large (%zu bytes)\n", req_size);
     return NULL;
   }
-  mi_page_queue_t* pq = mi_page_queue(theap, (huge_alignment > 0 ? MI_LARGE_MAX_OBJ_SIZE+1 : size));
+  mi_page_queue_t* pq = mi_page_queue(theap, (mi_singleton_is_none(singleton_align) ? size : MI_LARGE_MAX_OBJ_SIZE+1));
   mi_page_t* page;
-  // huge allocation?
-  if mi_unlikely(mi_page_queue_is_huge(pq)) {   // || req_size > MI_MAX_ALLOC_SIZE  (checked above)
-    page = mi_huge_page_alloc(theap,size,huge_alignment,pq);
+  // singleton allocation?
+  if mi_unlikely(mi_page_queue_is_singleton(pq)) {   // || req_size > MI_MAX_ALLOC_SIZE  (checked above)
+    page = mi_singleton_page_alloc(theap,size,singleton_align,pq);
   }
   else {
     // otherwise find a page with free blocks in our size segregated queues
@@ -325,12 +314,14 @@ static mi_page_t* mi_find_page(mi_theap_t* theap, size_t size, size_t huge_align
 void _mi_deferred_free(mi_theap_t* theap, bool force) {
   theap->heartbeat++;
   const mi_process_sealed_t* const sealed = mi_process_get_sealed();
-  if (mi_atomic_load_ptr_relaxed(void,&sealed->deferred_free) != NULL && theap->tld->recurse==0 && !theap->is_detached) {
-    theap->tld->recurse++;
+  if (mi_atomic_load_ptr_relaxed(void,&sealed->deferred_free) == NULL || theap->is_detached) return;
+  mi_tld_t* const tld = mi_theap_tld(theap);
+  if (tld->recurse==0) {
+    tld->recurse++;
     void* arg;
     mi_deferred_free_fun* const fun = (mi_deferred_free_fun*)_mi_process_get_callback(&sealed->deferred_free, &sealed->deferred_arg, &arg);
     if (fun != NULL) { fun(force, theap->heartbeat, arg); }
-    theap->tld->recurse--;
+    tld->recurse--;
   }
 }
 
@@ -343,20 +334,6 @@ void mi_register_deferred_free(mi_deferred_free_fun* fn, void* arg) mi_attr_noex
 /* -----------------------------------------------------------
   Admin
 ----------------------------------------------------------- */
-// Return an initialized and valid theap, or NULL if the allocation should fail.
-// Only the uninitialized default theap of the thread initializes the thread implicitly. Any other
-// uninitialized theap could not be created, was released, or its heap was deleted.
-// (the unavailable default theap of a done thread is handled before, see `mi_theap_is_thread_done`)
-static mi_theap_t* mi_theap_init(mi_theap_t* theap) {
-  if mi_likely(mi_theap_is_initialized(theap)) {
-    return (mi_theap_handle_is_valid(theap) ? theap : NULL);  // validate the theap handle (see `heap/heap.h:mi_theap_handle_is_valid`)
-  }
-  if (theap != _mi_theap_default()) return NULL;
-  mi_assert_internal(!_mi_thread_is_done());
-  theap = _mi_thread_init();
-  return (mi_theap_is_initialized(theap) ? theap : NULL);
-}
-
 static mi_theap_t* mi_malloc_generic_admin(mi_theap_t* theap)
 {
   theap = mi_theap_init(theap);
@@ -371,17 +348,9 @@ static mi_theap_t* mi_malloc_generic_admin(mi_theap_t* theap)
     // after a fork, abandon the pages of threads that do not exist in the child (see `heap/subproc.c`)
     _mi_fork_child_try_collect();
 
-    // check if the profiler is enabled (unless this theap is permanently excluded, see `mi_theap_profile_never`)
+    // check if profilers are enabled (unless this theap is permanently excluded, see `mi_theap_profile_never`)
     if (!theap->profile_never) {
-      mi_heap_t* const heap = mi_theap_heap(theap);
-      mi_profiler_t* prof = mi_atomic_load_ptr_acquire(mi_profiler_t, &heap->profiler);
-      const bool prof_enabled = (prof!=NULL && mi_profiler_is_enabled(prof));
-      if (prof_enabled && theap->profile_sample_rate==0) {
-        _mi_theap_set_profile_sample_rate(theap,mi_max(1,prof->initial_sample_rate)); // start profiling
-      }
-      else if (!prof_enabled && theap->profile_sample_rate!=0) {
-        _mi_theap_set_profile_sample_rate(theap,0); // stop profiling
-      }
+      _mi_theap_profilers_check(theap);
     }
 
     // do a full theap collect every once in a while (10000 by default)
@@ -396,6 +365,7 @@ static mi_theap_t* mi_malloc_generic_admin(mi_theap_t* theap)
     else {
       // otherwise we do a mini-collect
       _mi_deferred_free(theap, false);         // call potential deferred free routines
+      _mi_theap_free_batch_collect(theap);
       _mi_theap_collect_retired(theap, false); // free retired pages
     }
   }
@@ -416,17 +386,16 @@ static bool mi_malloc_generic_check_size(size_t size) {
 }
 
 // Allocate from a page of the right size (without sampling)
-static mi_decl_func_align void* mi_malloc_generic_from_page(mi_theap_t* theap, size_t size, bool zero, size_t huge_alignment, mi_page_t** ppage, size_t sample_countdown_adjust)
+static mi_decl_func_align void* mi_malloc_generic_from_page(mi_theap_t* theap, size_t size, mi_singleton_align_t singleton_align, mi_page_t** ppage)
 {
   // find (or allocate) a page of the right size
-  mi_page_t* page = mi_find_page(theap, size, huge_alignment);
+  mi_page_t* page = mi_find_page(theap, size, singleton_align);
   if mi_unlikely(page == NULL) { // first time out of memory, try to collect and retry the allocation once more
     mi_theap_collect(theap, true /* force? */);
-    page = mi_find_page(theap, size, huge_alignment);
+    page = mi_find_page(theap, size, singleton_align);
   }
 
   if mi_unlikely(page == NULL) { // out of memory
-    theap->sample_countdown -= sample_countdown_adjust;  // unadjust again if we failed to find a page
     _mi_error_message(ENOMEM, "unable to allocate memory (%zu bytes)\n", size - MI_PADDING_SIZE);
     return NULL;
   }
@@ -438,88 +407,48 @@ static mi_decl_func_align void* mi_malloc_generic_from_page(mi_theap_t* theap, s
 
   // and try again, this time succeeding! (i.e. this should never recurse through _mi_page_malloc_zero)
   if (ppage!=NULL) { *ppage = page; }
-  void* const p = _mi_page_malloc_zero(theap,page,size,zero);
+  void* const p = _mi_page_malloc_zero(theap,page,size,mi_singleton_align_zero(singleton_align));
   mi_assert_internal(p != NULL);
   _mi_page_update_sample_countdown(page);
 
-  // move full pages to the full queue
-  // this will also call _mi_page_update_stats for huge pages
-  if (mi_page_block_size(page) > MI_SMALL_MAX_OBJ_SIZE) {
-    if (mi_page_is_full(page)) {
-      _mi_page_to_full(page, mi_page_queue_of(page));
-    }
+  // Leave ordinary small pages in their size queue for the next search.
+  if (mi_page_is_full(page) && !mi_page_is_small(page)) {
+    _mi_page_to_full(page, mi_page_queue_of(page));
   }
   return p;
-}
-
-// Called when the sample countdown is reached: take a sample if possible, or otherwise allocate from a page
-static mi_decl_noinline void* mi_malloc_generic_sample(mi_theap_t* theap, size_t size, bool zero, size_t huge_alignment, mi_page_t** ppage)
-{
-  const size_t req_size = size - MI_PADDING_SIZE;
-  if (huge_alignment==0 && theap->sample_rate!=0) {
-    return _mi_theap_malloc_sampled(theap,req_size,zero,ppage);
-  }
-  mi_assert_internal(!_mi_is_empty_theap(theap));       // cannot write to the empty theap
-  mi_assert_internal(req_size <= MI_SAMPLE_COUNTDOWN_MAX);
-  size_t sample_countdown_adjust = 0;
-  if (theap->sample_rate==0) {
-    theap->sample_countdown = MI_SAMPLE_COUNTDOWN_MAX;  // reset the countdown counter
-  }
-  #if MI_SAMPLE==2
-  else {
-    // huge_alignment!=0 so we need to adjust the countdown
-    mi_assert_internal(huge_alignment!=0);
-    mi_assert_internal(theap->sample_countdown <= SIZE_MAX - req_size);
-    sample_countdown_adjust = req_size;
-    theap->sample_countdown += req_size;                // adjust such that after `_mi_page_malloc_zero` the countdown is correct again
-  }
-  #endif
-  return mi_malloc_generic_from_page(theap, size, zero, huge_alignment, ppage, sample_countdown_adjust);
 }
 
 // Allocate on a thread after `mi_thread_done` (for example in thread-local destructors)
 // using the detached theap (instead of re-initializing the thread which could leak).
 // Note: `size` includes `MI_PADDING_SIZE`.
-static mi_decl_noinline void* mi_malloc_generic_thread_done(size_t size, bool zero, size_t huge_alignment, mi_page_t** ppage)
+static mi_decl_noinline void* mi_malloc_generic_thread_done(size_t size, mi_singleton_align_t singleton_align, mi_page_t** ppage)
 {
-  return _mi_detached_malloc(_mi_subproc(), size - MI_PADDING_SIZE, zero, huge_alignment, ppage);
+  return _mi_detached_malloc(_mi_subproc(), size - MI_PADDING_SIZE, singleton_align, ppage);
 }
 
-// The unavailable theap is either the default theap of a done thread, or signifies that
-// a theap could not be created for a heap on a live thread (in which case we return NULL).
-static bool mi_theap_is_thread_done(const mi_theap_t* theap) {
-  return (_mi_theap_is_unavailable(theap) && _mi_thread_is_done());
-}
-
-static inline void* mi_malloc_generic_fallback_ex(mi_theap_t* theap, size_t size, bool zero, size_t huge_alignment, mi_page_t** ppage)
+static inline void* mi_malloc_generic_fallback_ex(mi_theap_t* original_theap, size_t size, mi_singleton_align_t singleton_align, mi_page_t** ppage)
 {
-  if mi_unlikely(mi_theap_is_thread_done(theap)) {
-    return mi_malloc_generic_thread_done(size, zero, huge_alignment, ppage);
+  mi_theap_t* const theap = mi_malloc_generic_admin(original_theap);
+  if mi_unlikely(theap==NULL) {
+    return (mi_theap_is_thread_done(original_theap) ? mi_malloc_generic_thread_done(size, singleton_align, ppage) : NULL);
   }
-
-  // initialize if necessary
-  theap = mi_malloc_generic_admin(theap);
-  if (theap==NULL) return NULL;
 
   // check allocation size
   if (!mi_malloc_generic_check_size(size)) return NULL;
 
   if mi_unlikely(mi_theap_should_sample(theap, size - MI_PADDING_SIZE)) {
-    // sampled allocation
-    return mi_malloc_generic_sample(theap, size, zero, huge_alignment, ppage);
+    if (theap->sample_rate!=0) { return _mi_theap_malloc_sampled(theap, size - MI_PADDING_SIZE, singleton_align, ppage); }
+    theap->sample_countdown = MI_SAMPLE_COUNTDOWN_MAX;
   }
-  else {
-    // direct allocation
-    return mi_malloc_generic_from_page(theap, size, zero, huge_alignment, ppage, 0);
-  }
+  return mi_malloc_generic_from_page(theap, size, singleton_align, ppage);
 }
 
 // Every failing allocation that reaches the generic path ends here (or in `_mi_theap_malloc_sampled`).
 // We always set `errno` to `ENOMEM` (as required by POSIX), independent of the error code passed to
 // the error handler (which may be more specific, like `EOVERFLOW`).
-static mi_decl_func_align mi_decl_noinline void* mi_malloc_generic_fallback(mi_theap_t* theap, size_t size, bool zero, size_t huge_alignment, mi_page_t** ppage)
+static mi_decl_func_align mi_decl_noinline void* mi_malloc_generic_fallback(mi_theap_t* theap, size_t size, mi_singleton_align_t singleton_align, mi_page_t** ppage)
 {
-  void* const p = mi_malloc_generic_fallback_ex(theap, size, zero, huge_alignment, ppage);
+  void* const p = mi_malloc_generic_fallback_ex(theap, size, singleton_align, ppage);
   if mi_unlikely(p==NULL) { errno = ENOMEM; }
   return p;
 }
@@ -527,22 +456,16 @@ static mi_decl_func_align mi_decl_noinline void* mi_malloc_generic_fallback(mi_t
 
 // Generic allocation routine if the fast path (`alloc/alloc.c:mi_page_malloc`) does not succeed.
 // Note: in debug mode the size includes MI_PADDING_SIZE and might have overflowed.
-// The `huge_alignment` is normally 0 but is set to a multiple of MI_SLICE_SIZE for
-// very large requested alignments in which case we use a huge singleton page.
-// Note: we put `bool zero, size_t huge_alignment` into one parameter (with zero in bit 0)
-// to use 4 parameters which compiles better on msvc for the malloc fast path.
-mi_decl_func_align mi_decl_restrict void* _mi_malloc_generic(mi_theap_t* theap, size_t size, size_t zero_huge_alignment, mi_page_t** ppage) mi_attr_noexcept
+mi_decl_func_align mi_decl_restrict void* _mi_malloc_generic(mi_theap_t* theap, size_t size, mi_singleton_align_t singleton_align, mi_page_t** ppage) mi_attr_noexcept
 {
   #if !MI_THEAP_INITASNULL
   mi_assert_internal(theap != NULL);
   #endif
-  const bool zero = ((zero_huge_alignment & 1) != 0);
-  const size_t huge_alignment = (zero_huge_alignment & ~1);
-  mi_assert_internal(huge_alignment==0 || huge_alignment > MI_PAGE_MAX_OVERALLOC_ALIGN);
+  mi_assert_internal(mi_singleton_alignment(singleton_align) == 0 || mi_singleton_alignment(singleton_align) > MI_PAGE_MAX_OVERALLOC_ALIGN);
   mi_page_t* page = NULL;
 
   // fast path objects that fit in a small page
-  if mi_likely(mi_theap_is_initialized(theap) && mi_theap_has_valid_cookie(theap) && ++theap->generic_count < 1000 && huge_alignment==0) {  // invalid handles are reported in the fallback
+  if mi_likely(mi_theap_is_initialized(theap) && mi_theap_has_valid_cookie(theap) && ++theap->generic_count < 1000 && mi_singleton_is_none(singleton_align)) {  // invalid handles are reported in the fallback
     const size_t req_size = size - MI_PADDING_SIZE;  // correct for padding_size in case of an overflow on `size`
     if (req_size < MI_SMALL_MAX_OBJ_SIZE)
     {
@@ -551,13 +474,13 @@ mi_decl_func_align mi_decl_restrict void* _mi_malloc_generic(mi_theap_t* theap, 
       #endif
       {
         mi_page_queue_t* pq = mi_page_queue(theap, size);
-        mi_assert_internal(pq!=NULL && !mi_page_queue_is_huge(pq));
+        mi_assert_internal(pq!=NULL && !mi_page_queue_is_singleton(pq));
         page = mi_page_queue_find_free(theap,pq);
         // mi_assert_internal(mi_page_block_size(page) <= MI_SMALL_MAX_OBJ_SIZE);
         if (page!=NULL) {
           if (ppage!=NULL) { *ppage = page; }
           mi_assert_internal(mi_page_immediate_available(page)); // we should never recurse in _mi_page_malloc_zero
-          void* p = _mi_page_malloc_zero(theap,page,size,zero);  // always succeeds
+          void* p = _mi_page_malloc_zero(theap,page,size,mi_singleton_align_zero(singleton_align));  // always succeeds
           mi_assert_internal(p != NULL);
           return p;
         }
@@ -565,23 +488,22 @@ mi_decl_func_align mi_decl_restrict void* _mi_malloc_generic(mi_theap_t* theap, 
     }
   }
   // otherwise fallback
-  return mi_malloc_generic_fallback(theap,size,zero,huge_alignment,ppage);
+  return mi_malloc_generic_fallback(theap,size,singleton_align,ppage);
 }
 
 // Generic allocation without sampling
-mi_decl_restrict void* _mi_malloc_generic_no_sample(mi_theap_t* theap, size_t size, bool zero, mi_page_t** ppage) mi_attr_noexcept
+mi_decl_restrict void* _mi_malloc_generic_no_sample(mi_theap_t* original_theap, size_t size, mi_singleton_align_t singleton_align, mi_page_t** ppage) mi_attr_noexcept
 {
-  if mi_unlikely(mi_theap_is_thread_done(theap)) {
-    return mi_malloc_generic_thread_done(size, zero, 0, ppage);
-  }
   // do the admin first as it can update the sample rate; we never call it (or the sampling path) recursively here
-  theap = mi_malloc_generic_admin(theap);
-  if (theap==NULL) return NULL;
+  mi_theap_t* const theap = mi_malloc_generic_admin(original_theap);
+  if mi_unlikely(theap==NULL) {
+    return (mi_theap_is_thread_done(original_theap) ? mi_malloc_generic_thread_done(size, singleton_align, ppage) : NULL);
+  }
   if (!mi_malloc_generic_check_size(size)) return NULL;
   const size_t sample_countdown = theap->sample_countdown;
   theap->sample_countdown = MI_SAMPLE_COUNTDOWN_MAX;  // don't count this allocation
   mi_page_t* page = NULL;
-  void* p = mi_malloc_generic_from_page(theap, size, zero, 0, &page, 0);
+  void* p = mi_malloc_generic_from_page(theap, size, singleton_align, &page);
   if (ppage!=NULL) { *ppage = page; }
   // other allocations can be counted in batches during this allocation as well
   const size_t counted = MI_SAMPLE_COUNTDOWN_MAX - theap->sample_countdown;
