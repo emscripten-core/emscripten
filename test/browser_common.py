@@ -304,7 +304,10 @@ class ChromeConfig:
     # - CalculateNativeWinOcclusion: On Windows, do not track at all whether a
     #   window is covered by the windows of other applications. Only needed
     #   for non-headless runs, like the flags in the group below.
-    '--disable-features=MediaRouter,DialMediaRouteProvider,CalculateNativeWinOcclusion',
+    # - MojoChannelAssociatedSendUsesRunOrPostTask: This experiment, enabled by
+    #   default in Chrome for Testing, occasionally makes Chrome kill the tab
+    #   when the harness navigates its <iframe> to the next test.
+    '--disable-features=MediaRouter,DialMediaRouteProvider,CalculateNativeWinOcclusion,MojoChannelAssociatedSendUsesRunOrPostTask',
 
     # The flags below are only needed for non-headless runs. In headless mode
     # (EMTEST_HEADLESS=1) the browser has no windows on the desktop that other
