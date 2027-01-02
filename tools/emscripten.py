@@ -77,13 +77,18 @@ def maybe_disable_filesystem(imports):
     # check if the only filesystem syscalls are in: close, ioctl, llseek, write
     # (without open, etc.. nothing substantial can be done, so we can disable
     # extra filesystem support in that case)
-    if syscalls.issubset({
+    limited_syscalls = {
       '__syscall_ioctl',
       'fd_seek',
       'fd_write',
       'fd_close',
       'fd_fdstat_get',
-    }):
+    }
+    # Without open or chdir the working directory can only be the root of the
+    # virtual filesystem.  Under NODERAWFS it is the host's working directory.
+    if not settings.NODERAWFS:
+      limited_syscalls.add('__syscall_getcwd')
+    if syscalls.issubset(limited_syscalls):
       if DEBUG:
         logger.debug('very limited syscalls (%s) so disabling full filesystem support', ', '.join(str(s) for s in syscalls))
       settings.SYSCALLS_REQUIRE_FILESYSTEM = 0
