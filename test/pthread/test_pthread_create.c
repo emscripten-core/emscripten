@@ -68,7 +68,12 @@ int main() {
   for (int i = 0; i < NUM_THREADS; ++i)
     CreateThread(i);
 
-  int numThreadsToCreate = 1000;
+  // Creating 1000 threads here (each calling emscripten_outf) triggers
+  // quadratic <textarea> reflow overhead in html/shell.html under Chrome
+  // (https://issues.chromium.org/issues/594838280), causing timeouts once
+  // worker prints are synchronously processed instead of dropped on exit.
+  // See https://github.com/emscripten-core/emscripten/pull/28685.
+  int numThreadsToCreate = 200;
 
   // Join all threads and create more.
   while (numThreadsToCreate > 0) {

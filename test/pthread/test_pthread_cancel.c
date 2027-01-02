@@ -4,6 +4,7 @@
 // found in the LICENSE file.
 
 #include <pthread.h>
+#include <sched.h>
 #include <sys/types.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -41,6 +42,7 @@ int main() {
   assert(s == 0);
 
   while (!done_cleanup) {
+    sched_yield();
   }
 
   emscripten_outf("After canceling, cleanup complete");
