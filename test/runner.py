@@ -114,6 +114,7 @@ misc_tests = [
   'jslib',
   'internals',
   'dylink',
+  'pthread',
 ]
 
 aliases = {'misc': misc_tests}

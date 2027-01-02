@@ -825,6 +825,7 @@ jobs:
           title: "wasm64"
           test_targets: "
             other.*_wasm64*
+            pthread.*_wasm64*
             core_2gb.test_*em_asm*
             core_2gb.test_*embind*
             core_2gb.test_fs_js_api_wasmfs
@@ -1052,7 +1053,7 @@ jobs:
             other.test_min_node_version
             other.test_node_emscripten_num_logical_cores
             other.test_js_base64_api
-            other.test_pthread_growth*
+            pthread.test_pthread_growth*
             other.test_memory_growth
             other.test_exceptions_stack_trace*
             other.test_exceptions_rethrow_stack_trace*
