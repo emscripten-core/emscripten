@@ -1121,8 +1121,6 @@ var LibraryHTML5 = {
     // If we are adding padding, must choose a background color or otherwise Chrome will give the
     // padding a default white color. Do it only if user has not customized their own background color.
     target.style.backgroundColor ||= 'black';
-    // IE11 does the same, but requires the color to be set in the document body.
-    document.body.style.backgroundColor ||= 'black'; // IE11
     // Firefox always shows black letterboxes independent of style color.
 
     target.style.width = cssWidth + 'px';
@@ -1155,19 +1153,13 @@ var LibraryHTML5 = {
     var oldCssWidth = canvas.style.width;
     var oldCssHeight = canvas.style.height;
     var oldBackgroundColor = canvas.style.backgroundColor; // Chrome reads color from here.
-    var oldDocumentBackgroundColor = document.body.style.backgroundColor; // IE11 reads color from here.
     // Firefox always has black background color.
     var oldPaddingLeft = canvas.style.paddingLeft; // Chrome, FF, Safari
     var oldPaddingRight = canvas.style.paddingRight;
     var oldPaddingTop = canvas.style.paddingTop;
     var oldPaddingBottom = canvas.style.paddingBottom;
-    var oldMarginLeft = canvas.style.marginLeft; // IE11
-    var oldMarginRight = canvas.style.marginRight;
-    var oldMarginTop = canvas.style.marginTop;
-    var oldMarginBottom = canvas.style.marginBottom;
     var oldDocumentBodyMargin = document.body.style.margin;
     var oldDocumentOverflow = document.documentElement.style.overflow; // Chrome, Firefox
-    var oldDocumentScroll = document.body.scroll; // IE
     var oldImageRendering = canvas.style.imageRendering;
 
     function restoreOldStyle() {
@@ -1183,24 +1175,12 @@ var LibraryHTML5 = {
         canvas.style.width = oldCssWidth;
         canvas.style.height = oldCssHeight;
         canvas.style.backgroundColor = oldBackgroundColor; // Chrome
-        // IE11 hack: assigning 'undefined' or an empty string to document.body.style.backgroundColor
-        // has no effect, so first assign back the default color before setting the undefined value.
-        // Setting undefined value is also important, or otherwise we would later treat that as
-        // something that the user had explicitly set so subsequent fullscreen transitions would not
-        // set background color properly.
-        if (!oldDocumentBackgroundColor) document.body.style.backgroundColor = 'white';
-        document.body.style.backgroundColor = oldDocumentBackgroundColor; // IE11
         canvas.style.paddingLeft = oldPaddingLeft; // Chrome, FF, Safari
         canvas.style.paddingRight = oldPaddingRight;
         canvas.style.paddingTop = oldPaddingTop;
         canvas.style.paddingBottom = oldPaddingBottom;
-        canvas.style.marginLeft = oldMarginLeft; // IE11
-        canvas.style.marginRight = oldMarginRight;
-        canvas.style.marginTop = oldMarginTop;
-        canvas.style.marginBottom = oldMarginBottom;
         document.body.style.margin = oldDocumentBodyMargin;
         document.documentElement.style.overflow = oldDocumentOverflow; // Chrome, Firefox
-        document.body.scroll = oldDocumentScroll; // IE
         canvas.style.imageRendering = oldImageRendering;
         canvas.GLctxObject?.GLctx.viewport(0, 0, oldWidth, oldHeight);
 
@@ -1398,7 +1378,6 @@ var LibraryHTML5 = {
     var restoreOldStyle = JSEvents_resizeCanvasForFullscreen(target, strategy);
 
     document.documentElement.style.overflow = 'hidden';  // Firefox, Chrome
-    document.body.scroll = 'no'; // IE11
     document.body.style.margin = '0px'; // Override default document margin area on all browsers.
 
     var hiddenElements = hideEverythingExceptGivenElement(target);
