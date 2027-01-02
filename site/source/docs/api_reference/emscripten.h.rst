@@ -1002,7 +1002,8 @@ Functions
   event loop.  The ``onsuccess`` and ``onerror`` callbacks are used to signal
   success or failure of the request.  Upon ``onerror`` callback the normal
   ``dlerror`` C function can be used get the error details.  The flags are the
-  same as those used in the normal ``dlopen`` C function.
+  same as those used in the normal ``dlopen`` C function.  Calls made on the same
+  thread are loaded one at a time, in order.  The file is read when its turn comes.
 
   :param const char* filename: The filename (or URLs) of the shared library to load.
   :param int flags: See dlopen flags.

@@ -24,9 +24,10 @@
 #include <unistd.h>
 
 #include <emscripten/console.h>
-#include <emscripten/threading.h>
+#include <emscripten/eventloop.h>
 #include <emscripten/promise.h>
 #include <emscripten/proxying.h>
+#include <emscripten/threading.h>
 
 #include "dynlink.h"
 #include "pthread_impl.h"
@@ -42,10 +43,16 @@
 #endif
 
 struct async_data {
+  struct async_data* next;
   em_dlopen_callback onsuccess;
   em_arg_callback_func onerror;
   void* user_data;
+  int flags;
+  char filename[];
 };
+
+// Per thread, because a load and its callbacks run on the thread that asked.
+static thread_local struct async_data* async_queue;
 
 void __dl_vseterr(const char*, va_list);
 
@@ -431,25 +438,36 @@ int _emscripten_proxy_dlsync(pthread_t target_thread) {
 }
 #endif // _REENTRANT
 
+static void start_dlopen(void* arg);
+
+static void finish_dlopen(struct async_data* data, struct dso* dso) {
+  do_write_unlock();
+  async_queue = data->next;
+  if (async_queue) {
+    // Runs after the callback, which can still need the lock for dlsym.
+    emscripten_set_timeout(start_dlopen, 0, async_queue);
+  }
+  if (dso) {
+    data->onsuccess(data->user_data, dso);
+  } else {
+    data->onerror(data->user_data);
+  }
+  free(data);
+}
+
 static void dlopen_onsuccess(struct dso* dso, void* user_data) {
-  struct async_data* data = (struct async_data*)user_data;
   dbg("dlopen_js_onsuccess: dso=%p mem_addr=%p mem_size=%zu",
       dso,
       dso->mem_addr,
       dso->mem_size);
   load_library_done(dso);
-  do_write_unlock();
-  data->onsuccess(data->user_data, dso);
-  free(data);
+  finish_dlopen(user_data, dso);
 }
 
 static void dlopen_onerror(struct dso* dso, void* user_data) {
-  struct async_data* data = (struct async_data*)user_data;
   dbg("dlopen_js_onerror: dso=%p", dso);
-  do_write_unlock();
-  data->onerror(data->user_data);
   free(dso);
-  free(data);
+  finish_dlopen(user_data, NULL);
 }
 
 // Modified version of path_open from musl/ldso/dynlink.c
@@ -577,38 +595,55 @@ void* dlopen(const char* file, int flags) {
   return _dlopen(file, flags);
 }
 
-void emscripten_dlopen(const char* filename, int flags, void* user_data,
-                       em_dlopen_callback onsuccess, em_arg_callback_func onerror) {
+static void start_dlopen(void* arg) {
+  struct async_data* data = arg;
+  do_write_lock();
+  char buf[2*NAME_MAX+2];
+  const char* filename = find_dylib(buf, data->filename, sizeof buf);
+  struct dso* p = find_existing(filename);
+  if (p) {
+    finish_dlopen(data, p);
+    return;
+  }
+  p = load_library_start(filename, data->flags);
+  if (!p) {
+    finish_dlopen(data, NULL);
+    return;
+  }
+
+  dbg("calling emscripten_dlopen_js %p", p);
+  // Unlock happens in dlopen_onsuccess/dlopen_onerror
+  _emscripten_dlopen_js(p, dlopen_onsuccess, dlopen_onerror, data);
+}
+
+void emscripten_dlopen(const char* filename,
+                       int flags,
+                       void* user_data,
+                       em_dlopen_callback onsuccess,
+                       em_arg_callback_func onerror) {
   dbg("emscripten_dlopen: %s", filename);
   if (!filename) {
     onsuccess(user_data, head->dso);
     return;
   }
-  do_write_lock();
-  char buf[2*NAME_MAX+2];
-  filename = find_dylib(buf, filename, sizeof buf);
-  struct dso* p = find_existing(filename);
-  if (p) {
-    do_write_unlock();
-    onsuccess(user_data, p);
-    return;
-  }
-  p = load_library_start(filename, flags);
-  if (!p) {
-    do_write_unlock();
-    onerror(user_data);
-    return;
-  }
 
-  // For async mode
-  struct async_data* d = malloc(sizeof(struct async_data));
+  struct async_data* d =
+    malloc(sizeof(struct async_data) + strlen(filename) + 1);
+  d->next = NULL;
   d->user_data = user_data;
   d->onsuccess = onsuccess;
   d->onerror = onerror;
+  d->flags = flags;
+  strcpy(d->filename, filename);
 
-  dbg("calling emscripten_dlopen_js %p", p);
-  // Unlock happens in dlopen_onsuccess/dlopen_onerror
-  _emscripten_dlopen_js(p, dlopen_onsuccess, dlopen_onerror, d);
+  struct async_data** tail = &async_queue;
+  while (*tail) {
+    tail = &(*tail)->next;
+  }
+  *tail = d;
+  if (async_queue == d) {
+    start_dlopen(d);
+  }
 }
 
 static void promise_onsuccess(void* user_data, void* handle) {

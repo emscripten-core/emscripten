@@ -1233,35 +1233,38 @@ WebAssembly.instantiate = async (...args) => {
   return result;
 };
 ''')
-    create_file('main.c', r'''
-#include <dlfcn.h>
-#include <emscripten/emscripten.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-int loaded = 0;
-
-void onsuccess(void *user_data, void *handle) {
-  printf("loaded %s\n", (const char*)user_data);
-  if (++loaded == 2) {
-    exit(0);
-  }
-}
-
-void onerror(void *user_data) {
-  printf("failed %s: %s\n", (const char*)user_data, dlerror());
-  exit(1);
-}
-
-int main() {
-  emscripten_dlopen("libside0.so", RTLD_NOW, "libside0.so", onsuccess, onerror);
-  emscripten_dlopen("libside1.so", RTLD_NOW, "libside1.so", onsuccess, onerror);
-  return 99;
-}
+    # emscripten_dlopen loads one library at a time, so load them from JS.
+    create_file('post.js', '''
+Module.postRun = async () => {
+  await Promise.all([0, 1].map((i) => loadDynamicLibrary(`libside${i}.so`, {loadAsync: true, global: true, nodelete: true})));
+  out('loaded both');
+};
 ''')
+    create_file('main.c', 'int main() { return 0; }')
     self.set_setting('MAIN_MODULE', 2)
-    self.do_runf('main.c', ['loaded libside0.so', 'loaded libside1.so'], assert_all=True,
-                 cflags=['--pre-js=pre.js', '--embed-file', 'libside0.so', '--embed-file', 'libside1.so'])
+    self.do_runf('main.c', 'loaded both', cflags=['--pre-js=pre.js', '--post-js=post.js'])
+
+  @parameterized({
+    '': ([],),
+    'pthreads': (['-pthread', '-Wno-experimental'],),
+    'proxied': (['-pthread', '-Wno-experimental', '-sPROXY_TO_PTHREAD'],),
+  })
+  def test_dlopen_queued(self, args):
+    if args:
+      self.require_pthreads()
+    create_file('dep.c', 'int dep(void) { return 42; }\n')
+    self.run_process([EMCC, 'dep.c', '-o', 'libdep.so', '-sSIDE_MODULE'] + args[:2])
+    for name in ('a', 'b'):
+      create_file('side.c', f'int dep(void);\nint {name}(void) {{ return dep(); }}\n')
+      self.run_process([EMCC, 'side.c', 'libdep.so', '-o', f'lib{name}.so', '-sSIDE_MODULE'] + args[:2])
+    create_file('pre.js', '''
+Module.locateFile = (file, dir) => {
+  if (file == 'throws.so') throw new Error('not found');
+  return dir + file;
+};
+''')
+    self.do_runf('other/test_dlopen_queued.c', 'loaded a\nloaded b\nfailed missing\nfailed throws\nloaded a\n',
+                 cflags=['-sMAIN_MODULE=2', '-sEXIT_RUNTIME', '--pre-js=pre.js', '--embed-file', 'liba.so', '--embed-file', 'libb.so'] + args)
 
   @parameterized({
     # Under node this should work even without ASYNCIFY because we can do

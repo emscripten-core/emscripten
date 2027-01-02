@@ -1372,7 +1372,6 @@ var LibraryDylink = {
 
   // Async version of dlopen.
   _emscripten_dlopen_js: (handle, onsuccess, onerror, user_data) => {
-    /** @param {Object=} e */
     function errorCallback(e) {
       if (ABORT) throw e;
       var filename = UTF8ToString(handle + {{{ C_STRUCTS.dso.name }}});
@@ -1386,12 +1385,9 @@ var LibraryDylink = {
     }
 
     {{{ runtimeKeepalivePush() }}}
-    var promise = dlopenInternal(handle, { loadAsync: true });
-    if (promise) {
-      promise.then(successCallback, errorCallback);
-    } else {
-      errorCallback();
-    }
+    // Async, so that a throw calls onerror instead of blocking the queue.
+    var load = async () => dlopenInternal(handle, { loadAsync: true });
+    load().then(successCallback, errorCallback);
   },
 
   _dlsym_catchup_js: (handle, symbolIndex) => {
