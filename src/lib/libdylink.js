@@ -1281,17 +1281,27 @@ var LibraryDylink = {
       dso.exports = exports;
     }
 
-    if (flags.loadAsync) {
-#if DYLINK_DEBUG
-      dbg('loadDynamicLibrary: done (async)');
-#endif
-      return getExports().then((exports) => {
-        moduleLoaded(exports);
-        return true;
-      });
+    // Forget a library that failed to load, so that it can be requested again.
+    function loadFailed(e) {
+      delete LDSO.loadedLibsByName[libName];
+      throw e;
     }
 
-    moduleLoaded(getExports());
+    try {
+      var libExports = getExports();
+      if (flags.loadAsync) {
+#if DYLINK_DEBUG
+        dbg('loadDynamicLibrary: done (async)');
+#endif
+        return libExports.then((exports) => {
+          moduleLoaded(exports);
+          return true;
+        }, loadFailed);
+      }
+      moduleLoaded(libExports);
+    } catch (e) {
+      loadFailed(e);
+    }
 #if DYLINK_DEBUG
     dbg('loadDynamicLibrary: done');
 #endif
