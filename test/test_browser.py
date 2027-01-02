@@ -5164,7 +5164,7 @@ Module["preRun"] = () => {
   # Tests emscripten_wasm_worker_post_function_*() API
   @also_with_minimal_runtime
   def test_wasm_worker_post_function(self):
-    self.btest('wasm_worker/post_function.c', expected='8', cflags=['-sWASM_WORKERS'])
+    self.btest_exit('wasm_worker/post_function.c', cflags=['-sWASM_WORKERS'])
 
   # Tests emscripten_wasm_worker_post_function_*() API and EMSCRIPTEN_WASM_WORKER_ID_PARENT
   # to send a message back from Worker to its parent thread.

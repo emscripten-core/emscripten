@@ -108,10 +108,8 @@ addToLibrary({
     dbg('wasmWorkerInitializeRuntime wwID:', wwParams.wwID);
 #endif
 
-#if !MINIMAL_RUNTIME && isSymbolNeeded('$noExitRuntime')
-    // Wasm workers basically never exit their runtime
-    noExitRuntime = 1;
-#endif
+    // Without this, the worker's runtime exits when its first posted function returns.
+    {{{ runtimeKeepalivePush() }}}
 
 #if STACK_OVERFLOW_CHECK >= 2
     // _emscripten_wasm_worker_initialize() initializes the stack for this
