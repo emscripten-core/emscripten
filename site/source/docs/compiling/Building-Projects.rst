@@ -202,7 +202,12 @@ For more general information, see the topic :ref:`Debugging`.
 Using libraries
 ===============
 
-Built-in support is available for a number of standard libraries: *libc*, *libc++* and *SDL*. These will automatically be linked when you compile code that uses them (you do not even need to add ``-lSDL``, but see below for more SDL-specific details).
+Emscripten links *libc* and the built-in version of *SDL* by default (see
+below for SDL-specific details).
+
+Use ``em++`` or ``emcc -sDEFAULT_TO_CXX`` for the final link when a program
+or one of its dependencies uses C++. For compatibility with GNU toolchains,
+``emcc`` also accepts ``-lstdc++`` to link the SDK's *libc++* and *libc++abi*.
 
 If your project uses other libraries, for example
 `zlib <https://github.com/emscripten-core/emscripten/tree/main/test/third_party/zlib>`_

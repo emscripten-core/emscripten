@@ -2651,9 +2651,6 @@ def map_to_js_libs(library_name):
     'm': [],
     'rt': [],
     'pthread': [],
-    # This is the name of GNU's C++ standard library. We ignore it here
-    # for compatibility with GNU toolchains.
-    'stdc++': [],
     'SDL2_mixer': [],
   }
 
@@ -2681,6 +2678,12 @@ def process_libraries(flags):
     lib = flag.removeprefix('-l')
 
     logger.debug('looking for library "%s"', lib)
+
+    if lib == 'stdc++':
+      # DEFAULT_TO_CXX normally adds these libraries during system library selection.
+      if settings.LINK_AS_CXX and (options.nostdlib or options.nodefaultlibs):
+        new_flags.extend(process_libraries(['-lc++', '-lc++abi']))
+      continue
 
     js_libs = map_to_js_libs(lib)
     if js_libs is not None:
@@ -2742,6 +2745,7 @@ def apply_library_settings(linker_args):
       'glfw3': {'USE_GLFW': 3},
       'SDL': {'USE_SDL': 1},
       'SDL2_mixer': {'USE_SDL_MIXER': 2},
+      'stdc++': {'DEFAULT_TO_CXX': 1},
     }
 
     if library_name in settings_map:

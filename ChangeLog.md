@@ -38,6 +38,8 @@ See docs/process.md for more on how version tagging works.
   (#27881)
 - Added `emscripten_queue_microtask` to `emscripten/eventloop.h`, which runs a
   callback as a microtask using `queueMicrotask()`. (#28761)
+- `emcc` now links `libc++` and `libc++abi` when passed `-lstdc++`. This allows
+  C programs to link static libraries that use C++ internally.
 
 7.0.5 - 12/11/26
 ----------------
