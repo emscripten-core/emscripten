@@ -2500,6 +2500,18 @@ Functions
   :param userData: Specifies a pointer sized field of custom data that will be passed in to the callback function.
 
 
+.. c:function:: void emscripten_queue_microtask(void (*cb)(void *userData), void *userData)
+
+  Performs a ``queueMicrotask()`` callback call on the given function on the calling thread. The callback
+  runs once the currently executing code returns to the event loop, before any pending timers or events are
+  handled. It never runs from inside this call, and it cannot be cancelled.
+  Note: Microtasks queued from inside a microtask run before the event loop continues, so a callback that
+  keeps queueing itself blocks the calling thread. Use :c:func:`emscripten_set_immediate_loop()` for that.
+
+  :param cb: The callback function to call.
+  :param userData: Specifies a pointer sized field of custom data that will be passed in to the callback function.
+
+
 .. c:function:: long emscripten_set_interval(void (*cb)(void *userData), double intervalMsecs, void *userData)
 
   Initializes a ``setInterval()`` loop on the given function on the calling thread. Returns an ID to the

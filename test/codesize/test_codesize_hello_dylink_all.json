@@ -1,7 +1,7 @@
 {
-  "a.out.js": 266609,
+  "a.out.js": 266727,
   "a.out.nodebug.wasm": 535780,
-  "total": 802389,
+  "total": 802507,
   "sent": [
     "IMG_Init",
     "IMG_Load",
@@ -871,6 +871,7 @@
     "emscripten_promise_race",
     "emscripten_promise_resolve",
     "emscripten_promise_then",
+    "emscripten_queue_microtask",
     "emscripten_random",
     "emscripten_request_animation_frame",
     "emscripten_request_animation_frame_loop",

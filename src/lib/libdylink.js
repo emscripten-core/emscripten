@@ -1363,6 +1363,7 @@ var LibraryDylink = {
     try {
       return loadDynamicLibrary(filename, combinedFlags, localScope, handle)
     } catch (e) {
+      if (ABORT) throw e;
 #if ASSERTIONS
       err(`error loading dynamic library ${filename}: ${e}`);
 #endif
@@ -1383,6 +1384,7 @@ var LibraryDylink = {
   _emscripten_dlopen_js: (handle, onsuccess, onerror, user_data) => {
     /** @param {Object=} e */
     function errorCallback(e) {
+      if (ABORT) throw e;
       var filename = UTF8ToString(handle + {{{ C_STRUCTS.dso.name }}});
       dlSetError(`'Could not load dynamic lib: ${filename}\n${e}`);
       {{{ runtimeKeepalivePop() }}}

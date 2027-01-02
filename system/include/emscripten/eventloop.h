@@ -23,6 +23,8 @@ int emscripten_set_immediate(void (* _Nonnull cb)(void *user_data), void *user_d
 void emscripten_clear_immediate(int id);
 void emscripten_set_immediate_loop(bool (*cb)(void *user_data), void *user_data);
 
+void emscripten_queue_microtask(void (* _Nonnull cb)(void *user_data), void *user_data);
+
 int emscripten_set_interval(void (* _Nonnull cb)(void *user_data), double interval_ms, void *user_data);
 void emscripten_clear_interval(int id);
 
