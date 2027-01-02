@@ -170,6 +170,7 @@ commands:
             wget https://nodejs.org/dist/v15.14.0/node-v15.14.0-linux-x64.tar.xz
             tar -xf node-v15.14.0-linux-x64.tar.xz
             export PATH="`pwd`/node-v15.14.0-linux-x64/bin:${PATH}"
+            # Pin to v3, since v4 requires node 26: https://github.com/GoogleChromeLabs/jsvu/pull/191
             npm install jsvu@3 -g
             jsvu --os=default --engines=v8
   install-emsdk:
@@ -899,6 +900,7 @@ jobs:
             wget https://nodejs.org/dist/v18.12.0/node-v18.12.0-linux-x64.tar.xz
             tar -xf node-v18.12.0-linux-x64.tar.xz
             export PATH="`pwd`/node-v18.12.0-linux-x64/bin:${PATH}"
+            # Pin to v3, since v4 requires node 26: https://github.com/GoogleChromeLabs/jsvu/pull/191
             npm install jsvu@3 -g
             jsvu --os=default --engines=javascriptcore
             echo "JSC_ENGINE = '~/.jsvu/bin/javascriptcore'" >> ~/emsdk/.emscripten
@@ -921,6 +923,7 @@ jobs:
             wget https://nodejs.org/dist/v18.12.0/node-v18.12.0-linux-x64.tar.xz
             tar -xf node-v18.12.0-linux-x64.tar.xz
             export PATH="`pwd`/node-v18.12.0-linux-x64/bin:${PATH}"
+            # Pin to v3, since v4 requires node 26: https://github.com/GoogleChromeLabs/jsvu/pull/191
             npm install jsvu@3 -g
             jsvu --os=default --engines=spidermonkey
             echo "SPIDERMONKEY_ENGINE = '~/.jsvu/bin/spidermonkey'" >> ~/emsdk/.emscripten
