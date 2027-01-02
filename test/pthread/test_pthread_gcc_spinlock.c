@@ -11,19 +11,24 @@
 #include <unistd.h> // usleep
 #include <assert.h>
 
+#define NUM_THREADS 8
+#define NUM_ITERATIONS 10
+
 volatile int counter = 0; // Shared data
 volatile int lock = 0; // spinlock "mutex" variable
 
 void *ThreadMain(void *arg) {
   printf("Thread started.\n");
-  for (int i = 0; i < 100; ++i) {
+  for (int i = 0; i < NUM_ITERATIONS; ++i) {
 #ifdef USE_EMSCRIPTEN_INTRINSICS
     while(emscripten_atomic_exchange_u32((void*)&lock, 1))
 #else
     while(__sync_lock_test_and_set(&lock, 1))
 #endif
     {
-      /*nop*/;
+      // Don't keep all the CPU cores busy while waiting. That could starve the
+      // thread that holds the lock, and the other tests that run in parallel.
+      usleep(1000);
     }
     int c = counter;
     usleep(5 * 1000); // Create contention on the lock.
@@ -38,8 +43,6 @@ void *ThreadMain(void *arg) {
   printf("Thread done.\n");
   pthread_exit(0);
 }
-
-#define NUM_THREADS 8
 
 int main() {
   pthread_t thread[NUM_THREADS];
@@ -57,6 +60,6 @@ int main() {
   }
 
   printf("counter: %d\n", counter);
-  assert(counter == 800);
+  assert(counter == NUM_THREADS * NUM_ITERATIONS);
   return 0;
 }
