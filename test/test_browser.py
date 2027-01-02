@@ -4292,7 +4292,7 @@ Module["preRun"] = () => {
   # If testing on Mac, you also need --use-cmd-decoder=passthrough to get this extension.
   @requires_webgl2
   @requires_chrome_version(117, 'ANGLE GL backend on macOS Intel GPUs ignores baseInstance')
-  @no_chrome_linux('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://issues.chromium.org/issues/427956856')
+  @no_chrome_linux('WEBGL_draw_instanced_base_vertex_base_instance is disabled in ANGLE GL on Linux, https://anglebug.com/431097618')
   @no_firefox('WEBGL_draw_instanced_base_vertex_base_instance is not supported, https://bugzil.la/1677238')
   @no_safari('WEBGL_draw_instanced_base_vertex_base_instance is only available with the WebGL Draft Extensions feature flag, which is off by default, https://webkit.org/b/219140')
   @parameterized({
