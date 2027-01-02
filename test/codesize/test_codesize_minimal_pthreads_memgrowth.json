@@ -1,10 +1,10 @@
 {
   "a.out.js": 7206,
   "a.out.js.gz": 3549,
-  "a.out.nodebug.wasm": 18238,
-  "a.out.nodebug.wasm.gz": 8371,
-  "total": 25444,
-  "total_gz": 11920,
+  "a.out.nodebug.wasm": 18250,
+  "a.out.nodebug.wasm.gz": 8379,
+  "total": 25456,
+  "total_gz": 11928,
   "sent": [
     "a (memory)",
     "b (exit)",
@@ -80,6 +80,7 @@
     "$__wasm_call_ctors",
     "$__wasm_init_memory",
     "$__wasm_init_tls",
+    "$_do_futex_wait",
     "$_emscripten_check_mailbox",
     "$_emscripten_proxy_main",
     "$_emscripten_run_js_on_main_thread",

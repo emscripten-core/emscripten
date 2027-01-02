@@ -22,6 +22,8 @@
 #include <emscripten/threading.h>
 #include <emscripten/websocket.h>
 
+#include "threading_internal.h"
+
 // Uncomment to enable debug printing
 // #define POSIX_SOCKET_DEBUG
 
@@ -155,7 +157,11 @@ static PosixSocketCallResult *pop_call_result(int callId) {
 static void wait_for_call_result(PosixSocketCallResult *b) {
   DEEP_DBG_OUT("wait_for_call_result: Waiting for call ID %d", b->callId);
   while (!b->operationCompleted) {
+#ifdef __EMSCRIPTEN_PTHREADS__
+    _emscripten_futex_wait_cp(&b->operationCompleted, 0, 1e9);
+#else
     emscripten_futex_wait(&b->operationCompleted, 0, 1e9);
+#endif
   }
   DEEP_DBG_OUT("wait_for_call_result: Waiting for call ID %d done", b->callId);
 }

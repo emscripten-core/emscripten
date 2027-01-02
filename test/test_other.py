@@ -13312,6 +13312,10 @@ int main() {
   def test_wasm64(self, args):
     self.do_runf_out_file('core/test_hello_argc.c', args=['hello', 'world'], cflags=['-m64'] + args)
 
+  @requires_pthreads
+  def test_pthread_cancel_socket_bridge(self):
+    self.do_runf_out_file('pthread/test_pthread_cancel_socket_bridge.c', cflags=['-lwebsocket.js', '-sPROXY_POSIX_SOCKETS', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME'])
+
   def test_in_tree_header_usage(self):
     # Using headers directly from where they live in the source tree does not work.
     # Verify that we generate a useful warning when folks try to do this.

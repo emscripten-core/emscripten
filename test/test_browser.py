@@ -3880,6 +3880,10 @@ Module["preRun"] = () => {
   def test_pthread_cancel(self):
     self.btest_exit('pthread/test_pthread_cancel.c', cflags=['-O3', '-pthread', '-sPTHREAD_POOL_SIZE=8'])
 
+  # Test that pthread_cancel() cancels a sleep on the main thread, which is a busy loop there
+  def test_pthread_cancel_main_thread_sleep(self):
+    self.btest_exit('pthread/test_pthread_cancel_main_thread_sleep.c', cflags=['-pthread', '-sPTHREAD_POOL_SIZE=1'])
+
   # Test that pthread_cancel() cancels pthread_cond_wait() operation
   def test_pthread_cancel_cond_wait(self):
     self.btest_exit('pthread/test_pthread_cancel_cond_wait.c', cflags=['-O3', '-pthread', '-sPTHREAD_POOL_SIZE=8'])

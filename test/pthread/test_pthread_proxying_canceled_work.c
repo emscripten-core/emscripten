@@ -420,6 +420,34 @@ void test_cancel_caller_mid_proxy() {
   assert(res == PTHREAD_CANCELED);
 }
 
+// Global because the legacy API has no signature for a single pointer argument.
+struct cancel_mid_proxy_arg legacy_info;
+
+void cancel_legacy_caller_fn(void) { cancel_caller_fn(&legacy_info); }
+
+void* caller_mid_legacy_proxy(void* arg) {
+  legacy_info.caller = pthread_self();
+  pthread_cleanup_push(assert_finished, &legacy_info.finished);
+  emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_V,
+                                             cancel_legacy_caller_fn);
+  legacy_info.finished = 1;
+  pthread_testcancel();
+  assert(0 && "thread should have been canceled!");
+  pthread_cleanup_pop(0);
+  return NULL;
+}
+
+void test_cancel_caller_mid_legacy_proxy() {
+  printf("testing cancel of caller mid-proxy (legacy API)\n");
+
+  pthread_t caller;
+  pthread_create(&caller, NULL, caller_mid_legacy_proxy, NULL);
+
+  void* res;
+  pthread_join(caller, &res);
+  assert(res == PTHREAD_CANCELED);
+}
+
 em_promise_result_t cleanup(void** result, void* data, void* val) {
   for (int i = 0; i < MAX_PROMISES; i++) {
     emscripten_promise_destroy(promises[i]);
@@ -443,6 +471,7 @@ int main() {
   test_cancel_in_progress();
   test_finish_in_tsd_dtor();
   test_cancel_caller_mid_proxy();
+  test_cancel_caller_mid_legacy_proxy();
 
   // Wait for the promises to resolve.
   assert(promise_count == MAX_PROMISES);

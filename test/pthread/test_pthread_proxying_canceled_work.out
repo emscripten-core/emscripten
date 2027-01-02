@@ -55,4 +55,5 @@ finishing task 2
 finishing task 0
 testing finishing work in TSD destructor
 testing cancel of caller mid-proxy
+testing cancel of caller mid-proxy (legacy API)
 done

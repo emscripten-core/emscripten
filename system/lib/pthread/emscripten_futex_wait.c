@@ -138,7 +138,10 @@ static double dummy() {
 
 weak_alias(dummy, _emscripten_next_timer);
 
-static int _do_futex_wait(volatile void *addr, uint32_t val, double max_wait_ms) {
+static int _do_futex_wait(volatile void* addr,
+                          uint32_t val,
+                          double max_wait_ms,
+                          bool cancelable) {
   if ((((intptr_t)addr)&3) != 0) {
     return -EINVAL;
   }
@@ -147,9 +150,8 @@ static int _do_futex_wait(volatile void *addr, uint32_t val, double max_wait_ms)
 
 #ifdef __EMSCRIPTEN_PTHREADS__
   pthread_t self = __pthread_self();
-  bool cancelable = __cancel && self->canceldisable != PTHREAD_CANCEL_DISABLE;
-#else
-  bool cancelable = false;
+  cancelable =
+    cancelable && __cancel && self->canceldisable != PTHREAD_CANCEL_DISABLE;
 #endif
 
   DBG("emscripten_futex_wait ms=%f", max_wait_ms);
@@ -175,6 +177,12 @@ static int _do_futex_wait(volatile void *addr, uint32_t val, double max_wait_ms)
     max_wait_ns = (int64_t)(max_wait_ms * 1e6);
   }
 #ifdef __EMSCRIPTEN_PTHREADS__
+  // An earlier wait that isn't cancelable may already have used up the
+  // NOTIFY_BIT from pthread_cancel, so check before waiting too.
+  if (self->cancel && cancelable) {
+    return __cancel();
+  }
+
   uintptr_t expected_null = 0;
   if (atomic_compare_exchange_strong(&self->wait_addr, &expected_null, (uintptr_t)addr)) {
     DBG("emscripten_futex_wait atomic.wait ns=%lld", max_wait_ns);
@@ -223,10 +231,18 @@ static int _do_futex_wait(volatile void *addr, uint32_t val, double max_wait_ms)
   return 0;
 }
 
-
 int emscripten_futex_wait(volatile void *addr, uint32_t val, double max_wait_ms) {
   emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_RUNNING, EM_THREAD_STATUS_WAITFUTEX);
-  int ret = _do_futex_wait(addr, val, max_wait_ms);
+  int ret = _do_futex_wait(addr, val, max_wait_ms, false);
   emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_WAITFUTEX, EM_THREAD_STATUS_RUNNING);
   return ret;
 }
+
+#ifdef __EMSCRIPTEN_PTHREADS__
+int _emscripten_futex_wait_cp(volatile void *addr, uint32_t val, double max_wait_ms) {
+  emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_RUNNING, EM_THREAD_STATUS_WAITFUTEX);
+  int ret = _do_futex_wait(addr, val, max_wait_ms, true);
+  emscripten_conditional_set_current_thread_status(EM_THREAD_STATUS_WAITFUTEX, EM_THREAD_STATUS_RUNNING);
+  return ret;
+}
+#endif
