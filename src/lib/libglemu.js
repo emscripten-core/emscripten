@@ -805,7 +805,7 @@ var LibraryGLEmulation = {
       default:
         GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-        err(`GL_INVALID_ENUM in glGetPointerv: Unsupported name ${name}!`);
+        err(`GL_INVALID_ENUM in glGetPointerv: Unsupported name ${name}`);
 #endif
         return;
     }
@@ -2771,7 +2771,7 @@ var LibraryGLEmulation = {
       if (!GLImmediate.modifiedClientAttributes) {
 #if GL_ASSERTIONS
         if ((GLImmediate.stride & 3) != 0) {
-          warnOnce(`Warning: Rendering from client side vertex arrays where stride (${GLImmediate.stride}) is not a multiple of four! This is not currently supported!`);
+          warnOnce(`Warning: Rendering from client side vertex arrays where stride (${GLImmediate.stride}) is not a multiple of four. This is not currently supported`);
         }
 #endif
         GLImmediate.vertexCounter = (GLImmediate.stride * count) / 4; // XXX assuming float
@@ -2830,7 +2830,7 @@ var LibraryGLEmulation = {
         // automatically generated in appropriate layout, so never need to come
         // down this path if that was used.
 #if GL_ASSERTIONS
-        warnOnce('Rendering from planar client-side vertex arrays. This is a very slow emulation path! Use interleaved vertex arrays for best performance.');
+        warnOnce('Rendering from planar client-side vertex arrays. This is a very slow emulation path. Use interleaved vertex arrays for best performance.');
 #endif
         GLImmediate.restrideBuffer ||= _malloc(GL_MAX_TEMP_BUFFER_SIZE);
         var start = GLImmediate.restrideBuffer;
@@ -2878,7 +2878,7 @@ var LibraryGLEmulation = {
       if (!beginEnd) {
 #if GL_ASSERTIONS
         if ((GLImmediate.stride & 3) != 0) {
-          warnOnce(`Warning: Rendering from client side vertex arrays where stride (${GLImmediate.stride}) is not a multiple of four! This is not currently supported!`);
+          warnOnce(`Warning: Rendering from client side vertex arrays where stride (${GLImmediate.stride}) is not a multiple of four. This is not currently supported`);
         }
 #endif
         GLImmediate.vertexCounter = (GLImmediate.stride * count) / 4; // XXX assuming float
@@ -3240,7 +3240,7 @@ var LibraryGLEmulation = {
         break;
       default: // invalid value provided
 #if GL_ASSERTIONS
-        err(`glAlphaFunc: Invalid alpha comparison function ${ptrToString(func)}!`);
+        err(`glAlphaFunc: Invalid alpha comparison function ${ptrToString(func)}`);
 #endif
         break;
     }
@@ -3703,8 +3703,8 @@ var LibraryGLEmulation = {
   glTexEnvf: (target, pname, params) => warnOnce('glTexEnvf: TODO'),
   glTexEnvfv: (target, pname, params) => warnOnce('glTexEnvfv: TODO'),
 
-  glGetTexEnviv: (target, pname, param) => abort('GL emulation not initialized!'),
-  glGetTexEnvfv: (target, pname, param) => abort('GL emulation not initialized!'),
+  glGetTexEnviv: (target, pname, param) => abort('GL emulation not initialized'),
+  glGetTexEnvfv: (target, pname, param) => abort('GL emulation not initialized'),
 
   glTexImage1D: (target, level, internalformat, width, border, format, type, data) => abort('glTexImage1D: TODO'),
   glTexCoord3f: (target, level, internalformat, width, border, format, type, data) => abort('glTexCoord3f: TODO'),

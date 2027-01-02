@@ -573,7 +573,7 @@ var LibraryBrowser = {
     url = UTF8ToString(url);
 #if PTHREADS
     if (ENVIRONMENT_IS_PTHREAD) {
-      err(`emscripten_async_load_script("${url}") failed, emscripten_async_load_script is currently not available in pthreads!`);
+      err(`emscripten_async_load_script("${url}") failed, emscripten_async_load_script is currently not available in pthreads`);
       onerror && {{{ makeDynCall('v', 'onerror') }}}();
       return;
     }
@@ -751,7 +751,7 @@ var LibraryBrowser = {
 #if BUILD_AS_WORKER
   emscripten_worker_respond_provisionally__proxy: 'sync',
   emscripten_worker_respond_provisionally: (data, size) => {
-    if (workerResponded) abort('already responded with final response!');
+    if (workerResponded) abort('already responded with final response');
     var transferObject = {
       'callbackId': workerCallbackId,
       'finalResponse': false,
@@ -766,7 +766,7 @@ var LibraryBrowser = {
 
   emscripten_worker_respond__proxy: 'sync',
   emscripten_worker_respond: (data, size) => {
-    if (workerResponded) abort('already responded with final response!');
+    if (workerResponded) abort('already responded with final response');
     workerResponded = true;
     var transferObject = {
       'callbackId': workerCallbackId,

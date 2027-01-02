@@ -816,7 +816,7 @@ var LibraryPThread = {
       try {
         if (name == '#canvas') {
           if (!Module['canvas']) {
-            err(`pthread_create: could not find canvas with ID "${name}" to transfer to thread!`);
+            err(`pthread_create: could not find canvas with ID "${name}" to transfer to thread`);
             error = EINVAL;
             break;
           }
@@ -832,12 +832,12 @@ var LibraryPThread = {
         } else if (!ENVIRONMENT_IS_PTHREAD) {
           var canvas = (Module['canvas'] && Module['canvas'].id === name) ? Module['canvas'] : document.querySelector(name);
           if (!canvas) {
-            err(`pthread_create: could not find canvas with ID "${name}" to transfer to thread!`);
+            err(`pthread_create: could not find canvas with ID "${name}" to transfer to thread`);
             error = EINVAL;
             break;
           }
           if (canvas.controlTransferredOffscreen) {
-            err(`pthread_create: cannot transfer canvas with ID "${name}" to thread, since the current thread does not have control over it!`);
+            err(`pthread_create: cannot transfer canvas with ID "${name}" to thread, since the current thread does not have control over it`);
             error = EPERM; // Operation not permitted, some other thread is accessing the canvas.
             break;
           }
@@ -866,7 +866,7 @@ var LibraryPThread = {
             // way to undo this in the spec)
             canvas.controlTransferredOffscreen = true;
           } else {
-            err(`pthread_create: cannot transfer control of canvas "${name}" to pthread, because current browser does not support OffscreenCanvas!`);
+            err(`pthread_create: cannot transfer control of canvas "${name}" to pthread, because current browser does not support OffscreenCanvas`);
             // If building with OFFSCREEN_FRAMEBUFFER=1 mode, we don't need to
             // be able to transfer control to offscreen, but WebGL can be
             // proxied from worker to main thread.
@@ -881,7 +881,7 @@ var LibraryPThread = {
           offscreenCanvases[offscreenCanvasInfo.id] = offscreenCanvasInfo;
         }
       } catch(e) {
-        err(`pthread_create: failed to transfer control of canvas "${name}" to OffscreenCanvas! Error: ${e}`);
+        err(`pthread_create: failed to transfer control of canvas "${name}" to OffscreenCanvas. Error: ${e}`);
         return EINVAL; // Hitting this might indicate an implementation bug or some other internal error
       }
     }
@@ -1342,7 +1342,7 @@ var LibraryPThread = {
       var worker = PThread.pthreads[targetThread];
       if (!worker) {
 #if ASSERTIONS
-        err(`Cannot send message to thread with ID ${targetThread}, unknown thread ID!`);
+        err(`Cannot send message to thread with ID ${targetThread}, unknown thread ID`);
 #endif
         return;
       }

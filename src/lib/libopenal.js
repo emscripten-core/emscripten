@@ -189,13 +189,13 @@ var LibraryOpenAL = {
             audioSrc.noteOn(startTime);
 #if OPENAL_DEBUG
             if (startOffset > 0.0) {
-              warnOnce(`The current browser does not support AudioBufferSourceNode.start(when, offset); method, so cannot play back audio with an offset ${startOffset} secs! Audio glitches will occur!`);
+              warnOnce(`The current browser does not support AudioBufferSourceNode.start(when, offset); method, so cannot play back audio with an offset ${startOffset} secs. Audio glitches will occur`);
             }
 #endif
           }
 #if OPENAL_DEBUG
           else {
-            warnOnce('Unable to start AudioBufferSourceNode playback! Not supported by the browser?');
+            warnOnce('Unable to start AudioBufferSourceNode playback. Not supported by the browser?');
           }
 
           dbg(`scheduleSourceAudio() queuing buffer ${buf.id} for source ${src.id} at ${startTime} (offset by ${startOffset})`);
@@ -1803,7 +1803,7 @@ var LibraryOpenAL = {
 
 #if OPENAL_DEBUG
       if (inputChannelCount > 2 || outputChannelCount > 2) {
-        dbg('The number of input or output channels is too high, capture might not work as expected!');
+        dbg('The number of input or output channels is too high, capture might not work as expected');
       }
 #endif
 

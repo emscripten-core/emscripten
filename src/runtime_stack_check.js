@@ -56,12 +56,12 @@ function checkStackCookie() {
   const val1 = {{{ makeGetValue('max', 0, 'u32') }}};
   const val2 = {{{ makeGetValue('max', 4, 'u32') }}};
   if (val1 != stackCookie1 || val2 != stackCookie2) {
-    abort(`Stack overflow! Stack cookie has been overwritten at ${ptrToString(max)}, expected hex dwords ${u32ToHexString(stackCookie2)} and ${u32ToHexString(stackCookie1)}, but received ${u32ToHexString(val2)} ${u32ToHexString(val1)}`);
+    abort(`Stack overflow: Stack cookie has been overwritten at ${ptrToString(max)}, expected hex dwords ${u32ToHexString(stackCookie2)} and ${u32ToHexString(stackCookie1)}, but received ${u32ToHexString(val2)} ${u32ToHexString(val1)}`);
   }
 #if CHECK_NULL_WRITES
   // Also test the global address 0 for integrity.
   if ({{{ makeGetValue(0, 0, 'u32') }}} != 0x63736d65 /* 'emsc' */) {
-    abort('Runtime error: The application has corrupted its heap memory area (address zero)!');
+    abort('Runtime error: The application has corrupted its heap memory area (address zero)');
   }
 #endif
 }

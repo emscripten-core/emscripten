@@ -15,7 +15,7 @@ var LibraryWebGL2 = {
       if (index < 0 || index >= stringiCache.length) {
         GL.recordError(GL_INVALID_VALUE);
 #if GL_ASSERTIONS
-        err(`GL_INVALID_VALUE in glGetStringi: index out of range (${index})!`);
+        err(`GL_INVALID_VALUE in glGetStringi: index out of range (${index})`);
 #endif
         return 0;
       }
@@ -28,7 +28,7 @@ var LibraryWebGL2 = {
         if (index < 0 || index >= stringiCache.length) {
           GL.recordError(GL_INVALID_VALUE);
 #if GL_ASSERTIONS
-          err(`GL_INVALID_VALUE in glGetStringi: index out of range (${index}) in a call to GL_EXTENSIONS!`);
+          err(`GL_INVALID_VALUE in glGetStringi: index out of range (${index}) in a call to GL_EXTENSIONS`);
 #endif
           return 0;
         }
@@ -36,7 +36,7 @@ var LibraryWebGL2 = {
       default:
         GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-        err(`GL_INVALID_ENUM in glGetStringi: Unknown parameter ${name}!`);
+        err(`GL_INVALID_ENUM in glGetStringi: Unknown parameter ${name}`);
 #endif
         return 0;
     }
@@ -50,7 +50,7 @@ var LibraryWebGL2 = {
 #if GL_TRACK_ERRORS
     if (bufSize < 0) {
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetInternalformativ(target=${target}, internalformat=${internalformat}, pname=${pname}, bufSize=${bufSize}, params=${params}): Function called with bufSize < 0!`);
+      err(`GL_INVALID_VALUE in glGetInternalformativ(target=${target}, internalformat=${internalformat}, pname=${pname}, bufSize=${bufSize}, params=${params}): Function called with bufSize < 0`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -59,7 +59,7 @@ var LibraryWebGL2 = {
       // GLES3 specification does not specify how to behave if values is a null pointer. Since calling this function does not make sense
       // if values == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetInternalformativ(target=${target}, internalformat=${internalformat}, pname=${pname}, bufSize=${bufSize}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetInternalformativ(target=${target}, internalformat=${internalformat}, pname=${pname}, bufSize=${bufSize}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -94,7 +94,7 @@ var LibraryWebGL2 = {
       // GLES2 specification does not specify how to behave if data is a null pointer. Since calling this function does not make sense
       // if data == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetBufferParameteri64v(target=${target}, value=${value}, data=0): Function called with null out data pointer!`);
+      err(`GL_INVALID_VALUE in glGetBufferParameteri64v(target=${target}, value=${value}, data=0): Function called with null out data pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -109,7 +109,7 @@ var LibraryWebGL2 = {
       // GLES2 specification does not specify how to behave if data is a null pointer. Since calling this function does not make sense
       // if data == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetBufferSubData(target=${target}, offset=${offset}, size=${size}, data=0): Function called with null out data pointer!`);
+      err(`GL_INVALID_VALUE in glGetBufferSubData(target=${target}, offset=${offset}, size=${size}, data=0): Function called with null out data pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -216,7 +216,7 @@ var LibraryWebGL2 = {
       // GLES2 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if p == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetQueryiv(target=${target}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetQueryiv(target=${target}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -231,7 +231,7 @@ var LibraryWebGL2 = {
       // GLES2 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if p == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetQueryObjectuiv(id=${id}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetQueryObjectuiv(id=${id}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -320,7 +320,7 @@ var LibraryWebGL2 = {
       // GLES3 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if p == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetSamplerParameterfv(sampler=${sampler}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetSamplerParameterfv(sampler=${sampler}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -335,7 +335,7 @@ var LibraryWebGL2 = {
       // GLES3 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if p == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetSamplerParameteriv(sampler=${sampler}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetSamplerParameteriv(sampler=${sampler}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -410,7 +410,7 @@ var LibraryWebGL2 = {
       // GLES2 specification does not specify how to behave if data is a null pointer. Since calling this function does not make sense
       // if data == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetInteger(64)i_v(target=${target}, index=${index}, data=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetInteger(64)i_v(target=${target}, index=${index}, data=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -435,7 +435,7 @@ var LibraryWebGL2 = {
             default: {
               GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-              err('GL_INVALID_ENUM in glGetInteger(64)i_v(' + target + ') and it returns null!');
+              err(`GL_INVALID_ENUM in glGetInteger(64)i_v(${target}) and it returns null`);
 #endif
               return;
             }
@@ -445,7 +445,7 @@ var LibraryWebGL2 = {
         } else {
           GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-          err('GL_INVALID_ENUM in glGetInteger(64)i_v: Unknown object returned from WebGL getIndexedParameter(' + target + ')!');
+          err(`GL_INVALID_ENUM in glGetInteger(64)i_v: Unknown object returned from WebGL getIndexedParameter(${target})`);
 #endif
           return;
         }
@@ -453,7 +453,7 @@ var LibraryWebGL2 = {
       default:
         GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-        err('GL_INVALID_ENUM in glGetInteger(64)i_v: Native code calling glGetInteger(64)i_v(' + target + ') and it returns ' + result + ' of type ' + typeof(result) + '!');
+        err(`GL_INVALID_ENUM in glGetInteger(64)i_v: Native code calling glGetInteger(64)i_v(${target}) and it returns ${result} of type ${typeof(result)}`);
 #endif
         return;
     }
@@ -497,7 +497,7 @@ var LibraryWebGL2 = {
       // GLES2 specification does not specify how to behave if uniformIndices is a null pointer. Since calling this function does not make sense
       // if uniformIndices == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetUniformIndices(program=${program}, uniformCount=${uniformCount}, uniformNames=${uniformNames}, uniformIndices=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetUniformIndices(program=${program}, uniformCount=${uniformCount}, uniformNames=${uniformNames}, uniformIndices=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -530,7 +530,7 @@ var LibraryWebGL2 = {
       // GLES2 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if params == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetActiveUniformsiv(program=${program}, uniformCount=${uniformCount}, uniformIndices=${uniformIndices}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetActiveUniformsiv(program=${program}, uniformCount=${uniformCount}, uniformIndices=${uniformIndices}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -568,7 +568,7 @@ var LibraryWebGL2 = {
       // GLES2 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if params == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetActiveUniformBlockiv(program=${program}, uniformBlockIndex=${uniformBlockIndex}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetActiveUniformBlockiv(program=${program}, uniformBlockIndex=${uniformBlockIndex}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -689,7 +689,7 @@ var LibraryWebGL2 = {
       // GLES3 specification does not specify how to behave if bufSize < 0, however in the spec wording for glGetInternalformativ, it does say that GL_INVALID_VALUE should be raised,
       // so raise GL_INVALID_VALUE here as well.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetSynciv(sync=${sync}, pname=${pname}, bufSize=${bufSize}, length=${length}, values=${values}): Function called with bufSize < 0!`);
+      err(`GL_INVALID_VALUE in glGetSynciv(sync=${sync}, pname=${pname}, bufSize=${bufSize}, length=${length}, values=${values}): Function called with bufSize < 0`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -698,7 +698,7 @@ var LibraryWebGL2 = {
       // GLES3 specification does not specify how to behave if values is a null pointer. Since calling this function does not make sense
       // if values == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetSynciv(sync=${sync}, pname=${pname}, bufSize=${bufSize}, length=${length}, values=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetSynciv(sync=${sync}, pname=${pname}, bufSize=${bufSize}, length=${length}, values=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -860,21 +860,21 @@ var LibraryWebGL2 = {
   glProgramParameteri: (program, pname, value) => {
     GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-    err('GL_INVALID_ENUM in glProgramParameteri: WebGL does not support binary shader formats! Calls to glProgramParameteri always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_ENUM in glProgramParameteri: WebGL does not support binary shader formats. Calls to glProgramParameteri always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 
   glGetProgramBinary: (program, bufSize, length, binaryFormat, binary) => {
     GL.recordError(GL_INVALID_OPERATION);
 #if GL_ASSERTIONS
-    err('GL_INVALID_OPERATION in glGetProgramBinary: WebGL does not support binary shader formats! Calls to glGetProgramBinary always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_OPERATION in glGetProgramBinary: WebGL does not support binary shader formats. Calls to glGetProgramBinary always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 
   glProgramBinary: (program, binaryFormat, binary, length) => {
     GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-    err('GL_INVALID_ENUM in glProgramBinary: WebGL does not support binary shader formats! Calls to glProgramBinary always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
+    err('GL_INVALID_ENUM in glProgramBinary: WebGL does not support binary shader formats. Calls to glProgramBinary always fail. See https://registry.khronos.org/webgl/specs/latest/2.0/#5.4');
 #endif
   },
 
@@ -891,7 +891,7 @@ var LibraryWebGL2 = {
 #if GL_TRACK_ERRORS
     if (!cb) {
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glVertexAttribIPointer(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})!`);
+      err(`GL_INVALID_VALUE in glVertexAttribIPointer(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;

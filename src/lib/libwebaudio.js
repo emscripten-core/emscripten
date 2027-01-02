@@ -88,7 +88,7 @@ var LibraryWebAudio = {
   emscripten_create_audio_context: (options) => {
     // Safari added unprefixed AudioContext support in Safari 14.5 on iOS: https://caniuse.com/audio-api
 #if ASSERTIONS
-    if (!globalThis.AudioContext) console.error('emscripten_create_audio_context failed! Web Audio is not supported.');
+    if (!globalThis.AudioContext) console.error('emscripten_create_audio_context failed: Web Audio is not supported.');
 #endif
 
     // Converts AUDIO_CONTEXT_RENDER_SIZE_* into AudioContextRenderSizeCategory
@@ -177,8 +177,8 @@ var LibraryWebAudio = {
     assert(stackLowestAddress != 0, 'AudioWorklets require a dedicated stack space for audio data marshalling between Wasm and JS');
     assert(stackLowestAddress % 16 == 0, `AudioWorklet stack should be aligned to 16 bytes (was ${stackLowestAddress} == ${stackLowestAddress%16} mod 16) Use e.g. memalign(16, stackSize) to align the stack`);
     assert(stackSize != 0, 'AudioWorklets require a dedicated stack space for audio data marshalling between Wasm and JS');
-    assert(stackSize % 16 == 0, `AudioWorklet stack size should be a multiple of 16 bytes! (was ${stackSize} == ${stackSize%16} mod 16)`);
-    assert(!audioContext.audioWorkletInitialized, `emscripten_create_wasm_audio_worklet() was already called for AudioContext ${contextHandle}! Only call this function once per AudioContext`);
+    assert(stackSize % 16 == 0, `AudioWorklet stack size should be a multiple of 16 bytes (was ${stackSize} == ${stackSize%16} mod 16)`);
+    assert(!audioContext.audioWorkletInitialized, `emscripten_create_wasm_audio_worklet() was already called for AudioContext ${contextHandle}. Only call this function once per AudioContext`);
     audioContext.audioWorkletInitialized = 1;
 #if PTHREADS
     assert(pthreadPtr);
@@ -193,7 +193,7 @@ var LibraryWebAudio = {
 
     var audioWorkletCreationFailed = () => {
 #if ASSERTIONS || WEBAUDIO_DEBUG
-      dbg(`_emscripten_create_audio_worklet() addModule() failed!`);
+      dbg(`_emscripten_create_audio_worklet() addModule() failed`);
 #endif
       {{{ makeDynCall('viip', 'callback') }}}(contextHandle, EM_FALSE, userData);
     };

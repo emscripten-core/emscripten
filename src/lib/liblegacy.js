@@ -23,7 +23,7 @@ legacyFuncs = {
   // writes.
   $writeStringToMemory__docs: '/** @deprecated @param {boolean=} dontAddNull */',
   $writeStringToMemory: (string, buffer, dontAddNull) => {
-    warnOnce('writeStringToMemory is deprecated and should not be called! Use stringToUTF8() instead!');
+    warnOnce('writeStringToMemory is deprecated and should not be called. Use stringToUTF8() instead');
 
     var /** @type {number} */ lastChar, /** @type {number} */ end;
     if (dontAddNull) {

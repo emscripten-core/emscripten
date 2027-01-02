@@ -30,7 +30,7 @@ var mainArgs = undefined;
 #endif
 #if ASSERTIONS
 #if '$runDependencies' in addedLibraryItems
-  assert(runDependencies == 0, 'cannot call main when async dependencies remain! (listen on Module["onRuntimeInitialized"])');
+  assert(runDependencies == 0, 'cannot call main when async dependencies remain (listen on Module["onRuntimeInitialized"])');
 #endif
   assert(typeof onPreRuns === 'undefined' || onPreRuns.length == 0, 'cannot call main when preRun functions remain to be called');
 #endif

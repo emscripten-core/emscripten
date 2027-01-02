@@ -687,7 +687,7 @@ function charCode(char) {
 function makeDynCall(sig, funcPtr, promising = false) {
   assert(
     !sig.includes('j'),
-    'Cannot specify 64-bit signatures ("j" in signature string) with makeDynCall!',
+    'Cannot specify 64-bit signatures ("j" in signature string) with makeDynCall',
   );
   assert(!(DYNCALLS && promising), 'DYNCALLS cannot be used with JSPI');
 
@@ -734,7 +734,7 @@ Please update to new syntax.`);
     if (DYNCALLS) {
       if (!hasExportedSymbol(`dynCall_${sig}`)) {
         if (ASSERTIONS) {
-          return `((${args}) => abort('Internal Error! Attempted to invoke wasm function pointer with signature "${sig}", but no such functions have gotten exported!'))`;
+          return `((${args}) => abort('Internal Error: Attempted to invoke wasm function pointer with signature "${sig}", but no such functions have gotten exported'))`;
         } else {
           return `((${args}) => {} /* a dynamic function call to signature ${sig}, but there are no exported function pointers with that signature, so this path should never be taken. Build with ASSERTIONS enabled to validate. */)`;
         }
@@ -748,7 +748,7 @@ Please update to new syntax.`);
   if (DYNCALLS) {
     if (!hasExportedSymbol(`dynCall_${sig}`)) {
       if (ASSERTIONS) {
-        return `((${args}) => abort('Internal Error! Attempted to invoke wasm function pointer with signature "${sig}", but no such functions have gotten exported!'))`;
+        return `((${args}) => abort('Internal Error: Attempted to invoke wasm function pointer with signature "${sig}", but no such functions have gotten exported'))`;
       } else {
         return `((${args}) => {} /* a dynamic function call to signature ${sig}, but there are no exported function pointers with that signature, so this path should never be taken. Build with ASSERTIONS enabled to validate. */)`;
       }

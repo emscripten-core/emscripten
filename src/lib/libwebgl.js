@@ -85,7 +85,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
         && type != GL_UNSIGNED_SHORT_5_5_5_1 - GL_BYTE
         && type != GL_UNSIGNED_SHORT_5_6_5 - GL_BYTE
         && type != GL_HALF_FLOAT_OES - GL_BYTE) {
-        err(`Invalid WebGL type 0x${(type+GL_BYTE).toString()} passed to $heapObjectForWebGLType!`);
+        err(`Invalid WebGL type 0x${(type+GL_BYTE).toString()} passed to $heapObjectForWebGLType`);
       }
 #endif
     return HEAPU16;
@@ -374,7 +374,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
         } else {
           GL.recordError(GL_INVALID_OPERATION);
 #if GL_ASSERTIONS
-          err(`GL_INVALID_OPERATION in ${functionName}: GLctx.${createFunction} returned null - most likely GL context is lost!`);
+          err(`GL_INVALID_OPERATION in ${functionName}: GLctx.${createFunction} returned null - most likely GL context is lost`);
 #endif
         }
         {{{ makeSetValue('buffers', 'i*4', 'id', 'i32') }}};
@@ -593,9 +593,9 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // for the first time before uniforms have been populated. So ignore this validation if the handle array is not present.
       if (objectID != 0 && objectHandleArray) {
         if (objectHandleArray[objectID] === null) {
-          err(`${callerFunctionName} called with an already deleted ${objectReadableType} ID ${objectID}!`);
+          err(`${callerFunctionName} called with an already deleted ${objectReadableType} ID ${objectID}`);
         } else if (!(objectID in objectHandleArray)) {
-          err(`${callerFunctionName} called with a nonexisting ${objectReadableType} ID ${objectID}!`);
+          err(`${callerFunctionName} called with a nonexisting ${objectReadableType} ID ${objectID}`);
         }
       }
     },
@@ -633,21 +633,21 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
             }
           }
 #endif
-          err(`Invalid vertex attribute data type GLenum ${dataType} passed to GL function!`);
+          err(`Invalid vertex attribute data type GLenum ${dataType} passed to GL function`);
       }
       if (dimension == GL_BGRA) {
-        err('WebGL does not support size=GL_BGRA in a call to glVertexAttribPointer! Please use size=4 and type=GL_UNSIGNED_BYTE instead');
+        err('WebGL does not support size=GL_BGRA in a call to glVertexAttribPointer. Please use size=4 and type=GL_UNSIGNED_BYTE instead');
       } else if (dimension < 1 || dimension > 4) {
         err(`Invalid dimension=${dimension} in call to glVertexAttribPointer, must be 1,2,3 or 4.`);
       }
       if (stride < 0 || stride > 255) {
-        err(`Invalid stride=${stride} in call to glVertexAttribPointer. Note that maximum supported stride in WebGL is 255!`);
+        err(`Invalid stride=${stride} in call to glVertexAttribPointer. Note that maximum supported stride in WebGL is 255`);
       }
       if (offset % sizeBytes != 0) {
-        err(`GL spec section 6.4 error: vertex attribute data offset of ${offset} bytes should have been a multiple of the data type size that was used: GLenum ${dataType} has size of ${sizeBytes} bytes!`);
+        err(`GL spec section 6.4 error: vertex attribute data offset of ${offset} bytes should have been a multiple of the data type size that was used: GLenum ${dataType} has size of ${sizeBytes} bytes`);
       }
       if (stride % sizeBytes != 0) {
-        err(`GL spec section 6.4 error: vertex attribute data stride of ${stride} bytes should have been a multiple of the data type size that was used: GLenum ${dataType} has size of ${sizeBytes} bytes!`);
+        err(`GL spec section 6.4 error: vertex attribute data stride of ${stride} bytes should have been a multiple of the data type size that was used: GLenum ${dataType} has size of ${sizeBytes} bytes`);
       }
     },
 #endif
@@ -1137,9 +1137,9 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if GL_DEBUG
       if (contextHandle && !GL.contexts[contextHandle]) {
 #if PTHREADS
-        dbg(`GL.makeContextCurrent() failed! WebGL context ${contextHandle} does not exist, or was created on another thread!`);
+        dbg(`GL.makeContextCurrent() failed: WebGL context ${contextHandle} does not exist, or was created on another thread`);
 #else
-        dbg(`GL.makeContextCurrent() failed! WebGL context ${contextHandle} does not exist!`);
+        dbg(`GL.makeContextCurrent() failed: WebGL context ${contextHandle} does not exist`);
 #endif
       }
 #endif
@@ -1306,7 +1306,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
             GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
             // This occurs e.g. if one attempts GL_UNMASKED_VENDOR_WEBGL when it is not supported.
-            err(`GL_INVALID_ENUM in glGetString: Received empty parameter for query name ${name_}!`);
+            err(`GL_INVALID_ENUM in glGetString: Received empty parameter for query name ${name_}`);
 #endif
           }
 #endif
@@ -1339,7 +1339,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
         default:
           GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-          err(`GL_INVALID_ENUM in glGetString: Unknown parameter ${name_}!`);
+          err(`GL_INVALID_ENUM in glGetString: Unknown parameter ${name_}`);
 #endif
 #endif
           // fall through
@@ -1357,7 +1357,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     // instead of doing anything random.
     if (!p) {
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGet${type}v(name=${name_}: Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGet${type}v(name=${name_}: Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -1372,7 +1372,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
         if (type != EM_FUNC_SIG_PARAM_I && type != EM_FUNC_SIG_PARAM_J) {
           GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-          err(`GL_INVALID_ENUM in glGet${type}v(GL_SHADER_BINARY_FORMATS): Invalid parameter type!`);
+          err(`GL_INVALID_ENUM in glGet${type}v(GL_SHADER_BINARY_FORMATS): Invalid parameter type`);
 #endif
         }
 #endif
@@ -1438,7 +1438,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
         case 'string':
           GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-          err(`GL_INVALID_ENUM in glGet${type}v(${name}) on a name which returns a string!`);
+          err(`GL_INVALID_ENUM in glGet${type}v(${name}) on a name which returns a string`);
 #endif
           return;
         case 'object':
@@ -1474,7 +1474,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
               default: {
                 GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-                err(`GL_INVALID_ENUM in glGet${type}v(${name}) and it returns null!`);
+                err(`GL_INVALID_ENUM in glGet${type}v(${name}) and it returns null`);
 #endif
                 return;
               }
@@ -1502,7 +1502,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if GL_TRACK_ERRORS
             } catch(e) {
               GL.recordError(GL_INVALID_ENUM);
-              err(`GL_INVALID_ENUM in glGet${type}v: Unknown object returned from WebGL getParameter(${name_})! (error: ${e})`);
+              err(`GL_INVALID_ENUM in glGet${type}v: Unknown object returned from WebGL getParameter(${name_}) (error: ${e})`);
               return;
             }
 #endif
@@ -1511,7 +1511,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if GL_TRACK_ERRORS
         default:
           GL.recordError(GL_INVALID_ENUM);
-          err(`GL_INVALID_ENUM in glGet${type}v: Native code calling glGet${type}v(${name_}) and it returns ${result} of type ${typeof(result)}!`);
+          err(`GL_INVALID_ENUM in glGet${type}v: Native code calling glGet${type}v(${name_}) and it returns ${result} of type ${typeof(result)}`);
           return;
 #endif
       }
@@ -1592,7 +1592,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
   $computeUnpackAlignedImageSize: (width, height, sizePerPixel) => {
     function roundedToNextMultipleOf(x, y) {
 #if GL_ASSERTIONS
-      assert((y & (y-1)) === 0, 'Unpack alignment must be a power of 2! (Allowed values per WebGL spec are 1, 2, 4 or 8)');
+      assert((y & (y-1)) === 0, 'Unpack alignment must be a power of 2 (Allowed values per WebGL spec are 1, 2, 4 or 8)');
 #endif
       return (x + y - 1) & -y;
     }
@@ -1631,7 +1631,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       && format != GL_LUMINANCE
       && format != GL_RED
       && format != GL_RED_INTEGER) {
-      err(`Invalid format=${ptrToString(format)} passed to function colorChannelsInGlTextureFormat()!`);
+      err(`Invalid format=${ptrToString(format)} passed to function colorChannelsInGlTextureFormat()`);
     }
 #endif
     return colorChannels[format - GL_DEPTH_COMPONENT]||1;
@@ -1744,7 +1744,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     if (!pixelData) {
       GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-      err(`GL_INVALID_ENUM in glReadPixels: Unrecognized combination of type=${type} and format=${format}!`);
+      err(`GL_INVALID_ENUM in glReadPixels: Unrecognized combination of type=${type} and format=${format}`);
 #endif
       return;
     }
@@ -1765,7 +1765,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // pointer. Since calling this function does not make sense if p == null,
       // issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetTexParameterfv(target=${target}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetTexParameterfv(target=${target}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -1779,7 +1779,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // pointer. Since calling this function does not make sense if p == null,
       // issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetTexParameteriv(target=${target}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetTexParameteriv(target=${target}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -1849,7 +1849,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // pointer. Since calling this function does not make sense if data ==
       // null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetBufferParameteriv(target=${target}, value=${value}, data=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetBufferParameteriv(target=${target}, value=${value}, data=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -1970,7 +1970,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // GLES2 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if p == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetQueryivEXT(target=${target}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetQueryivEXT(target=${target}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -1984,7 +1984,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // GLES2 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if p == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetQueryObject(u)ivEXT(id=${id}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetQueryObject(u)ivEXT(id=${id}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -2010,7 +2010,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // GLES2 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if p == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetQueryObject(u)i64vEXT(id=${id}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetQueryObject(u)i64vEXT(id=${id}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -2078,7 +2078,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // GLES2 specification does not specify how to behave if params is a null pointer. Since calling this function does not make sense
       // if params == null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetRenderbufferParameteriv(target=${target}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetRenderbufferParameteriv(target=${target}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -2101,7 +2101,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // pointer. Since calling this function does not make sense if params ==
       // null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetUniform*v(program=${program}, location=${location}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetUniform*v(program=${program}, location=${location}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -2195,7 +2195,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if !GL_TRACK_ERRORS && ASSERTIONS
     // In -sGL_TRACK_ERRORS=0 build mode do not allow calling glUniform*()
     // without an active GL program.
-    assert(GLctx.currentProgram, 'Attempted to call glUniform*()/webglGetUniformLocation() without an active GL program set! (build with -sGL_TRACK_ERRORS for standards-conformant behavior)');
+    assert(GLctx.currentProgram, 'Attempted to call glUniform*()/webglGetUniformLocation() without an active GL program set (build with -sGL_TRACK_ERRORS for standards-conformant behavior)');
 #endif
 
     return webglGetProgramUniformLocation(GLctx.currentProgram, location);
@@ -2265,7 +2265,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     name = UTF8ToString(name);
 
 #if GL_ASSERTIONS
-    assert(!name.includes(' '), `Uniform names passed to glGetUniformLocation() should not contain spaces! (received "${name}")`);
+    assert(!name.includes(' '), `Uniform names passed to glGetUniformLocation() should not contain spaces (received "${name}")`);
 #endif
 
     if (program = GL.programs[program]) {
@@ -2287,7 +2287,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // If user passed an array accessor "[index]", parse the array index off the accessor.
       if (leftBrace > 0) {
   #if GL_ASSERTIONS
-        assert(name.slice(leftBrace + 1).length == 1 || !isNaN(jstoi_q(name.slice(leftBrace + 1))), `Malformed input parameter name "${name}" passed to glGetUniformLocation!`);
+        assert(name.slice(leftBrace + 1).length == 1 || !isNaN(jstoi_q(name.slice(leftBrace + 1))), `Malformed input parameter name "${name}" passed to glGetUniformLocation`);
   #endif
         arrayIndex = jstoi_q(name.slice(leftBrace + 1)) >>> 0; // "index]", coerce parseInt(']') with >>>0 to treat "foo[]" as "foo[0]" and foo[-1] as unsigned out-of-bounds.
         uniformBaseName = name.slice(0, leftBrace);
@@ -2327,7 +2327,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // pointer. Since calling this function does not make sense if params ==
       // null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetVertexAttrib*v(index=${index}, pname=${pname}, params=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetVertexAttrib*v(index=${index}, pname=${pname}, params=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -2383,7 +2383,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // pointer. Since calling this function does not make sense if pointer ==
       // null, issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetVertexAttribPointerv(index=${index}, pname=${pname}, pointer=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetVertexAttribPointerv(index=${index}, pname=${pname}, pointer=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -3108,8 +3108,8 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if ASSERTIONS
     // These are not expected to be meaningful in WebGL, but issue a warning if
     // they are present, to give some diagnostics about if they are present.
-    if (source.includes('__FILE__')) warnOnce(`When compiling shader: ${source}: Preprocessor variable __FILE__ is not handled by -sGL_EXPLICIT_UNIFORM_LOCATION/-sGL_EXPLICIT_UNIFORM_BINDING options!`);
-    if (source.includes('__LINE__')) warnOnce(`When compiling shader: ${source}: Preprocessor variable __LINE__ is not handled by -sGL_EXPLICIT_UNIFORM_LOCATION/-sGL_EXPLICIT_UNIFORM_BINDING options!`);
+    if (source.includes('__FILE__')) warnOnce(`When compiling shader: ${source}: Preprocessor variable __FILE__ is not handled by -sGL_EXPLICIT_UNIFORM_LOCATION/-sGL_EXPLICIT_UNIFORM_BINDING options`);
+    if (source.includes('__LINE__')) warnOnce(`When compiling shader: ${source}: Preprocessor variable __LINE__ is not handled by -sGL_EXPLICIT_UNIFORM_LOCATION/-sGL_EXPLICIT_UNIFORM_BINDING options`);
 #endif
     // Remove comments and C-preprocess the input shader first, so that we can
     // appropriately parse the layout location directives.
@@ -3133,7 +3133,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       explicitUniformLocations[match[5]] = Number(match[1]);
 #if GL_TRACK_ERRORS
       if (!(explicitUniformLocations[match[5]] >= 0 && explicitUniformLocations[match[5]] < 1048576)) {
-        err(`Specified an out of range layout(location=x) directive "${explicitUniformLocations[match[5]]}"! (${match[0]})`);
+        err(`Specified an out of range layout(location=x) directive "${explicitUniformLocations[match[5]]}" (${match[0]})`);
         GL.recordError(GL_INVALID_VALUE);
         return;
       }
@@ -3194,7 +3194,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if GL_TRACK_ERRORS
       var numBindingPoints = GLctx.getParameter(bindingsType);
       if (!(binding >= 0 && binding + arrayLength <= numBindingPoints)) {
-        err(`Specified an out of range layout(binding=x) directive "${binding}"! (${bindingMatch[0]}). Valid range is [0, ${numBindingPoints}-1]`);
+        err(`Specified an out of range layout(binding=x) directive "${binding}" (${bindingMatch[0]}). Valid range is [0, ${numBindingPoints}-1]`);
         GL.recordError(GL_INVALID_VALUE);
         return;
       }
@@ -3264,7 +3264,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // pointer. Since calling this function does not make sense if p == null,
       // issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetShaderiv(shader=${shader}, pname=${pname}, p=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetShaderiv(shader=${shader}, pname=${pname}, p=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -3300,7 +3300,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // pointer. Since calling this function does not make sense if p == null,
       // issue a GL error to notify user about it.
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetProgramiv(program=${program}, pname=${pname}, p=0): Function called with null out pointer!`);
+      err(`GL_INVALID_VALUE in glGetProgramiv(program=${program}, pname=${pname}, p=0): Function called with null out pointer`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -3311,7 +3311,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 
     if (program >= GL.counter) {
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glGetProgramiv(program=${program}, pname=${pname}, p=${ptrToString(p)}): The specified program object name was not generated by GL!`);
+      err(`GL_INVALID_VALUE in glGetProgramiv(program=${program}, pname=${pname}, p=${ptrToString(p)}): The specified program object name was not generated by GL`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -3706,7 +3706,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if GL_TRACK_ERRORS
     if (!cb) {
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glVertexAttribPointer(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})!`);
+      err(`GL_INVALID_VALUE in glVertexAttribPointer(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -3738,7 +3738,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if GL_TRACK_ERRORS
     if (!cb) {
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glEnableVertexAttribArray(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})!`);
+      err(`GL_INVALID_VALUE in glEnableVertexAttribArray(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -3755,7 +3755,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #if GL_TRACK_ERRORS
     if (!cb) {
 #if GL_ASSERTIONS
-      err(`GL_INVALID_VALUE in glDisableVertexAttribArray(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})!`);
+      err(`GL_INVALID_VALUE in glDisableVertexAttribArray(index=${index}): index must be in the range 0 <= index < GL_MAX_VERTEX_ATTRIBS (${GL.currentContext.maxVertexAttribs})`);
 #endif
       GL.recordError(GL_INVALID_VALUE);
       return;
@@ -3839,7 +3839,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
   glShaderBinary: (count, shaders, binaryformat, binary, length) => {
     GL.recordError(GL_INVALID_ENUM);
 #if GL_ASSERTIONS
-    err('GL_INVALID_ENUM in glShaderBinary: WebGL does not support binary shader formats! Calls to glShaderBinary always fail.');
+    err('GL_INVALID_ENUM in glShaderBinary: WebGL does not support binary shader formats. Calls to glShaderBinary always fail.');
 #endif
   },
 
