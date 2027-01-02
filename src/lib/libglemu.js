@@ -78,7 +78,7 @@ var LibraryGLEmulation = {
     pointSize: 1.0,
 
     // VAO support
-    vaos: [],
+    vaos: [null],
     currentVao: null,
     enabledVertexAttribArrays: {}, // helps with vao cleanups
 
@@ -405,23 +405,6 @@ var LibraryGLEmulation = {
 
       // Do some automatic rewriting to work around GLSL differences. Note that this must be done in
       // tandem with the rest of the program, by itself it cannot suffice.
-      // Note that we need to remember shader types for this rewriting, saving sources makes it easier to debug.
-      GL.shaderInfos = {};
-#if GL_DEBUG
-      GL.shaderSources = {};
-      GL.shaderOriginalSources = {};
-#endif
-      var orig_glCreateShader = _glCreateShader;
-      _glCreateShader = _emscripten_glCreateShader = (shaderType) => {
-        var id = orig_glCreateShader(shaderType);
-        GL.shaderInfos[id] = {
-          type: shaderType,
-          ftransform: false
-        };
-        return id;
-      };
-      {{{ copySigs('glCreateShader') }}}
-
       function ensurePrecision(source) {
         if (!/precision +(low|medium|high)p +float *;/.test(source)) {
           source = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n' + source;
@@ -436,11 +419,11 @@ var LibraryGLEmulation = {
         var source = GL.getSource(shader, count, string, length);
 #if GL_DEBUG
         dbg('glShaderSource: Input: \n' + source);
-        GL.shaderOriginalSources[shader] = source;
+        GL.shaders[shader].originalSource = source;
 #endif
         // XXX We add attributes and uniforms to shaders. The program can ask for the # of them, and see the
         // ones we generated, potentially confusing it? Perhaps we should hide them.
-        if (GL.shaderInfos[shader].type == GLctx.VERTEX_SHADER) {
+        if (GL.shaders[shader].shaderType == 'vs') {
           // Replace ftransform() with explicit project/modelview transforms, and add position and matrix info.
           var has_pm = source.search(/u_projection/) >= 0;
           var has_mm = source.search(/u_modelView/) >= 0;
@@ -467,7 +450,6 @@ var LibraryGLEmulation = {
           if (need_pv && !has_pv) source = 'attribute vec4 a_position; \n' + source;
           if (need_mm && !has_mm) source = 'uniform mat4 u_modelView; \n' + source;
           if (need_pm && !has_pm) source = 'uniform mat4 u_projection; \n' + source;
-          GL.shaderInfos[shader].ftransform = need_pm || need_mm || need_pv; // we will need to provide the fixed function stuff as attributes and uniforms
           for (var i = 0; i < GLImmediate.MAX_TEXTURES; i++) {
             // XXX To handle both regular texture mapping and cube mapping, we use vec4 for tex coordinates.
             old = source;
@@ -538,7 +520,7 @@ var LibraryGLEmulation = {
           source = ensurePrecision(source);
         }
 #if GL_DEBUG
-        GL.shaderSources[shader] = source;
+        GL.shaders[shader].rewrittenSource = source;
         dbg('glShaderSource: Output: \n' + source);
 #endif
         GLctx.shaderSource(GL.shaders[shader], source);
@@ -551,36 +533,13 @@ var LibraryGLEmulation = {
 #if GL_DEBUG
         if (!GLctx.getShaderParameter(GL.shaders[shader], GLctx.COMPILE_STATUS)) {
           dbg(`Failed to compile shader: ${GLctx.getShaderInfoLog(GL.shaders[shader])}`);
-          dbg(`Info: ${JSON.stringify(GL.shaderInfos[shader])}`);
-          dbg(`Original source: ${GL.shaderOriginalSources[shader]}`);
-          dbg(`Source: ${GL.shaderSources[shader]}`);
+          dbg(`Original source: ${GL.shaders[shader].originalSource}`);
+          dbg(`Source: ${GL.shaders[shader].rewrittenSource}`);
           abort('Shader compilation halt');
         }
 #endif
       };
       {{{ copySigs('glCompileShader') }}}
-
-      GL.programShaders = {};
-      var orig_glAttachShader = _glAttachShader;
-      _glAttachShader = _emscripten_glAttachShader = (program, shader) => {
-        GL.programShaders[program] ||= [];
-        GL.programShaders[program].push(shader);
-        orig_glAttachShader(program, shader);
-      };
-      {{{ copySigs('glAttachShader') }}}
-
-      var orig_glDetachShader = _glDetachShader;
-      _glDetachShader = _emscripten_glDetachShader = (program, shader) => {
-        var programShader = GL.programShaders[program];
-        if (!programShader) {
-          err(`WARNING: _glDetachShader received invalid program: ${program}`);
-          return;
-        }
-        var index = programShader.indexOf(shader);
-        programShader.splice(index, 1);
-        orig_glDetachShader(program, shader);
-      };
-      {{{ copySigs('glDetachShader') }}}
 
       var orig_glUseProgram = _glUseProgram;
       _glUseProgram = _emscripten_glUseProgram = (program) => {
@@ -588,44 +547,34 @@ var LibraryGLEmulation = {
         if (GL.debug) {
           dbg('[using program with shaders]');
           if (program) {
-            for (var shader of GL.programShaders[program]) {
-              dbg(`  shader ${shader}, original source: ${GL.shaderOriginalSources[shader]}`);
-              dbg(`         Source: ${GL.shaderSources[shader]}`);
+            for (var shader of [GL.programs[program]['vs'], GL.programs[program]['fs']]) {
+              if (!shader) continue;
+              dbg(`  shader ${shader.name}, original source: ${shader.originalSource}`);
+              dbg(`         Source: ${shader.rewrittenSource}`);
             }
           }
         }
 #endif
         if (GL.currProgram != program) {
           GLImmediate.currentRenderer = null; // This changes the FFP emulation shader program, need to recompute that.
-          GL.currProgram = program;
           GLImmediate.fixedFunctionProgram = 0;
           orig_glUseProgram(program);
+          GL.currProgram = GLctx.currentProgram?.name || 0;
         }
       }
       {{{ copySigs('glUseProgram') }}}
 
-      var orig_glDeleteProgram = _glDeleteProgram;
-      _glDeleteProgram = _emscripten_glDeleteProgram = (program) => {
-        orig_glDeleteProgram(program);
-        if (program == GL.currProgram) {
-          GLImmediate.currentRenderer = null; // This changes the FFP emulation shader program, need to recompute that.
-          GL.currProgram = 0;
-        }
-      };
-      {{{ copySigs('glDeleteProgram') }}}
-
       // If attribute 0 was not bound, bind it to 0 for WebGL performance reasons. Track if 0 is free for that.
-      var zeroUsedPrograms = {};
       var orig_glBindAttribLocation = _glBindAttribLocation;
       _glBindAttribLocation = _emscripten_glBindAttribLocation = (program, index, name) => {
-        if (index == 0) zeroUsedPrograms[program] = true;
+        if (index == 0 && GL.programs[program]) GL.programs[program].usesAttribZero = true;
         orig_glBindAttribLocation(program, index, name);
       };
       {{{ copySigs('glBindAttribLocation') }}}
 
       var orig_glLinkProgram = _glLinkProgram;
       _glLinkProgram = _emscripten_glLinkProgram = (program) => {
-        if (!(program in zeroUsedPrograms)) {
+        if (GL.programs[program] && !GL.programs[program].usesAttribZero) {
           GLctx.bindAttribLocation(GL.programs[program], 0, 'a_position');
         }
         orig_glLinkProgram(program);
@@ -638,12 +587,12 @@ var LibraryGLEmulation = {
         if (target == GLctx.ARRAY_BUFFER) {
           if (GLEmulation.currentVao) {
 #if ASSERTIONS
-            assert(GLEmulation.currentVao.arrayBuffer == buffer || GLEmulation.currentVao.arrayBuffer == 0 || buffer == 0, 'TODO: support for multiple array buffers in vao');
+            assert(!GLEmulation.currentVao.arrayBuffer?.name || GLEmulation.currentVao.arrayBuffer.name == buffer || !buffer, 'TODO: support for multiple array buffers in vao');
 #endif
-            GLEmulation.currentVao.arrayBuffer = buffer;
+            GLEmulation.currentVao.arrayBuffer = GL.getBuffer(buffer);
           }
         } else if (target == GLctx.ELEMENT_ARRAY_BUFFER) {
-          if (GLEmulation.currentVao) GLEmulation.currentVao.elementArrayBuffer = buffer;
+          if (GLEmulation.currentVao) GLEmulation.currentVao.elementArrayBuffer = GL.getBuffer(buffer);
         }
       };
       {{{ copySigs('glBindBuffer') }}}
@@ -1962,6 +1911,12 @@ var LibraryGLEmulation = {
       // we maintain a cache of renderers, optimized to not generate garbage
       var attributes = GLImmediate.liveClientAttributes;
       var cacheMap = GLImmediate.rendererCache;
+#if !GL_FFP_ONLY
+      // A program name can be recycled. Keep its renderers on the object.
+      if (GL.currProgram) {
+        cacheMap = GL.programs[GL.currProgram].rendererCache ??= GLImmediate.MapTreeLib.create();
+      }
+#endif
       var keyView = cacheMap.getStaticKeyView().reset();
 
       // By attrib state:
@@ -2012,8 +1967,6 @@ var LibraryGLEmulation = {
       keyView.next(enabledAttributesKey);
 
 #if !GL_FFP_ONLY
-      // By cur program:
-      keyView.next(GL.currProgram);
       if (!GL.currProgram) {
 #endif
         GLImmediate.TexEnvJIT.traverseState(keyView);
@@ -2066,14 +2019,9 @@ var LibraryGLEmulation = {
           var uTexMatrixPrefix = GLImmediate.useTextureMatrix ? 'u_textureMatrix' : null;
 
           if (useCurrProgram) {
-            if (GL.shaderInfos[GL.programShaders[GL.currProgram][0]].type == GLctx.VERTEX_SHADER) {
-              this.vertexShader = GL.shaders[GL.programShaders[GL.currProgram][0]];
-              this.fragmentShader = GL.shaders[GL.programShaders[GL.currProgram][1]];
-            } else {
-              this.vertexShader = GL.shaders[GL.programShaders[GL.currProgram][1]];
-              this.fragmentShader = GL.shaders[GL.programShaders[GL.currProgram][0]];
-            }
             this.program = GL.programs[GL.currProgram];
+            this.vertexShader = this.program['vs'];
+            this.fragmentShader = this.program['fs'];
             this.usedTexUnitList = [];
           } else {
             // IMPORTANT NOTE: If you parameterize the shader source based on any runtime values
@@ -2957,7 +2905,7 @@ var LibraryGLEmulation = {
       }
 
       if (emulatedElementArrayBuffer) {
-        GLctx.bindBuffer(GLctx.ELEMENT_ARRAY_BUFFER, GL.buffers[GLctx.currentElementArrayBufferBinding] || null);
+        GLctx.bindBuffer(GLctx.ELEMENT_ARRAY_BUFFER, GL.getBuffer(GLctx.currentElementArrayBufferBinding) || null);
       }
 
 #if !GL_UNSAFE_OPTS
@@ -3408,8 +3356,8 @@ var LibraryGLEmulation = {
       var id = GL.getNewId(GLEmulation.vaos);
       GLEmulation.vaos[id] = {
         id,
-        arrayBuffer: 0,
-        elementArrayBuffer: 0,
+        arrayBuffer: null,
+        elementArrayBuffer: null,
         enabledVertexAttribArrays: {},
         vertexAttribPointers: {},
         enabledClientStates: {},
@@ -3420,7 +3368,8 @@ var LibraryGLEmulation = {
   $emulGlDeleteVertexArrays: (n, vaos) => {
     for (var i = 0; i < n; i++) {
       var id = {{{ makeGetValue('vaos', 'i*4', 'i32') }}};
-      GLEmulation.vaos[id] = null;
+      if (!GLEmulation.vaos[id]) continue;
+      GL.releaseId(GLEmulation.vaos, id);
       if (GLEmulation.currentVao?.id == id) GLEmulation.currentVao = null;
     }
   },
@@ -3445,8 +3394,9 @@ var LibraryGLEmulation = {
     if (vao) {
       // replay vao
       var info = GLEmulation.vaos[vao];
-      _glBindBuffer(GLctx.ARRAY_BUFFER, info.arrayBuffer); // XXX overwrite current binding?
-      _glBindBuffer(GLctx.ELEMENT_ARRAY_BUFFER, info.elementArrayBuffer);
+      // A deleted buffer has name zero even if its old ID was reused.
+      _glBindBuffer(GLctx.ARRAY_BUFFER, info.arrayBuffer?.name || 0);
+      _glBindBuffer(GLctx.ELEMENT_ARRAY_BUFFER, info.elementArrayBuffer?.name || 0);
       for (var vaa in info.enabledVertexAttribArrays) {
         _glEnableVertexAttribArray(vaa);
       }

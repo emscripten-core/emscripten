@@ -269,31 +269,35 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #endif
 */
 
-    counter: 1, // 0 is reserved as 'null' in gl
-    buffers: [],
-#if FULL_ES3
-    mappedBuffers: {},
+    buffers: [null],
+#if FULL_ES2
+    // User-specified names outside the dense table are dictionary keys.
+    implicitBuffers: {},
+    liveBuffers: 0,
+    freeBufferIndices: [null],
 #endif
-    programs: [],
-    framebuffers: [],
-    renderbuffers: [],
-    textures: [],
-    shaders: [],
-    vaos: [],
+    // Programs and shaders share a single name space.
+    freeProgramOrShaderIds: [],
+    programs: [null],
+    framebuffers: [null],
+    renderbuffers: [null],
+    textures: [null],
+    shaders: [null],
+    vaos: [null],
 #if PTHREADS // with pthreads a context is a location in memory with some synchronized data between threads
     contexts: {},
 #else            // without pthreads, it's just an integer ID
-    contexts: [],
+    contexts: [null],
 #endif
     // DOM ID -> OffscreenCanvas mappings of <canvas> elements that have their
     // rendering control transferred to offscreen.
     offscreenCanvases: {},
     // on WebGL1 stores WebGLTimerQueryEXT, on WebGL2 WebGLQuery
-    queries: [],
+    queries: [null],
 #if MAX_WEBGL_VERSION >= 2
-    samplers: [],
-    transformFeedbacks: [],
-    syncs: [],
+    samplers: [null],
+    transformFeedbacks: [null],
+    syncs: [null],
 #endif
 
 #if FULL_ES2 || LEGACY_GL_EMULATION
@@ -336,21 +340,95 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       }
 #endif
     },
-    // Get a new ID for a texture/buffer/etc., while keeping the table dense and
-    // fast. Creation is fairly rare so it is worth optimizing lookups later.
-    getNewId: (table) => {
-      var ret = GL.counter++;
-      for (var i = table.length; i < ret; i++) {
-        table[i] = null;
-      }
+    getBuffer: (id) => {
 #if FULL_ES2
-      // Skip over any non-null elements that might have been created by
-      // glBindBuffer.
-      while (table[ret]) {
-        ret = GL.counter++;
+      if ((id >>> 0) >= GL.buffers.length) return GL.implicitBuffers[id];
+#endif
+      return GL.buffers[id];
+    },
+
+#if FULL_ES2
+    // Keep one candidate name per peak live buffer, regardless of the
+    // values passed to glBindBuffer. With N-1 live buffers, at least one
+    // name in [1, N] is available, even if the new candidate is taken.
+    claimBufferId: (requested) => {
+      var ids = GL.buffers.freeIds ??= [];
+      if (++GL.liveBuffers === GL.buffers.length) {
+        var next = GL.buffers.length;
+        var existing = GL.implicitBuffers[next];
+        if (existing) delete GL.implicitBuffers[next];
+        GL.buffers.push(existing ?? null);
+        GL.freeBufferIndices.push(existing ? null : ids.push(next) - 1);
+      }
+      // An implicit bind can reclaim a name anywhere in the stack.
+      // Replace it with the last entry so removal takes constant time.
+      var id = requested || ids[ids.length - 1];
+      if ((id >>> 0) >= GL.buffers.length) return id;
+      var index = GL.freeBufferIndices[id];
+      if (index != null) {
+        var last = ids.pop();
+        if (index < ids.length) {
+          ids[index] = last;
+          GL.freeBufferIndices[last] = index;
+        }
+        GL.freeBufferIndices[id] = null;
+      }
+      return id;
+    },
+#endif
+
+    // Each name space has its own stack of available indices. Slot zero is
+    // reserved. Never search for a free slot or punch a hole in an array.
+    getNewId: (table) => {
+#if FULL_ES2
+      if (table === GL.buffers) return GL.claimBufferId();
+#endif
+      return table.freeIds?.pop() ?? table.length;
+    },
+
+    releaseId: (table, id) => {
+      var freeIds = table.freeIds ??= [];
+#if FULL_ES2
+      if (table === GL.buffers) {
+        --GL.liveBuffers;
+        if ((id >>> 0) >= table.length) {
+          delete GL.implicitBuffers[id];
+          return;
+        }
+        GL.freeBufferIndices[id] = freeIds.length;
       }
 #endif
-      return ret;
+      table[id] = null;
+      freeIds.push(id);
+    },
+
+    getProgramOrShaderId: () => {
+      if (GL.freeProgramOrShaderIds.length) return GL.freeProgramOrShaderIds.pop();
+      var id = GL.programs.length;
+      GL.programs.push(null);
+      GL.shaders.push(null);
+      return id;
+    },
+
+    // An attached shader or a current program can outlive its delete call.
+    // Recycle its name only when the last such reference is gone.
+    releaseShader: (shader) => {
+      var id = shader.name;
+      GL.shaders[id] = null;
+      GL.freeProgramOrShaderIds.push(id);
+    },
+
+    detachShader: (shader) => {
+      --shader.attachments;
+      if (!shader.attachments && shader.deletePending) GL.releaseShader(shader);
+    },
+
+    releaseProgram: (program) => {
+      if (program['vs']) GL.detachShader(program['vs']);
+      if (program['fs']) GL.detachShader(program['fs']);
+      var id = program.name;
+      GL.programs[id] = null;
+      GL.freeProgramOrShaderIds.push(id);
     },
 
     // The code path for creating textures, buffers, framebuffers and other
@@ -582,7 +660,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 
     postDrawHandleClientVertexAttribBindings: () => {
       if (GL.resetBufferBinding) {
-        GLctx.bindBuffer(GL_ARRAY_BUFFER, GL.buffers[GLctx.currentArrayBufferBinding]);
+        GLctx.bindBuffer(GL_ARRAY_BUFFER, GL.getBuffer(GLctx.currentArrayBufferBinding));
       }
     },
 #endif
@@ -592,6 +670,9 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       // `objectHandleArray` may be uninitialized when GL uniforms are lazily initialized, and `glUniform*` is called
       // for the first time before uniforms have been populated. So ignore this validation if the handle array is not present.
       if (objectID != 0 && objectHandleArray) {
+#if FULL_ES2
+        if (objectHandleArray === GL.buffers && GL.implicitBuffers[objectID]) return;
+#endif
         if (objectHandleArray[objectID] === null) {
           err(`${callerFunctionName} called with an already deleted ${objectReadableType} ID ${objectID}!`);
         } else if (!(objectID in objectHandleArray)) {
@@ -1156,6 +1237,11 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     },
 
     deleteContext: (contextHandle) => {
+      var gl = GL.contexts[contextHandle]?.GLctx;
+      if (gl?.currentProgram?.deletePending) {
+        GL.releaseProgram(gl.currentProgram);
+        gl.currentProgram = null;
+      }
       if (GL.currentContext === GL.contexts[contextHandle]) {
         GL.currentContext = null;
       }
@@ -1171,8 +1257,10 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       }
 #if PTHREADS
       _free(GL.contexts[contextHandle].handle);
-#endif
       GL.contexts[contextHandle] = null;
+#else
+      if (GL.contexts[contextHandle]) GL.releaseId(GL.contexts, contextHandle);
+#endif
     },
 
 #if GL_SUPPORT_AUTOMATIC_ENABLE_EXTENSIONS
@@ -1543,7 +1631,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       if (!texture) continue;
       GLctx.deleteTexture(texture);
       texture.name = 0;
-      GL.textures[id] = null;
+      GL.releaseId(GL.textures, id);
     }
   },
 
@@ -1819,18 +1907,29 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       );
   },
 
+#if FULL_ES3
+  glDeleteBuffers__deps: ['free'],
+#endif
   glDeleteBuffers: (n, buffers) => {
     for (var i = 0; i < n; i++) {
       var id = {{{ makeGetValue('buffers', 'i*4', 'i32') }}};
-      var buffer = GL.buffers[id];
+      var buffer = GL.getBuffer(id);
 
       // From spec: "glDeleteBuffers silently ignores 0's and names that do not
       // correspond to existing buffer objects."
       if (!buffer) continue;
 
       GLctx.deleteBuffer(buffer);
+#if FULL_ES3
+      // A mapped buffer can be deleted without an explicit unmap. Release
+      // its staging allocation before the name is handed out again.
+      if (buffer.mapping) {
+        _free(buffer.mapping.mem);
+        buffer.mapping = null;
+      }
+#endif
       buffer.name = 0;
-      GL.buffers[id] = null;
+      GL.releaseId(GL.buffers, id);
 
 #if FULL_ES2 || LEGACY_GL_EMULATION
       if (id == GLctx.currentArrayBufferBinding) GLctx.currentArrayBufferBinding = 0;
@@ -1929,7 +2028,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       var query = GL.queries[id];
       if (!query) continue; // GL spec: "unused names in ids are ignored, as is the name zero."
       GLctx.disjointTimerQueryExt['deleteQueryEXT'](query);
-      GL.queries[id] = null;
+      GL.releaseId(GL.queries, id);
     }
   },
 
@@ -2042,7 +2141,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
   glGetQueryObjectui64vEXT: 'glGetQueryObjecti64vEXT',
 
   glIsBuffer: (buffer) => {
-    var b = GL.buffers[buffer];
+    var b = GL.getBuffer(buffer);
     if (!b) return 0;
     return GLctx.isBuffer(b);
   },
@@ -2062,7 +2161,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       if (!renderbuffer) continue; // GL spec: "glDeleteRenderbuffers silently ignores 0s and names that do not correspond to existing renderbuffer objects".
       GLctx.deleteRenderbuffer(renderbuffer);
       renderbuffer.name = 0;
-      GL.renderbuffers[id] = null;
+      GL.releaseId(GL.renderbuffers, id);
     }
   },
 
@@ -2905,13 +3004,17 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 
   glBindBuffer: (target, buffer) => {
 #if FULL_ES2
-    // Calling glBindBuffer with an unknown buffer will implicitly create a
-    // new one.  Here we bypass `GL.counter` and directly using the ID passed
-    // in.
-    if (buffer && !GL.buffers[buffer]) {
+    if (buffer && !GL.getBuffer(buffer)) {
       var b = GLctx.createBuffer();
-      b.name = buffer;
-      GL.buffers[buffer] = b;
+      if (!b) return;
+      b.name = GL.claimBufferId(buffer);
+      // An application-supplied name can be any GLuint. Keep outliers
+      // in a dictionary until the dense table grows to include them.
+      if ((buffer >>> 0) >= GL.buffers.length) {
+        GL.implicitBuffers[buffer] = b;
+      } else {
+        GL.buffers[buffer] = b;
+      }
     }
 #endif
 #if GL_ASSERTIONS
@@ -2945,7 +3048,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       GLctx.currentPixelUnpackBufferBinding = buffer;
     }
 #endif
-    GLctx.bindBuffer(target, GL.buffers[buffer]);
+    GLctx.bindBuffer(target, GL.getBuffer(buffer));
   },
 
   glVertexAttrib1fv: (index, v) => {
@@ -3009,14 +3112,14 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     __glGetActiveAttribOrUniform('getActiveUniform', program, index, bufSize, length, size, type, name),
 
   glCreateShader: (shaderType) => {
-    var id = GL.getNewId(GL.shaders);
-    GL.shaders[id] = GLctx.createShader(shaderType);
-
-#if GL_EXPLICIT_UNIFORM_LOCATION || GL_EXPLICIT_UNIFORM_BINDING
+    var shader = GLctx.createShader(shaderType);
+    if (!shader) return 0;
+    var id = GL.getProgramOrShaderId();
+    shader.name = id;
+    shader.attachments = 0;
     // GL_VERTEX_SHADER = 0x8B31, GL_FRAGMENT_SHADER = 0x8B30
-    GL.shaders[id].shaderType = shaderType&1?'vs':'fs';
-#endif
-
+    shader.shaderType = shaderType == GL_VERTEX_SHADER ? 'vs' : 'fs';
+    GL.shaders[id] = shader;
     return id;
   },
 
@@ -3030,7 +3133,8 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return;
     }
     GLctx.deleteShader(shader);
-    GL.shaders[id] = null;
+    if (shader.attachments) shader.deletePending = true;
+    else GL.releaseShader(shader);
   },
 
   glGetAttachedShaders: (program, maxCount, count, shaders) => {
@@ -3044,10 +3148,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     }
     {{{ makeSetValue('count', '0', 'len', 'i32') }}};
     for (var i = 0; i < len; ++i) {
-      var id = GL.shaders.indexOf(result[i]);
-#if GL_ASSERTIONS
-      assert(id !== -1, 'shader not bound to local id');
-#endif
+      var id = result[i].name;
       {{{ makeSetValue('shaders', 'i*4', 'id', 'i32') }}};
     }
   },
@@ -3309,7 +3410,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     GL.validateGLObjectID(GL.programs, program, 'glGetProgramiv', 'program');
 #endif
 
-    if (program >= GL.counter) {
+    if (!GL.programs[program]) {
 #if GL_ASSERTIONS
       err(`GL_INVALID_VALUE in glGetProgramiv(program=${program}, pname=${pname}, p=${ptrToString(p)}): The specified program object name was not generated by GL!`);
 #endif
@@ -3361,8 +3462,9 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
   },
 
   glCreateProgram: () => {
-    var id = GL.getNewId(GL.programs);
     var program = GLctx.createProgram();
+    if (!program) return 0;
+    var id = GL.getProgramOrShaderId();
     // Store additional information needed for each shader program:
     program.name = id;
     // Lazy cache results of
@@ -3383,8 +3485,8 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return;
     }
     GLctx.deleteProgram(program);
-    program.name = 0;
-    GL.programs[id] = null;
+    if (program === GLctx.currentProgram) program.deletePending = true;
+    else GL.releaseProgram(program);
   },
 
   glAttachShader: (program, shader) => {
@@ -3392,14 +3494,13 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     GL.validateGLObjectID(GL.programs, program, 'glAttachShader', 'program');
     GL.validateGLObjectID(GL.shaders, shader, 'glAttachShader', 'shader');
 #endif
-#if GL_EXPLICIT_UNIFORM_LOCATION || GL_EXPLICIT_UNIFORM_BINDING
     program = GL.programs[program];
     shader = GL.shaders[shader];
-    program[shader.shaderType] = shader;
     GLctx.attachShader(program, shader);
-#else
-    GLctx.attachShader(GL.programs[program], GL.shaders[shader]);
-#endif
+    if (program && shader && !program[shader.shaderType]) {
+      program[shader.shaderType] = shader;
+      ++shader.attachments;
+    }
   },
 
   glDetachShader: (program, shader) => {
@@ -3407,7 +3508,13 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     GL.validateGLObjectID(GL.programs, program, 'glDetachShader', 'program');
     GL.validateGLObjectID(GL.shaders, shader, 'glDetachShader', 'shader');
 #endif
-    GLctx.detachShader(GL.programs[program], GL.shaders[shader]);
+    program = GL.programs[program];
+    shader = GL.shaders[shader];
+    GLctx.detachShader(program, shader);
+    if (program && shader && program[shader.shaderType] === shader) {
+      program[shader.shaderType] = null;
+      GL.detachShader(shader);
+    }
   },
 
   glGetShaderPrecisionFormat: (shaderType, precisionType, range, precision) => {
@@ -3522,6 +3629,13 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #endif
     program = GL.programs[program];
     GLctx.useProgram(program);
+    var previous = GLctx.currentProgram;
+    if (previous?.deletePending && previous !== program) {
+      // A failed switch (for example to an unlinked program) keeps the
+      // previous program current. Only query GL on this deferred path.
+      if (GLctx.getParameter(GL_CURRENT_PROGRAM) === previous) return;
+      GL.releaseProgram(previous);
+    }
     // Record the currently active program so that we can access the uniform
     // mapping table of that program.
 #if GL_EXPLICIT_UNIFORM_BINDING
@@ -3584,7 +3698,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       if (!framebuffer) continue; // GL spec: "glDeleteFramebuffers silently ignores 0s and names that do not correspond to existing framebuffer objects".
       GLctx.deleteFramebuffer(framebuffer);
       framebuffer.name = 0;
-      GL.framebuffers[id] = null;
+      GL.releaseId(GL.framebuffers, id);
     }
   },
 
@@ -3643,8 +3757,9 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
 #endif
     for (var i = 0; i < n; i++) {
       var id = {{{ makeGetValue('vaos', 'i*4', 'i32') }}};
+      if (!GL.vaos[id]) continue;
       GLctx.deleteVertexArray(GL.vaos[id]);
-      GL.vaos[id] = null;
+      GL.releaseId(GL.vaos, id);
     }
 #endif
   },
@@ -4035,9 +4150,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       case GL_UNIFORM_BUFFER: target = GL_UNIFORM_BUFFER_BINDING; break;
       // In default case, fall through and assume passed one of the _BINDING enums directly.
     }
-    var buffer = GLctx.getParameter(target);
-    if (buffer) return buffer.name|0;
-    else return 0;
+    return GLctx.getParameter(target);
   },
 
   $emscriptenWebGLValidateMapBufferTarget: (target) => {
@@ -4080,21 +4193,21 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return 0;
     }
 
-    var mem = _malloc(length), binding = emscriptenWebGLGetBufferBinding(target);
+    var buffer = emscriptenWebGLGetBufferBinding(target);
+    if (!buffer || buffer.mapping) {
+      GL.recordError(GL_INVALID_OPERATION);
+      return 0;
+    }
+    var mem = _malloc(length);
     if (!mem) return 0;
-
-    binding = GL.mappedBuffers[binding] ??= {};
-    binding.offset = offset;
-    binding.length = length;
-    binding.mem = mem;
-    binding.access = access;
+    buffer.mapping = { offset, length, mem, access };
     return mem;
   },
 
   glGetBufferPointerv: (target, pname, params) => {
     if (pname == GL_BUFFER_MAP_POINTER) {
       var ptr = 0;
-      var mappedBuffer = GL.mappedBuffers[emscriptenWebGLGetBufferBinding(target)];
+      var mappedBuffer = emscriptenWebGLGetBufferBinding(target)?.mapping;
       if (mappedBuffer) {
         ptr = mappedBuffer.mem;
       }
@@ -4112,7 +4225,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
       return;
     }
 
-    var mapping = GL.mappedBuffers[emscriptenWebGLGetBufferBinding(target)];
+    var mapping = emscriptenWebGLGetBufferBinding(target)?.mapping;
     if (!mapping) {
       GL.recordError(GL_INVALID_OPERATION);
       err('buffer was never mapped in glFlushMappedBufferRange');
@@ -4142,7 +4255,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     }
 
     var buffer = emscriptenWebGLGetBufferBinding(target);
-    var mapping = GL.mappedBuffers[buffer];
+    var mapping = buffer?.mapping;
     if (!mapping || !mapping.mem) {
       GL.recordError(GL_INVALID_OPERATION);
       err('buffer was never mapped in glUnmapBuffer');
@@ -4154,7 +4267,7 @@ for (let i = 0; i <= GL_POOL_TEMP_BUFFERS_SIZE; ++i) {
     }
 
     _free(mapping.mem);
-    mapping.mem = 0;
+    buffer.mapping = null;
     return 1;
   },
 #endif
